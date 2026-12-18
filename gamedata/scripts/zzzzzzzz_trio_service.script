@@ -1,0 +1,221 @@
+-- A separate Workshop page. No changes to the four stock tab callbacks or to UIRepair.
+local installed
+local take_timeout = 5000
+
+local function native_page(w)
+    return w.dlg_state:IsShown() or w.dlg_repair:IsShown()
+        or w.dlg_upgrade:IsShown() or w.dlg_craft:IsShown()
+end
+
+local function in_service(w)
+    return w.trio_active and w:IsShown() and not native_page(w)
+end
+
+local function role()
+    if XrrPeerWorldOrphaned then return nil end
+    if XrrIsConnected() and not XrrIsHost() then return "peer" end
+    if XrrIsHosted() then return "host" end
+    if not XrrSessionActive then return "solo" end
+end
+
+-- A client TAKE is authoritative only after the ITEM_MOVE and physical ownership
+-- change. The peer-chain flag covers the final synchronous item effects only.
+local function spend(tx, inv)
+    if tx.role ~= "peer" then return trio_service_logic.commit(inv, tx.plan) end
+    local net = XrrNet()
+    local prior = net:PeerChainWindow()
+    net:SetPeerChainWindow(true)
+    local ran, ok, reason = pcall(trio_service_logic.commit, inv, tx.plan)
+    net:SetPeerChainWindow(prior)
+    if not ran then error(ok) end
+    return ok, reason
+end
+
+-- One outstanding TAKE per dialog, tool first. No timers or closing-over
+-- game objects: a closed page cannot start a repair on a late answer.
+local function advance(w, tx, now)
+    local actor = db.actor
+    if not actor or not actor:alive() or actor:id() ~= tx.actor or tx.stash ~= w.stashId
+        or level.name() ~= tx.level or role() ~= tx.role or not tx.role then
+        return false, "cancelled"
+    end
+    if tx.waiting then
+        if now >= tx.deadline then return false, "timeout" end
+        local item = tx.waiting
+        local obj = level.object_by_id(item.id)
+        if not obj or obj:section() ~= item.sec then return false, "transfer_failed" end
+        local holder = obj:parent()
+        if not holder or holder:id() == item.owner then return nil end
+        if holder:id() ~= tx.actor then return false, "transfer_failed" end
+        if tx.role == "peer" and XrrWorld():IsItemIntentPending(item.id) then return nil end
+        tx.moved[item.id] = true
+        tx.waiting = nil
+    end
+
+    local logic = trio_service_logic
+    local inv = logic.scan(w.stashId)
+    local valid, reason = logic.validate(inv, tx.plan, tx.moved)
+    if not valid then return false, reason or "changed" end
+    for _, item in ipairs(tx.inputs) do
+        if tx.role == "peer" and XrrWorld():IsItemIntentPending(item.id) then
+            return false, "pending"
+        end
+        if item.owner ~= tx.actor and not tx.moved[item.id] then
+            local obj = level.object_by_id(item.id)
+            local holder = obj and obj:parent()
+            if not holder or holder:id() ~= item.owner or obj:section() ~= item.sec then
+                return false, "changed"
+            end
+            tx.waiting = item
+            tx.deadline = now + take_timeout
+            tx.requested = true
+            holder:transfer_item(obj, actor)
+            return nil
+        end
+    end
+    return spend(tx, inv)
+end
+
+-- Cosmetics never hold the peer-chain window open or cause a debit retry.
+local function on_success(w, plan)
+    local cost = plan.cost[1]
+    local kit = not cost.removed and level.object_by_id(cost.id)
+    if plan.wpo then
+        local key = plan.part_before >= 60 and "st_news_cleaned" or "st_news_parts_success"
+        local left = kit and repair_notifications.item_charges_string(kit, cost.after)
+            or game.translate_string("st_repair_notifications_no_charges")
+        local msg = game.translate_string(key) .. " " .. ui_item.get_sec_name(plan.sel.part)
+        news_manager.send_tip(db.actor, msg .. "\\n" .. left, nil, "swiss_knife", 6000)
+    else
+        -- Keep Crafting Window Opened defers one animation until leaving the UI.
+        w.trio_fx = ini_sys:r_bool_ex(plan.tool.sec, "repair_use_actor_effects", false)
+            and (plan.tool.sec .. "_dummy") or nil
+        if kit and itms_manager.play_use_sound and not ui_options.get("video/player/animations") then
+            itms_manager.play_use_sound(kit)
+        end
+    end
+end
+
+local function poll(w)
+    local tx = w.trio_tx
+    if not tx then return end
+    if not in_service(w) then
+        w.trio_tx = nil
+        return
+    end
+    local now = time_continual()
+    if now < tx.next_check then return end
+    tx.next_check = now + 65
+    local ran, ok, reason = pcall(advance, w, tx, now)
+    if not ran then
+        printf("![Trio service] %s", tostring(ok))
+        ok, reason = false, "error"
+    end
+    if ok == nil or w.trio_tx ~= tx then return end
+    w.trio_tx = nil
+    if ok then
+        local applied, err = pcall(on_success, w, tx.plan)
+        if not applied then printf("![Trio service] effect: %s", tostring(err)) end
+    end
+    if in_service(w) then tx.done(ok, reason, tx.requested) end
+end
+
+function confirm(w, plan, done)
+    if not in_service(w) or not plan then return done(false, "cancelled") end
+    if w.trio_tx then return end
+    if not db.actor then return done(false, "cancelled") end
+    w.trio_tx = {
+        actor = db.actor:id(), level = level.name(), stash = w.stashId, role = role(),
+        plan = plan, inputs = {plan.tool, plan.target, plan.bonus},
+        moved = {}, next_check = 0, done = done
+    }
+    poll(w)
+end
+
+local function leave(w)
+    if not w.trio_active then return end
+    local tx = w.trio_tx
+    w.trio_tx = nil
+    w.trio_active = false
+    w.trio_panel:close()
+    w.trio_button:Show(true)
+    if tx and tx.requested and db.actor and db.actor:alive() then
+        news_manager.send_tip(db.actor, game.translate_string("st_trio_service_moved"), nil, "swiss_knife", 6000)
+    end
+end
+
+local function back(w)
+    leave(w)
+    w:OnButton_state()
+end
+
+function open(w)
+    if w.trio_active then return end
+    if not w.trio_panel then
+        w.trio_panel = trio_service_ui.create(w, function() back(w) end)
+    end
+    w.dlg_state:Show(false)
+    w.dlg_repair:Show(false)
+    w.dlg_upgrade:Show(false)
+    w.dlg_craft:Show(false)
+    w.item_info:Update()
+    w.upgr_info:Update()
+    w.trio_active = true
+    w.trio_button:Show(false)
+    w.cap_tab:SetText(game.translate_string("st_trio_service_title"))
+    w.trio_panel:open()
+end
+
+function on_game_start()
+    if installed then return end
+    installed = true
+    local cls = ui_workshop.UIWorkshop
+    local init, close = cls.InitCallBacks, cls.Close
+    local update, keyboard = cls.Update or CUIScriptWnd.Update, cls.OnKeyboard or CUIScriptWnd.OnKeyboard
+
+    function cls:InitCallBacks()
+        init(self)
+        local xml = CScriptXmlInit()
+        xml:ParseFile("trio_service.xml")
+        self.trio_button = xml:Init3tButton("nav", self.dialog)
+        self:Register(self.trio_button, "trio_service_nav")
+        self:AddCallback("trio_service_nav", ui_events.BUTTON_CLICKED, open, self)
+    end
+
+    function cls:Update()
+        if self.trio_active then
+            -- The stock button has already opened its own page. Do not reset it.
+            if native_page(self) then leave(self)
+            elseif self.trio_tx then poll(self) end
+        end
+        update(self)
+    end
+
+    function cls:OnKeyboard(dik, action)
+        local pressed = action == ui_events.WINDOW_KEY_PRESSED
+        if self.trio_active then
+            if pressed and dik == DIK_keys.DIK_ESCAPE then back(self) return true end
+            if self.trio_panel:key(dik, action) then return true end
+        elseif pressed and dik == DIK_keys.DIK_RETURN and self.dlg_state:IsShown() then
+            open(self)
+            return true
+        end
+        return keyboard(self, dik, action)
+    end
+
+    function cls:Close()
+        local fx = self.trio_fx
+        self.trio_fx = nil
+        leave(self)
+        local result = close(self)
+        if fx and db.actor and db.actor:alive() and actor_effects then
+            actor_effects.play_item_fx(fx)
+        end
+        return result
+    end
+
+    xrr_register_cleanup(function()
+        local w = ui_workshop.GUI
+        if w then w.trio_tx, w.trio_fx = nil, nil end
+    end)
+end
