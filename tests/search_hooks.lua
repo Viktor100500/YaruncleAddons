@@ -1,6 +1,6 @@
 -- From the installation root: luajit <mod>/tests/search_hooks.lua <mod>
--- Narrow integration check, including the actual Fast Transfer and Trio 01 hooks.
-local root = (arg[1] or "GAMMA-Trio").."/gamedata/scripts/"
+-- Narrow integration check, including the actual Fast Transfer and YaruncleAddons 01 hooks.
+local root = (arg[1] or "YaruncleAddons").."/gamedata/scripts/"
 local function load(name,path)
     local env = setmetatable({}, {__index=_G})
     setfenv(assert(loadfile(path or root..name..".script")),env)()

@@ -1,6 +1,6 @@
 -- Short checks against the delivered module + actual MO2 winner methods.
 -- From installation root: luajit <mod>/tests/search_lists.lua <mod>
-local base=arg[1] or "GAMMA-Trio"
+local base=arg[1] or "YaruncleAddons"
 local function read(p)
     local f=assert(io.open(p)); local s=f:read('*a'); f:close(); return s
 end

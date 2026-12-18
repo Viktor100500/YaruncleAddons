@@ -1,5 +1,5 @@
 -- Focused checks, real handlers from the MO2 winners, inventory is a deterministic stub.
--- Run from the installation root. Pass --base to omit Trio and expose the stale cell.
+-- Run from the installation root. Pass --base to omit YaruncleAddons and expose the stale cell.
 local providers = {
     ui_inventory = "G.A.M.M.A. Accurate Defense Values",
     utils_ui = "G.A.M.M.A. Guns Have No Condition",
@@ -114,7 +114,7 @@ module("grok_dnpcav_base_move_monkey_patch")
 ini_sys={section_for_each=noop}
 module("stash_capacities")
 local fast=module("ish_fast_transfer")
-local fix=arg[1]~="--base" and module("trio_bolt_loot","GAMMA-Trio/gamedata/scripts/trio_bolt_loot.script")
+local fix=arg[1]~="--base" and module("trio_bolt_loot","YaruncleAddons/gamedata/scripts/trio_bolt_loot.script")
 fast.on_game_start()
 if fix then fix.on_game_start() end
 SendScriptCallback("actor_on_first_update")
