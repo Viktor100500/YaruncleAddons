@@ -21,14 +21,12 @@
   A forced end (movement, hit, wounded...) resends the running clip with duration 0, which
   shortens the avatar's override to 0.2 s.
 
-  Camera. The previous camera is remembered and the third person one (eacFreeLook) is used
-  while posed. It is given back only if nobody took it in the meantime: while wounded the
-  camera belongs to xrRazom (C++ sets eacLookAt on going down and eacFirstEye on getting up),
-  so a wounded or dead player is never touched.
+  Camera. The actor's camera effector supplies an orbit in world space. On exit
+  restore the prior mode unless the player or xrRazom took the camera.
 ]]
 
 local EDGE_ENTER, EDGE_EXIT = 0, 2
-local CAM_FREE_LOOK = 2
+local CAM_FIRST_EYE, CAM_FREE_LOOK = 0, 2
 
 -- mcFwd | mcBack | mcLStrafe | mcRStrafe, plus jump / fall / landing / climb / sprint
 local ACTION_MASK = 0x0F + 0x80 + 0x100 + 0x200 + 0x400 + 0x800 + 0x1000
@@ -40,7 +38,7 @@ local HEARTBEAT_MS, ANIM_LIFE_S = 1000, 1.6
 local PHASE_SLACK_MS = 100
 local DEFAULT_ENTER_S, DEFAULT_EXIT_S = 2.37, 2.37
 
-local st = nil          -- nil when standing; else { api, base, clips, cam_prev, cam_set, next_hb }
+local st = nil          -- nil when standing; else { api, base, clips, cam_prev, cam_mode, next_hb }
 local last_press = 0
 
 -- Helpers
@@ -111,19 +109,23 @@ local function refusal()
     return nil
 end
 
--- Camera 2 renders the whole body. Its normal pivot is at standing eye height
--- and its zoom is persistent. A pose-only effector moves both pivot and eye
--- without changing the zoom limits, the user's view settings or camera 1.
+-- CActor::cam_Update only applies actor effectors to the device in eacFirstEye.
+-- In that mode show_actor_body 1 draws the full model and its world attachments.
+-- The effector hides first-person hands only. Leave the HUD and zoom limits alone.
 local function release_orbit(s)
-    if not s.orbit then return end
+    local v = s.orbit
+    if not v then return end
     s.orbit = nil
     if db.actor and db.actor:alive() then level.remove_cam_custom_position_direction() end
+    if v.body ~= 1 and get_console():get_integer("show_actor_body") == 1 then
+        get_console():execute("show_actor_body " .. v.body)
+    end
 end
 
 local function update_orbit(s, now)
     local v = s.orbit
     if not v then return end
-    if level.get_active_cam() ~= CAM_FREE_LOOK then return release_orbit(s) end
+    if level.get_active_cam() ~= CAM_FIRST_EYE then return release_orbit(s) end
 
     local standing = 0
     if s.phase == "enter" then
@@ -131,10 +133,10 @@ local function update_orbit(s, now)
     elseif s.phase == "exit" then
         standing = math.min(1, (now - s.t0) / ((s.clips.exit_sec or DEFAULT_EXIT_S) * 1000))
     end
-    local seat = s.kind == "ground" and 0.62 or 0.82
+    local seat = s.kind == "ground" and 0.50 or 0.82
     local focus = db.actor:position()
     focus.y = focus.y + seat + (0.98 - seat) * standing
-    local distance = 1.70 + 0.55 * standing
+    local distance = 1.85 + 0.40 * standing
     local back = vector():setHP(v.h, v.p):mul(-1)
     v.ray:set_position(focus)
     v.ray:set_direction(back)
@@ -143,29 +145,40 @@ local function update_orbit(s, now)
         distance = math.max(0.05, v.ray:get_distance() - 0.16)
     end
     local eye = focus:add(back:mul(distance))
-    level.set_cam_custom_position_direction(eye, vector():set(v.h, v.p, 0), 1, true, false)
+    level.set_cam_custom_position_direction(eye, vector():set(v.h, v.p, 0), 1, false, false)
 end
 
 local function begin_orbit(s)
-    if not level.set_cam_custom_position_direction or level.get_active_cam() ~= CAM_FREE_LOOK then return end
+    -- Use the original free camera if the executable has no custom effector.
+    s.cam_mode = level.set_cam_custom_position_direction and CAM_FIRST_EYE or CAM_FREE_LOOK
+    if s.cam_prev ~= s.cam_mode then level.set_active_cam(s.cam_mode) end
+    if level.get_active_cam() ~= s.cam_mode then return end
+    if s.cam_mode == CAM_FREE_LOOK then
+        if s.cam_prev ~= CAM_FREE_LOOK then db.actor:set_actor_direction(-device().cam_dir:getH(), 0.48) end
+        return
+    end
     local console = get_console()
     local scale = console:get_float("mouse_sens") / 50
     local vertical = console:get_float("mouse_sens_vertical") * 0.75
     local dir = device().cam_dir
     -- Start on the open side of the hands. Preserve an existing free look.
-    local v = { h = dir:getH() + (s.cam_set and 2.14 or 0),
-                p = s.cam_set and -0.30 or math.min(0.20, dir:getP()),
+    local free = s.cam_prev == CAM_FREE_LOOK
+    local v = { h = dir:getH() + (free and 0 or 2.14),
+                p = free and math.min(0.20, dir:getP()) or -0.30,
+                body = console:get_integer("show_actor_body"),
                 dx = scale, dy = scale * vertical * (console:get_bool("mouse_invert") and -1 or 1),
                 ray = ray_pick() }
     v.ray:set_flags(3) -- static geometry and objects
     v.ray:set_ignore_object(db.actor)
     s.orbit = v
+    if v.body ~= 1 then console:execute("show_actor_body 1") end
     update_orbit(s, s.t0)
 end
 
 local function on_mouse_move(dx, dy, disabled, flags)
     local v = st and st.orbit
     if not v or disabled or flags.ret_value or level.is_input_captured() then return end
+    flags.ret_value = true -- Orbit the camera without turning the actor underneath it.
     v.h = v.h - dx * v.dx
     v.p = math.max(-1.48, math.min(0.20, v.p - dy * v.dy))
 end
@@ -259,8 +272,8 @@ function stop(reason)
 
     -- The camera goes back only while it is still ours: not wounded, not dead, and not
     -- changed by the player or another system since we set it.
-    if s.cam_set and alive and not wounded and reason ~= "destroy" and reason ~= "load"
-       and level.get_active_cam() == CAM_FREE_LOOK then
+    if s.cam_prev ~= s.cam_mode and alive and not wounded and reason ~= "destroy" and reason ~= "load"
+       and level.get_active_cam() == s.cam_mode then
         level.set_active_cam(s.cam_prev)
     end
     if reason == "complete" then reason = s.exit_reason end
@@ -310,16 +323,8 @@ function start(pose_kind, clips, on_end)
 
     local prev = level.get_active_cam()
     local now = time_global()
-    st = { kind = pose_kind, on_end = on_end, api = c.api, base = base, clips = c, cam_prev = prev, cam_set = false,
+    st = { kind = pose_kind, on_end = on_end, api = c.api, base = base, clips = c, cam_prev = prev,
            phase = c.enter and "enter" or "idle", t0 = now, next_hb = now + HEARTBEAT_MS }
-    -- Free-look frames the seated body; remember either first-person or look-at.
-    if prev ~= CAM_FREE_LOOK then
-        level.set_active_cam(CAM_FREE_LOOK)
-        if not level.set_cam_custom_position_direction and level.get_active_cam() == CAM_FREE_LOOK then
-            db.actor:set_actor_direction(-device().cam_dir:getH(), 0.48)
-        end
-        st.cam_set = true
-    end
     begin_orbit(st)
     log_pose("sit " .. tostring(c.api) .. " " .. tostring(base or c.idle))
     return true
