@@ -26,7 +26,7 @@ bit = require("bit")
 DIK_keys = { DIK_END = 207 }
 function printf() end
 function time_global() return S.now end
-function device() return { cam_dir = { getH = function() return 0.73 end } } end
+function device() return { cam_dir = { getH = function() return 0.73 end, getP = function() return 0.10 end } } end
 function RegisterScriptCallback(name, f) cb[name] = f end
 function XrrIsHosted() return S.session end
 function XrrIsConnected() return false end
@@ -208,32 +208,51 @@ function V:mul(d) return self:set(self.x*d,self.y*d,self.z*d) end
 function V:add(b) return self:set(self.x+b.x,self.y+b.y,self.z+b.z) end
 actor.position = function() return vector():set(0,0,0) end
 function get_console()
-    return {get_float=function(_,k) return k=="mouse_sens" and 0.1 or 1 end, get_bool=function() return false end}
+    return {get_float=function(_,k) return k=="mouse_sens" and 0.1 or 1 end, get_bool=function() return false end,
+        get_integer=function(_,k) assert(k=="show_actor_body"); return S.body or 0 end,
+        execute=function(_,cmd) S.body=assert(tonumber(cmd:match("^show_actor_body (%d)$"))) end}
 end
 local function noop() end
 function ray_pick()
     return {set_flags=noop, set_ignore_object=noop, set_range=noop, set_position=noop, set_direction=noop,
             query=function() return S.wall ~= nil end, get_distance=function() return S.wall end}
 end
-level.set_cam_custom_position_direction = function(eye, rot) S.eye, S.rot = eye, rot end
+level.set_cam_custom_position_direction = function(eye, rot, smoothing, hands)
+    -- Camera 2 ignores actor effectors in ActorCameras.cpp. Catch it here too.
+    if S.cam==0 then S.eye, S.rot, S.hands = eye, rot, hands end
+end
 level.remove_cam_custom_position_direction = function() S.removed = (S.removed or 0) + 1 end
 level.is_input_captured = function() return S.ui end
 local function radius()
-    return math.sqrt(S.eye.x^2 + (S.eye.y - 0.62)^2 + S.eye.z^2)
+    return math.sqrt(S.eye.x^2 + (S.eye.y - 0.50)^2 + S.eye.z^2)
 end
 reset(); press()
+check("world body without first-person hands", S.cam==0 and S.body==1 and S.hands==false)
 check("ground entering, hidden", kind()=="ground" and phase()=="enter" and not ground_idle())
 S.now = S.now + 2500; cb.actor_on_update(); cb.actor_on_update()
-check("ground camera radius in metres", ground_idle() and math.abs(radius()-1.70)<0.001, radius())
+check("ground camera radius in metres", ground_idle() and math.abs(radius()-1.85)<0.001, radius())
 local h = S.rot.x
 S.ui = true; cb.on_before_mouse_move(300, 0, false, {}); cb.actor_on_update()
 check("UI cannot orbit", S.rot.x == h)
-S.ui = false; cb.on_before_mouse_move(300, 0, false, {}); cb.actor_on_update()
-check("mouse orbits without changing radius", S.rot.x ~= h and math.abs(radius()-1.70)<0.001)
+S.ui = false; local flags = {}; cb.on_before_mouse_move(300, 0, false, flags); cb.actor_on_update()
+check("orbit does not turn actor", flags.ret_value==true)
+check("mouse orbits without changing radius", S.rot.x ~= h and math.abs(radius()-1.85)<0.001)
 S.wall = 1.15; cb.actor_on_update()
 check("collision limits radius", math.abs(radius()-0.99)<0.001)
 S.wounded = true; S.cam = 1; cb.actor_on_update(); cb.actor_on_update()
-check("wound removes only our effector once", S.removed == 1 and S.cam == 1 and not ground_idle())
+check("wound restores body, removes only our effector once", S.body == 0 and S.removed == 1 and S.cam == 1 and not ground_idle())
+reset({cam=2, body=2}); press()
+check("existing orbit direction kept in world space", S.cam==0 and S.body==1 and S.rot.x==0.73 and S.rot.y==0.10)
+stop("move")
+check("restore original body and camera after movement", S.cam==2 and S.body==2 and S.removed==1)
+reset({cam=1, body=1}); press(); press(); S.now=S.now+2500; cb.actor_on_update()
+check("End restores original look-at", S.cam==1 and S.body==1 and S.removed==1)
+reset(); press(); S.cam=2; S.body=2; cb.actor_on_update(); stop("cancel")
+check("preserve an external camera and body change", S.cam==2 and S.body==2 and S.removed==1)
+reset(); press(); S.alive=false; cb.actor_on_before_death()
+check("leave the death camera, restore body draw mode", S.body==0 and not S.removed and not is_posed())
+reset(); press(); cb.actor_on_net_destroy()
+check("no body override left after destroy", S.body==0 and not is_posed())
 motion.api = nil
 
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
