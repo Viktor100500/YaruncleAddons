@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+<string id="st_trio_actions_hint"><text>Hold LMB, point at an action and release</text></string>
+<string id="st_trio_actions_vodka"><text>Vodka</text></string>
+<string id="st_trio_actions_tip_vodka"><text>Release LMB to drink vodka. No items used.</text></string>
+<string id="st_trio_actions_sausage"><text>Sausage</text></string>
+<string id="st_trio_actions_tip_sausage"><text>Release LMB to eat sausage. No items used.</text></string>
+<string id="st_trio_actions_bread"><text>Bread</text></string>
+<string id="st_trio_actions_tip_bread"><text>Release LMB to eat bread. No items used.</text></string>
+<string id="st_trio_actions_energy"><text>Energy</text></string>
+<string id="st_trio_actions_tip_energy"><text>Release LMB to drink an energy drink. No items used.</text></string>
+<string id="st_trio_actions_guitar"><text>Guitar</text></string>
+<string id="st_trio_actions_tip_guitar"><text>Release LMB to play guitar. No items used.</text></string>
+<string id="st_trio_actions_smoke"><text>Smoke</text></string>
+<string id="st_trio_actions_tip_smoke"><text>Release LMB to smoke. No items used.</text></string>
+<string id="st_trio_actions_pda"><text>PDA</text></string>
+<string id="st_trio_actions_tip_pda"><text>Release LMB to check the PDA. No items used.</text></string>
+</string_table>

@@ -1,0 +1,110 @@
+-- Cosmetic ground-sitting NPC actions. No inventory, consumption or world objects.
+-- The caller owns pose/camera, play_cycle, repetition and peer announcements.
+-- Durations come from the active xrRazom OMF, frames / 30 fps, speed 1.
+local attachment_name = "trio_actions_prop"
+local active
+local ids = {"vodka", "sausage", "bread", "energy", "guitar", "smoke", "pda"}
+local actions = {
+    vodka = {clip="item_4_attack_0", duration=3367, item="vodka", sound="actor\\drink_2"},
+    sausage = {clip="item_1_attack_0", duration=3367, item="kolbasa", sound="interface\\inv_food"},
+    bread = {clip="item_2_attack_0", duration=3367, item="bread", sound="interface\\inv_food"},
+    energy = {clip="item_5_attack_0", duration=3367, item="energy_drink", sound="interface\\item_usage\\drink_soda_use"},
+    guitar = {clip="guitar_0", duration=5367, clip_ms=5367, item="guitar_a", loop=true},
+    smoke = {clip="item_3_attack_0", duration=19167, item="sigaret_for_nps"},
+    pda = {clip="item_5_attack_1_0", duration=6767, item="pda_for_nps"},
+}
+
+function list()
+    local result = {}
+    for i, id in ipairs(ids) do result[i] = id end
+    return result
+end
+
+-- Called ONCE by the sender; serialize the chosen sound, never randomize at peers.
+function choose(id, sound_key)
+    local action = actions[id]
+    if not action then return nil, "unknown_action" end
+    local result = {id=id, loop=false, sound=""}
+    for k, v in pairs(action) do result[k] = v end
+    if id == "guitar" then
+        if sound_key ~= nil then
+            local valid = false
+            for i = 1, 28 do
+                if sound_key == "music\\guitar_" .. tostring(i) then valid = true; break end
+            end
+            if not valid then return nil, "invalid_sound" end
+            result.sound = sound_key
+        else
+            result.sound = "music\\guitar_" .. tostring(math.random(28))
+        end
+        local ok, length = pcall(function()
+            return sound_object(result.sound):length()
+        end)
+        if not ok or not length or length <= 0 then return nil, "missing_guitar_track" end
+        result.duration = math.ceil(length)
+    end
+    if sound_key ~= nil and result.sound ~= sound_key then return nil, "invalid_sound" end
+    result.clip_ms = result.clip_ms or result.duration
+    return result
+end
+
+-- INI's Lua API exports r_string (r_fvector3 is a C++ method, not Lua).
+local function read_vector(ini, section, key)
+    local csv = ini:r_string(section, key)
+    local x, y, z = string.match(csv or "", "^%s*([^,]+),%s*([^,]+),%s*([^,]+)%s*$")
+    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    if not x or not y or not z or x ~= x or y ~= y or z ~= z
+        or math.abs(x) == math.huge or math.abs(y) == math.huge or math.abs(z) == math.huge then
+        error("invalid_prop_vector: " .. section .. "/" .. key)
+    end
+    return vector():set(x, y, z)
+end
+
+-- Mirror xrr_avatar_prop.cpp exactly so local and remote props use the same offsets.
+local function attach(actor, section)
+    if not section or section == "" then return end
+    local ini = system_ini()
+    if not ini:line_exist(section, "visual") then error("missing_prop_visual: " .. section) end
+    local att = actor:add_attachment(attachment_name, ini:r_string(section, "visual"))
+    if not att then error("attachment_failed: " .. section) end
+    local bone = ini:line_exist(section, "attach_bone_name") and ini:r_string(section, "attach_bone_name") or "bip01_r_hand"
+    att:set_parent_bone(bone)
+    if ini:line_exist(section, "xrr_hand_offset_pos") then
+        att:set_position(read_vector(ini, section, "xrr_hand_offset_pos"))
+    elseif ini:line_exist(section, "attach_position_offset") then
+        att:set_position(read_vector(ini, section, "attach_position_offset"))
+    end
+    if ini:line_exist(section, "xrr_hand_offset_rot") then
+        att:set_rotation(read_vector(ini, section, "xrr_hand_offset_rot"))
+    elseif ini:line_exist(section, "attach_angle_offset") then
+        local a = read_vector(ini, section, "attach_angle_offset")
+        local degrees = 180 / math.pi
+        att:set_rotation(a.x * degrees, a.y * degrees, a.z * degrees)
+    end
+end
+
+-- Idempotent; touches only the attachment and sound owned by this module.
+function stop(actor)
+    local state = active
+    active = nil
+    if state and state.sound then pcall(function() state.sound:stop() end) end
+    local owner = state and state.actor or actor
+    if owner then pcall(function() owner:remove_attachment(attachment_name) end) end
+end
+
+-- Does NOT play the skeletal clip or send packets. Call stop on finish AND cancel.
+-- Hold returned success before exposing the animation to observers.
+function start(actor, spec)
+    if not actor or not spec or not actions[spec.id] then return false, "invalid_action" end
+    stop(actor)
+    active = {actor=actor}
+    local ok, err = pcall(function()
+        attach(actor, spec.item)
+        if spec.sound and spec.sound ~= "" then
+            active.sound = sound_object(spec.sound)
+            active.sound:play(actor, 0, 0)
+        end
+    end)
+    if not ok then stop(actor); return false, tostring(err) end
+    return true
+end

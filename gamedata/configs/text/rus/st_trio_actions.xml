@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+<string id="st_trio_actions_hint"><text>Зажмите ЛКМ, наведите на действие и отпустите</text></string>
+<string id="st_trio_actions_vodka"><text>Водка</text></string>
+<string id="st_trio_actions_tip_vodka"><text>Отпустите ЛКМ, чтобы выпить водки. Без расхода.</text></string>
+<string id="st_trio_actions_sausage"><text>Колбаса</text></string>
+<string id="st_trio_actions_tip_sausage"><text>Отпустите ЛКМ, чтобы поесть колбасы. Без расхода.</text></string>
+<string id="st_trio_actions_bread"><text>Хлеб</text></string>
+<string id="st_trio_actions_tip_bread"><text>Отпустите ЛКМ, чтобы поесть хлеба. Без расхода.</text></string>
+<string id="st_trio_actions_energy"><text>Энергетик</text></string>
+<string id="st_trio_actions_tip_energy"><text>Отпустите ЛКМ, чтобы выпить энергетик. Без расхода.</text></string>
+<string id="st_trio_actions_guitar"><text>Гитара</text></string>
+<string id="st_trio_actions_tip_guitar"><text>Отпустите ЛКМ, чтобы сыграть на гитаре. Без расхода.</text></string>
+<string id="st_trio_actions_smoke"><text>Курить</text></string>
+<string id="st_trio_actions_tip_smoke"><text>Отпустите ЛКМ, чтобы покурить. Без расхода.</text></string>
+<string id="st_trio_actions_pda"><text>КПК</text></string>
+<string id="st_trio_actions_tip_pda"><text>Отпустите ЛКМ, чтобы посмотреть КПК. Без расхода.</text></string>
+</string_table>

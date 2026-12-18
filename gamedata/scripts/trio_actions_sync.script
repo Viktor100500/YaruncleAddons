@@ -1,0 +1,98 @@
+-- The regular avatar packet owns the full-body clip and its prop. Its optional
+-- one-shot sound cannot be stopped, so use xrRazom's script event for audio only.
+-- Never replay the clip on receipt, and never touch a voice-wheel sound.
+local EVENT = "trio:sit_audio"
+local sounds = {}
+
+local function send(payload)
+    local ok, sent = pcall(xrr_script_event.send, EVENT, nil, payload)
+    if not ok then printf("[trio_actions] audio event failed: %s", tostring(sent)) end
+    return ok and sent
+end
+
+function begin(spec)
+    local peers = XrrPlayers()
+    local seconds = spec.duration / 1000
+    if spec.loop then
+        peers:SendPeerAnimLoopItem(spec.clip, seconds, "", spec.item)
+    else
+        peers:SendPeerAnimItem(spec.clip, seconds, "", spec.item)
+    end
+    if spec.sound ~= "" then
+        spec.stamp = tostring(time_global())
+        send(table.concat({spec.stamp, spec.id, spec.sound}, "|"))
+    end
+end
+
+function finish(spec, interrupted)
+    if spec.stamp then send(spec.stamp .. "|stop|") end
+    if interrupted then
+        -- Lua has no SendPeerAnimCancel. The same motion ID and item shorten both
+        -- active deadlines without swapping the clip or reattaching the prop.
+        XrrPlayers():SendPeerAnimItem(spec.clip, 0, "", spec.item)
+    end
+end
+
+local function avatar(sender)
+    local p = XrrPlayers()
+    local netid = sender
+    if sender == "host" then
+        netid = nil
+        for i = 1, p:GetPeerCount() do
+            if p:IsPeerHostAt(i) then netid = p:GetPeerNetidAt(i); break end
+        end
+    end
+    if not netid or netid == "" then return end
+    local id = p:PeerAvatarId(netid)
+    if id and id > 0 and id < 65535 then return level.object_by_id(id) end
+end
+
+local function silence(sender)
+    local r = sounds[sender]
+    if not r then return end
+    sounds[sender] = nil
+    r.sound:stop()
+end
+
+local function receive(payload, sender)
+    local stamp, id, key = tostring(payload):match("^(%d+)|(%a+)|([^|]*)$")
+    if not stamp then return end
+    local prev = sounds[sender]
+    if id == "stop" then
+        if prev and prev.stamp == stamp then silence(sender) end
+        return
+    end
+    if key == "" or (prev and prev.stamp == stamp) then return end
+    -- choose validates against the same fixed catalogue before opening any sound.
+    local spec = trio_actions_motion.choose(id, key)
+    if not spec then return end
+    local obj = avatar(sender)
+    if not obj or not obj:alive() then return end
+    silence(sender)
+    local snd = sound_object(spec.sound)
+    snd:play_at_pos(obj, obj:position(), 0, sound_object.s3d)
+    sounds[sender] = {sound=snd, id=obj:id(), stamp=stamp, until_ms=time_global()+spec.duration}
+end
+
+local function update()
+    for sender, r in pairs(sounds) do
+        local obj = level.object_by_id(r.id)
+        if not obj or not obj:alive() or time_global() >= r.until_ms then
+            silence(sender)
+        elseif r.sound:playing() then
+            r.sound:set_position(obj:position())
+        end
+    end
+end
+
+local function clear()
+    for sender in pairs(sounds) do silence(sender) end
+end
+
+function on_game_start()
+    xrr_script_event.register(EVENT, receive)
+    RegisterScriptCallback("actor_on_update", update)
+    RegisterScriptCallback("actor_on_net_destroy", clear)
+    RegisterScriptCallback("on_before_level_changing", clear)
+    if _G.xrr_register_cleanup then _G.xrr_register_cleanup(clear) end
+end

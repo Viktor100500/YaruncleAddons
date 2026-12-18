@@ -178,6 +178,7 @@ end
 local function on_mouse_move(dx, dy, disabled, flags)
     local v = st and st.orbit
     if not v or disabled or flags.ret_value or level.is_input_captured() then return end
+    if trio_actions_hud and trio_actions_hud.selecting() then return end
     flags.ret_value = true -- Orbit the camera without turning the actor underneath it.
     v.h = v.h - dx * v.dx
     v.p = math.max(-1.48, math.min(0.20, v.p - dy * v.dy))
@@ -219,7 +220,8 @@ local function send_exit(s, forced)
     if s.api == "anim" then
         local c = s.clips
         if forced then
-            peer_clip(s.phase == "enter" and c.enter or (s.phase == "exit" and c.exit or c.idle), 0)
+            -- An action already shortened its own clip and item deadlines.
+            if s.phase ~= "action" then peer_clip(c[s.phase] or c.idle, 0) end
             motion_call("reset_local")
         elseif c.exit then
             peer_clip(c.exit, c.exit_sec or DEFAULT_EXIT_S)
@@ -233,6 +235,17 @@ local function send_exit(s, forced)
     end
 end
 
+local function finish_action(s, interrupted)
+    local a = s.action
+    if not a then return end
+    s.action = nil
+    trio_actions_motion.stop(db.actor)
+    if in_session() then
+        local ok, err = pcall(trio_actions_sync.finish, a, interrupted)
+        if not ok then log_pose("action cleanup failed: " .. tostring(err)) end
+    end
+end
+
 -- Leave the pose. Keep the camera during a normal exit. Interruptions release it immediately.
 -- reason: "command" | "move" | "hit" | "wounded" | "level" | "disconnect" | "death" | "destroy" | ...
 function stop(reason)
@@ -241,6 +254,7 @@ function stop(reason)
     local actor = db.actor
     local alive = actor ~= nil and actor:alive()
     local wounded = alive and is_wounded()
+    finish_action(s, true)
     -- Keep third person through the visible stand-up, and keep observing higher
     -- priority interruptions until that clip finishes.
     if s.api == "anim" and s.phase ~= "exit" and alive and not wounded
@@ -351,6 +365,45 @@ function ground_idle()
     return kind() == "ground" and phase() == "idle"
 end
 
+function action_ids()
+    return trio_actions_motion.list()
+end
+
+function play_action(id)
+    if not ground_idle() or refusal() or level.is_input_captured() then return false end
+    local spec, why = trio_actions_motion.choose(id)
+    if not spec then return false end
+    local ok
+    ok, why = trio_actions_motion.start(db.actor, spec)
+    if not ok then log_pose("action unavailable: " .. tostring(why)); return false end
+    if not motion_call("play_local", {action=spec.clip}, "action") then
+        trio_actions_motion.stop(db.actor)
+        return false
+    end
+    local now = time_global()
+    st.phase, st.action, st.t0 = "action", spec, now
+    spec.next_cycle = now + spec.clip_ms
+    local sent, err = pcall(trio_actions_sync.begin, spec)
+    if not sent then log_pose("action send failed: " .. tostring(err)) end
+    log_pose("action " .. spec.id .. " " .. spec.clip .. " " .. spec.duration .. "ms " .. spec.sound)
+    return true
+end
+
+local function update_action(s, now)
+    local a = s.action
+    if now - s.t0 >= a.duration then
+        finish_action(s, false)
+        s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
+        motion_call("play_local", s.clips, "idle")
+        pcall(peer_clip, s.clips.idle, ANIM_LIFE_S)
+    elseif a.loop and now >= a.next_cycle then
+        -- A StopAtEnd cycle can finish before the guitar track. Repeat only
+        -- the local skeleton, never the sound, attachment or network start.
+        a.next_cycle = now + a.clip_ms
+        motion_call("play_local", {action=a.clip}, "action")
+    end
+end
+
 -- Callbacks
 
 local function on_key_press(dik)
@@ -375,6 +428,7 @@ local function on_update()
     if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0 then return stop("move") end
     local now = time_global()
     update_orbit(s, now)
+    if s.action then return update_action(s, now) end
     if s.api == "anim" then
         local c = s.clips
         if s.phase == "exit" then
