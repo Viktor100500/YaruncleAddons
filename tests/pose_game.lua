@@ -1,4 +1,4 @@
--- Task 07, in-game: one solo host (no peers), throwaway copy only. xrRazom test runner spec.
+-- Shared pose regression, in-game: one solo host (no peers), throwaway copy only.
 -- Scenarios: 1 sit/stand far from a campfire, 2 movement cancels the pose beside a campfire,
 -- 3 going wounded while seated hands the camera to the wounded system. Peer visibility is
 -- the manual cross-PC check in gamma-plan/notes/07-lead.md.
@@ -44,6 +44,14 @@ return { save = "trio07_live", timeout = 240, host = function(t)
         tostring(c and c.enter), tostring(c and c.idle), tostring(c and c.exit), tostring(c and c.api), tostring(c and c.source))
     t.main(function() level.set_active_cam(CAM_FIRST) end)
     t.wait(1)
+    local function body() return get_console():get_integer("show_actor_body") end
+    local original_body = body()
+    local function restored() return cam() == CAM_FIRST and body() == original_body end
+    local function radius()
+        local p = db.actor:position()
+        p.y = p.y + 0.50
+        return p:distance_to(device().cam_pos)
+    end
 
     local function end_key()
         t.main(function()
@@ -96,18 +104,30 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     t.check(trio_pose.is_posed(), "s1 posed")
     t.wait(0.95)
     shot("s1-enter")
-    t.check(cam() == CAM_FREE, "s1 third person", cam())
+    local custom = level.set_cam_custom_position_direction ~= nil
+    t.check((custom and cam() == CAM_FIRST and body() == 1) or (not custom and cam() == CAM_FREE),
+        "s1 full body during entry", cam())
     t.wait(5)
     shot("s1-idle")
     t.check(trio_pose.is_posed(), "s1 still posed after 6 s")
-    -- Keep the first frame at the stock angle, then orbit the free camera
-    -- for a side view of the legs after the first idle cycle.
+    -- The actor camera has a world-space effector in xrRazom. Mode alone
+    -- cannot prove a close orbit, so measure the view actually rendered.
+    if custom then
+        local d = radius()
+        t.check(d > 0 and d <= 1.90, "s1 close orbit", d)
+    end
     local yaw = -device().cam_dir:getH()
     t.wait(7)
-    if cam() == CAM_FREE then
+    if custom then
+        local dx = math.floor(0.57 * 50 / get_console():get_float("mouse_sens") + 0.5)
+        t.main(function() level_input.on_mouse_move(dx, 0, false) end)
+    elseif cam() == CAM_FREE then
         t.main(function() db.actor:set_actor_direction(yaw - math.pi / 2, 0.38) end)
     end
     t.wait(1)
+    if custom then
+        t.check(math.abs(device().cam_dir:getH() + yaw) > 0.1 and radius() <= 1.90, "s1 mouse orbit")
+    end
     shot("s1-idle-repeat")
     t.wait(1.2)
     end_key()
@@ -118,7 +138,7 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     end
     t.wait(3)
     t.check(not trio_pose.is_posed(), "s1 stood up")
-    t.check(cam() == CAM_FIRST, "s1 camera restored", cam())
+    t.check(restored(), "s1 camera and body restored", cam())
     t.check(t.main(function() return trio_pose.stop("command") end) == false, "s1 repeated cancel is a no-op")
     shot("s1-after")
 
@@ -149,7 +169,7 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     log("s2 moved %.2f m", moved)
     t.check(moved > 0.05, "s2 controls move actor", moved)
     t.check(not trio_pose.is_posed(), "s2 movement stood up")
-    t.check(cam() == CAM_FIRST, "s2 camera restored", cam())
+    t.check(restored(), "s2 camera and body restored", cam())
     settle()
     shot("s2-after")
 
@@ -164,7 +184,7 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     t.wait(2)
     t.check(XrrPlayers():IsLocalWounded(), "s3 wounded")
     t.check(not trio_pose.is_posed(), "s3 pose ended on wound")
-    t.check(cam() == CAM_LOOK_AT, "s3 camera is the wounded one", cam())
+    t.check(cam() == CAM_LOOK_AT and body() == original_body, "s3 camera is the wounded one", cam())
     shot("s3-wounded")
     t.check(t.main(trio_pose.toggle) == false, "s3 cannot sit while wounded")
     t.main(function() db.actor.health = 1 end)
@@ -173,6 +193,6 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     t.wait(3)
     t.check(not XrrPlayers():IsLocalWounded(), "s3 recovered")
     t.check(not trio_pose.is_posed(), "s3 no stuck pose")
-    t.check(cam() == CAM_FIRST, "s3 camera restored after recovery", cam())
+    t.check(restored(), "s3 camera and body restored after recovery", cam())
     log("s3 cam after recovery=%s", tostring(cam()))
 end }
