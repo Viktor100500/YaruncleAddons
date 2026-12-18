@@ -1,0 +1,97 @@
+--[[
+    GAMMA-Trio: страница MCM для выбора голоса круга реплик (клавиша комментариев Voiced Actor Refined).
+    Значение хранится в ui_mcm под ключом "trio_voice/voice": "auto" (по группировке) или id голоса.
+    Ключи MCM Voiced Actor Refined (varefined/...) не затрагиваются.
+]]
+
+local AUTO = "auto"
+local MCM_KEY = "trio_voice/voice"
+
+local function tr(id)
+    if game and game.translate_string then
+        return game.translate_string(id)
+    end
+    return id
+end
+
+local function voices()
+    if trio_voice and trio_voice.list_voices then
+        local ok, list = pcall(trio_voice.list_voices)
+        if ok and type(list) == "table" then
+            return list
+        end
+    end
+    return {}
+end
+
+-- Подпись: локализованное имя группировки + номер. Нет строки - показываем id группировки.
+function voice_label(v)
+    local key = "trio_voice_comm_" .. tostring(v.community)
+    local name = tr(key)
+    if name == key then
+        name = tostring(v.community)
+    end
+    return name .. " " .. tostring(v.index)
+end
+
+-- Список для MCM (вызывается при построении страницы, поэтому всегда свежий): {id, подпись} с no_str.
+function get_content()
+    local res = { { AUTO, tr("trio_voice_voice_auto") } }
+    for _, v in ipairs(voices()) do
+        res[#res + 1] = { v.id, voice_label(v) }
+    end
+    return res
+end
+
+-- Нормализация: пусто, "auto" и неизвестный (удалённый) id означают "auto".
+function normalize(id)
+    if type(id) ~= "string" or id == "" or id == AUTO then
+        return AUTO
+    end
+    for _, v in ipairs(voices()) do
+        if v.id == id then
+            return id
+        end
+    end
+    return AUTO
+end
+
+-- Выбранный голос для trio_voice.play / has_category.
+function get_voice()
+    local raw
+    if ui_mcm and ui_mcm.get then
+        local ok, v = pcall(ui_mcm.get, MCM_KEY)
+        if ok then raw = v end
+    end
+    return normalize(raw)
+end
+
+function on_mcm_load()
+    return {
+        id = "trio_voice",
+        sh = true,
+        gr = {
+            {
+                id = "title",
+                type = "slide",
+                link = "ui_options_slider_player",
+                text = "ui_mcm_trio_voice_title",
+                size = { 512, 50 },
+                spacing = 20
+            },
+            {
+                id = "voice_desc",
+                type = "desc",
+                text = "ui_mcm_trio_voice_voice_desc"
+            },
+            {
+                id = "voice",
+                type = "list",
+                val = 0,
+                def = AUTO,
+                no_str = true,
+                content = { get_content }
+            }
+        }
+    }
+end
