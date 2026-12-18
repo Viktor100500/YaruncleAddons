@@ -173,6 +173,67 @@ S.now = S.now + 2370; cb.actor_on_update()
 reset(); press(); stop("command"); S.wounded = true; S.cam = 1; cb.actor_on_update()
 check("wounded during out: cancel out and preserve camera",
     not is_posed() and S.cam == 1 and calls[#calls - 1] == "anim:out:0", joined())
+-- Both kinds share the same lifecycle. The caller owns a rejected reservation.
+local ended = {}
+local function release(reason)
+    ended[#ended + 1] = reason
+    check("state cleared before release", not is_posed() and kind() == nil and phase() == nil)
+end
+local furniture = {enter="lower", enter_sec=1, idle="rest", idle_sec=6, exit="rise", exit_sec=1.5}
+reset()
+check("invalid clips refused", not start("furniture", {idle="rest"}, release) and #ended == 0 and #calls == 0)
+check("begin furniture", start("furniture", furniture, release) and kind() == "furniture" and phase() == "enter")
+check("busy refuses a second pose", not start() and #ended == 0)
+furniture.idle = "other"
+S.now = S.now + 1050; cb.actor_on_update()
+check("independent furniture idle", not ground_idle() and phase() == "idle" and calls[4] == "anim:rest:1.6", joined())
+press()
+check("End keeps reservation through exit", phase() == "exit" and #ended == 0 and S.cam == 2)
+S.now = S.now + 1500; cb.actor_on_update()
+check("one release at exit", ended[1] == "command" and not stop("cancel") and #ended == 1 and S.cam == 0)
+reset()
+check("optional transitions", start("furniture", {idle="rest",idle_sec=6}, release) and phase() == "idle")
+cb.actor_on_net_destroy(); cb.actor_on_first_update()
+check("destroy followed by load releases once", #ended == 2 and ended[2] == "destroy")
+reset(); start("furniture", furniture, release); stop("command")
+S.wounded = true; S.cam = 1; cb.actor_on_update()
+check("wound overrides exit", #ended == 3 and ended[3] == "wounded" and S.cam == 1)
+
+-- Only the three vector operations used for the camera, with a controllable wall.
+local V = {}
+function vector() return setmetatable({}, {__index=V}) end
+function V:set(x,y,z) self.x,self.y,self.z=x,y,z; return self end
+function V:setHP(h,p) return self:set(-math.sin(h)*math.cos(p),math.sin(p),math.cos(h)*math.cos(p)) end
+function V:mul(d) return self:set(self.x*d,self.y*d,self.z*d) end
+function V:add(b) return self:set(self.x+b.x,self.y+b.y,self.z+b.z) end
+actor.position = function() return vector():set(0,0,0) end
+function get_console()
+    return {get_float=function(_,k) return k=="mouse_sens" and 0.1 or 1 end, get_bool=function() return false end}
+end
+local function noop() end
+function ray_pick()
+    return {set_flags=noop, set_ignore_object=noop, set_range=noop, set_position=noop, set_direction=noop,
+            query=function() return S.wall ~= nil end, get_distance=function() return S.wall end}
+end
+level.set_cam_custom_position_direction = function(eye, rot) S.eye, S.rot = eye, rot end
+level.remove_cam_custom_position_direction = function() S.removed = (S.removed or 0) + 1 end
+level.is_input_captured = function() return S.ui end
+local function radius()
+    return math.sqrt(S.eye.x^2 + (S.eye.y - 0.62)^2 + S.eye.z^2)
+end
+reset(); press()
+check("ground entering, hidden", kind()=="ground" and phase()=="enter" and not ground_idle())
+S.now = S.now + 2500; cb.actor_on_update(); cb.actor_on_update()
+check("ground camera radius in metres", ground_idle() and math.abs(radius()-1.70)<0.001, radius())
+local h = S.rot.x
+S.ui = true; cb.on_before_mouse_move(300, 0, false, {}); cb.actor_on_update()
+check("UI cannot orbit", S.rot.x == h)
+S.ui = false; cb.on_before_mouse_move(300, 0, false, {}); cb.actor_on_update()
+check("mouse orbits without changing radius", S.rot.x ~= h and math.abs(radius()-1.70)<0.001)
+S.wall = 1.15; cb.actor_on_update()
+check("collision limits radius", math.abs(radius()-0.99)<0.001)
+S.wounded = true; S.cam = 1; cb.actor_on_update(); cb.actor_on_update()
+check("wound removes only our effector once", S.removed == 1 and S.cam == 1 and not ground_idle())
 motion.api = nil
 
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
