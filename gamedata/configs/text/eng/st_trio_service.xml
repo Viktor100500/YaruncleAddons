@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+  <string id="st_trio_service_title">
+    <text>Service</text>
+  </string>
+  <string id="st_trio_service_target_heading">
+    <text>Items nearby</text>
+  </string>
+  <string id="st_trio_service_tool_heading">
+    <text>Repair tool</text>
+  </string>
+  <string id="st_trio_service_bonus_heading">
+    <text>Material · optional</text>
+  </string>
+  <string id="st_trio_service_bonus_label">
+    <text>Material</text>
+  </string>
+  <string id="st_trio_service_part_heading">
+    <text>Installed parts</text>
+  </string>
+  <string id="st_trio_service_confirm">
+    <text>Service item</text>
+  </string>
+  <string id="st_trio_service_continue">
+    <text>Continue</text>
+  </string>
+  <string id="st_trio_service_back">
+    <text>Back</text>
+  </string>
+  <string id="st_trio_service_not_selected">
+    <text>Not selected</text>
+  </string>
+  <string id="st_trio_service_actor">
+    <text>Backpack</text>
+  </string>
+  <string id="st_trio_service_workshop">
+    <text>Workshop box</text>
+  </string>
+  <string id="st_trio_service_stash">
+    <text>Nearby box</text>
+  </string>
+  <string id="st_trio_service_uses">
+    <text>Uses</text>
+  </string>
+  <string id="st_trio_service_condition">
+    <text>Condition</text>
+  </string>
+  <string id="st_trio_service_part">
+    <text>Part</text>
+  </string>
+  <string id="st_trio_service_gain">
+    <text>Repair</text>
+  </string>
+  <string id="st_trio_service_bonus_gain">
+    <text>Bonus</text>
+  </string>
+  <string id="st_trio_service_range">
+    <text>Range</text>
+  </string>
+  <string id="st_trio_service_pcs">
+    <text>pcs</text>
+  </string>
+  <string id="st_trio_service_removed">
+    <text>(spent)</text>
+  </string>
+  <string id="st_trio_service_move_notice">
+    <text>The item and any remaining supplies go into your backpack.</text>
+  </string>
+  <string id="st_trio_service_moved">
+    <text>Taken items remain in your backpack, including items arriving after cancellation.</text>
+  </string>
+  <string id="st_trio_service_done">
+    <text>Done</text>
+  </string>
+  <string id="st_trio_service_keys">
+    <text>Tab · arrows · Enter/Space to select · Esc to go back</text>
+  </string>
+  <string id="st_trio_service_ok">
+    <text>Available</text>
+  </string>
+  <string id="st_trio_service_target_required">
+    <text>Choose an item on the left.</text>
+  </string>
+  <string id="st_trio_service_tool_required">
+    <text>Choose a repair tool.</text>
+  </string>
+  <string id="st_trio_service_part_required">
+    <text>Choose an installed part.</text>
+  </string>
+  <string id="st_trio_service_incompatible">
+    <text>Incompatible with the selected item or part.</text>
+  </string>
+  <string id="st_trio_service_below_min">
+    <text>Condition is below this tool's minimum.</text>
+  </string>
+  <string id="st_trio_service_above_max">
+    <text>Condition exceeds this tool's maximum.</text>
+  </string>
+  <string id="st_trio_service_exhausted">
+    <text>Tool is exhausted.</text>
+  </string>
+  <string id="st_trio_service_no_tool">
+    <text>No suitable repair tool.</text>
+  </string>
+  <string id="st_trio_service_invalid_bonus">
+    <text>Material is no longer compatible. Select again.</text>
+  </string>
+  <string id="st_trio_service_changed">
+    <text>Items or supplies changed. Review the updated preview.</text>
+  </string>
+  <string id="st_trio_service_error">
+    <text>Service failed. Review your selection.</text>
+  </string>
+  <string id="st_trio_service_spent">
+    <text>Selected tool was used up. Choose another tool.</text>
+  </string>
+  <string id="st_trio_service_pending">
+    <text>Waiting for item transfer. Confirmation is locked.</text>
+  </string>
+  <string id="st_trio_service_cancelled">
+    <text>Service cancelled.</text>
+  </string>
+  <string id="st_trio_service_timeout">
+    <text>Item transfer timed out.</text>
+  </string>
+  <string id="st_trio_service_transfer_failed">
+    <text>Transfer was not confirmed. Service did not run.</text>
+  </string>
+  <string id="st_trio_service_cleaner_priority">
+    <text>Use the available cleaning kit first.</text>
+  </string>
+  <string id="st_trio_service_stored">
+    <text>Item and remaining supplies in backpack.</text>
+  </string>
+  <string id="st_trio_service_no_parts">
+    <text>No installed part data available.</text>
+  </string>
+  <string id="st_trio_service_charges_short">
+    <text>uses</text>
+  </string>
+  <string id="st_trio_service_nearby">
+    <text>Stashes within %g m</text>
+  </string>
+</string_table>

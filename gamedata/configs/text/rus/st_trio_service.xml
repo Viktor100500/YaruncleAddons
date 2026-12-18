@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+  <string id="st_trio_service_title">
+    <text>Обслуживание</text>
+  </string>
+  <string id="st_trio_service_target_heading">
+    <text>Предметы рядом</text>
+  </string>
+  <string id="st_trio_service_tool_heading">
+    <text>Средство ремонта</text>
+  </string>
+  <string id="st_trio_service_bonus_heading">
+    <text>Материал · необязательно</text>
+  </string>
+  <string id="st_trio_service_bonus_label">
+    <text>Материал</text>
+  </string>
+  <string id="st_trio_service_part_heading">
+    <text>Установленные детали</text>
+  </string>
+  <string id="st_trio_service_confirm">
+    <text>Обслужить</text>
+  </string>
+  <string id="st_trio_service_continue">
+    <text>Продолжить</text>
+  </string>
+  <string id="st_trio_service_back">
+    <text>Назад</text>
+  </string>
+  <string id="st_trio_service_not_selected">
+    <text>Не выбран</text>
+  </string>
+  <string id="st_trio_service_actor">
+    <text>Рюкзак</text>
+  </string>
+  <string id="st_trio_service_workshop">
+    <text>Ящик верстака</text>
+  </string>
+  <string id="st_trio_service_stash">
+    <text>Соседний ящик</text>
+  </string>
+  <string id="st_trio_service_uses">
+    <text>Заряды</text>
+  </string>
+  <string id="st_trio_service_condition">
+    <text>Состояние</text>
+  </string>
+  <string id="st_trio_service_part">
+    <text>Узел</text>
+  </string>
+  <string id="st_trio_service_gain">
+    <text>Ремонт</text>
+  </string>
+  <string id="st_trio_service_bonus_gain">
+    <text>Бонус</text>
+  </string>
+  <string id="st_trio_service_range">
+    <text>Допуск</text>
+  </string>
+  <string id="st_trio_service_pcs">
+    <text>шт.</text>
+  </string>
+  <string id="st_trio_service_removed">
+    <text>(расход)</text>
+  </string>
+  <string id="st_trio_service_move_notice">
+    <text>Предмет и остатки из ящиков перейдут в рюкзак.</text>
+  </string>
+  <string id="st_trio_service_moved">
+    <text>Взятые предметы остаются в рюкзаке, включая пришедшие после отмены.</text>
+  </string>
+  <string id="st_trio_service_done">
+    <text>Готово</text>
+  </string>
+  <string id="st_trio_service_keys">
+    <text>Tab · стрелки · Enter/Пробел — выбор · Esc — назад</text>
+  </string>
+  <string id="st_trio_service_ok">
+    <text>Доступно</text>
+  </string>
+  <string id="st_trio_service_target_required">
+    <text>Выберите предмет слева.</text>
+  </string>
+  <string id="st_trio_service_tool_required">
+    <text>Выберите средство ремонта.</text>
+  </string>
+  <string id="st_trio_service_part_required">
+    <text>Выберите установленную деталь.</text>
+  </string>
+  <string id="st_trio_service_incompatible">
+    <text>Не подходит для выбранного предмета или узла.</text>
+  </string>
+  <string id="st_trio_service_below_min">
+    <text>Состояние ниже порога выбранного средства.</text>
+  </string>
+  <string id="st_trio_service_above_max">
+    <text>Состояние выше порога выбранного средства.</text>
+  </string>
+  <string id="st_trio_service_exhausted">
+    <text>Средство израсходовано.</text>
+  </string>
+  <string id="st_trio_service_no_tool">
+    <text>Нет подходящего средства ремонта.</text>
+  </string>
+  <string id="st_trio_service_invalid_bonus">
+    <text>Материал больше не подходит. Выберите снова.</text>
+  </string>
+  <string id="st_trio_service_changed">
+    <text>Предметы или остатки изменились. Проверьте новый расчёт.</text>
+  </string>
+  <string id="st_trio_service_error">
+    <text>Обслуживание не выполнено. Обновите выбор.</text>
+  </string>
+  <string id="st_trio_service_spent">
+    <text>Выбранный экземпляр израсходован. Выберите другое средство.</text>
+  </string>
+  <string id="st_trio_service_pending">
+    <text>Ожидание передачи предметов. Повторное подтверждение заблокировано.</text>
+  </string>
+  <string id="st_trio_service_cancelled">
+    <text>Обслуживание отменено.</text>
+  </string>
+  <string id="st_trio_service_timeout">
+    <text>Время ожидания передачи истекло.</text>
+  </string>
+  <string id="st_trio_service_transfer_failed">
+    <text>Передача не подтверждена. Обслуживание не выполнено.</text>
+  </string>
+  <string id="st_trio_service_cleaner_priority">
+    <text>Сначала используйте доступный чистящий набор.</text>
+  </string>
+  <string id="st_trio_service_stored">
+    <text>Предмет и остатки в рюкзаке.</text>
+  </string>
+  <string id="st_trio_service_no_parts">
+    <text>Нет данных об установленных деталях.</text>
+  </string>
+  <string id="st_trio_service_charges_short">
+    <text>зар.</text>
+  </string>
+  <string id="st_trio_service_nearby">
+    <text>Тайники до %g м</text>
+  </string>
+</string_table>

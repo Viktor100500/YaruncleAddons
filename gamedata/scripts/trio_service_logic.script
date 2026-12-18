@@ -1,0 +1,353 @@
+-- Separate workshop service; never installs hooks into native repair handlers.
+local function copy(t)
+    local r = {}
+    for k,v in pairs(t or {}) do r[k] = type(v) == "table" and copy(v) or v end
+    return r
+end
+local function eq(a,b)
+    if type(a) ~= type(b) then return false end
+    if type(a) ~= "table" then return a == b end
+    for k,v in pairs(a) do if not eq(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+local function limit(x,a,b) return math.max(a,math.min(b,x)) end
+-- Per-view cache: ini is read once per section/key, not once per inventory pair.
+local cache={}
+local function cached(kind,sec,key,read)
+    cache[kind]=cache[kind] or {}; cache[kind][sec]=cache[kind][sec] or {}
+    local t=cache[kind][sec]
+    if t[key]==nil then t[key]=read() or false end
+    return t[key]
+end
+local function num(sec,key,default)
+    return cached("num",sec,key,function() return ini_sys:r_float_ex(sec,key) end) or default
+end
+local function flag(sec,key)
+    return cached("bool",sec,key,function() return ini_sys:r_bool_ex(sec,key) end)
+end
+local function list(sec,key)
+    return cached("list",sec,key,function() return parse_list(ini_sys,sec,key,true) or {} end)
+end
+local function repair_type(sec)
+    return cached("type",sec,"repair_type",function() return ini_sys:r_string_ex(sec,"repair_type") end) or sec
+end
+local function usable(row) return row.uses == nil or row.uses > 0 end
+local kits = {pistol={"cleaning_kit_p","toolkit_p"}, shotgun={"cleaning_kit_s","toolkit_s"},
+    rifle_5={"cleaning_kit_r5","toolkit_r5"}, rifle_7={"cleaning_kit_r7","toolkit_r7"}}
+local function is_wpo(inv,row) return inv.wpo and inv.wpo[row.id] end
+
+function scan(stashId)
+    local inv = {items={},parts={},wpo={},actor=db.actor:id(),stashId=stashId}
+    local function add(obj,source)
+        if not obj or inv.items[obj:id()] then return end
+        local parent = obj:parent()
+        if not parent then return end
+        local sec = obj:section()
+        -- The throwable "bolt" overlaps a parts repair_type in old repair_only lists.
+        if ini_sys:r_string_ex(sec,"class")=="II_BOLT" then return end
+        local multi = IsItem("multiuse",sec)
+        local row = {id=obj:id(),sec=sec,owner=parent:id(),source=source,cond=obj:condition(),
+            uses=multi and obj:get_remaining_uses() or nil,
+            max_uses=multi and obj:get_max_uses() or nil}
+        inv.items[row.id] = row
+        if arti_jamming.has_parts(obj) then
+            inv.wpo[row.id] = true
+            -- evaluate=true would WRITE during preview. Read the saved parts only.
+            inv.parts[row.id] = copy(item_parts.get_parts_con(obj) or {})
+        end
+    end
+    db.actor:iterate_inventory(function(_,obj) add(obj,"actor") end)
+    local function box(id,source)
+        local obj = get_object_by_id(id)
+        if obj and obj:clsid() == clsid.inventory_box_s then
+            obj:iterate_inventory_box(function(_,item) add(item,source) end)
+        end
+    end
+    if stashId then box(stashId,"workshop") end
+    local range = ui_mcm and ui_mcm.get("craft_from_stashes/range") or 10
+    inv.range = range
+    if GetStashesInRange then
+        for _,id in pairs(GetStashesInRange(range)) do
+            if id ~= stashId then box(id,"stash") end
+        end
+    end
+    return inv
+end
+
+local function cost(row,tool)
+    if row.uses then return {id=row.id,before=row.uses,after=row.uses-1,unit="uses",removed=row.uses<=1} end
+    if tool then
+        local degrade = item_repair.degrade_factor or 0.2
+        local after = row.cond > degrade and limit(row.cond-degrade,0.01,0.99) or 0
+        return {id=row.id,before=row.cond*100,after=after*100,unit="condition",removed=after==0}
+    end
+    return {id=row.id,before=1,after=0,unit="pcs",removed=true}
+end
+local function ordinary(target,tool)
+    if target.id == tool.id or not IsItem("repair",tool.sec) or not list(tool.sec,"repair_only")[repair_type(target.sec)] then
+        return false,"incompatible"
+    end
+    if not usable(tool) then return false,"exhausted" end
+    local c,lo,hi = math.ceil(target.cond*100),num(tool.sec,"repair_min_condition",0)*100,num(tool.sec,"repair_max_condition",0)*100
+    if c < lo then return false,"below_min",lo,hi end
+    if c > hi then return false,"above_max",lo,hi end
+    return true,"ok",lo,hi
+end
+local cleaners={}
+local function wpo_tool(inv,target,part,tool)
+    local map = kits[repair_type(target.sec)]
+    if not map or (tool.sec ~= map[1] and tool.sec ~= map[2]) or target.id == tool.id then return false,"incompatible" end
+    if not usable(tool) then return false,"exhausted" end
+    if not part then return false,"part_required" end
+    local c = (inv.parts[target.id] or {})[part]
+    if c == nil or not arti_jamming.is_part(part) then return false,"part_required" end
+    if c >= 98 then return false,"above_max",0,97 end
+    if tool.sec == map[1] then
+        if c < 60 then return false,"below_min",60,97 end
+    elseif c >= 60 then
+        -- Native WPO gives the cleaner priority; include all allowed sources.
+        if cleaners[map[1]] then return false,"cleaner_priority",0,97 end
+    end
+    return true,"ok",tool.sec==map[1] and 60 or 0,97
+end
+local function compatible(inv,target,part,tool)
+    if is_wpo(inv,target) then return wpo_tool(inv,target,part,tool) end
+    return ordinary(target,tool)
+end
+local function row_with(r,ok,reason,lo,hi)
+    local row=copy(r); row.available=ok; row.reason=reason; row.min=lo; row.max=hi
+    return row
+end
+local function bonus_gain(target,tool,b)
+    if not flag(tool.sec,"repair_use_parts") or b.id==target.id or b.id==tool.id or not usable(b) then return nil end
+    local value
+    if flag(tool.sec,"repair_parts_match") and b.sec==target.sec then value=b.cond
+    elseif list(tool.sec,"repair_parts_sections")[b.sec] then value=num(b.sec,"repair_part_bonus",num(tool.sec,"repair_part_bonus",0)) end
+    if value == nil then return nil end
+    if game_achievements.has_achievement("mechanized_warfare") then value=value+0.02 end
+    return limit(math.floor(value*100)*num(tool.sec,"repair_parts_multi",1),0,100)
+end
+
+function view(inv,sel)
+    cache={}
+    sel=sel or {}
+    local v={targets={},tools={},bonuses={},parts={},ok=false,reason="target_required",base=0,bonus=0,cost={}}
+    local catalog=GetItemList("repair") or {}
+    local target_types,tools_by_type,tools_by_sec={},{},{}
+    cleaners={}
+    local wpo_sections={}
+    for _,map in pairs(kits) do for _,sec in ipairs(map) do wpo_sections[sec]=true end end
+    for sec in pairs(catalog) do
+        for typ in pairs(list(sec,"repair_only")) do target_types[typ]=true end
+    end
+    for _,r in pairs(inv.items) do
+        if wpo_sections[r.sec] then
+            tools_by_sec[r.sec]=tools_by_sec[r.sec] or {}; table.insert(tools_by_sec[r.sec],r)
+            if usable(r) then cleaners[r.sec]=true end
+        end
+        if catalog[r.sec] then
+            for typ in pairs(list(r.sec,"repair_only")) do
+                tools_by_type[typ]=tools_by_type[typ] or {}; table.insert(tools_by_type[typ],r)
+            end
+        end
+    end
+    local function candidates(target)
+        local typ=repair_type(target.sec)
+        if not is_wpo(inv,target) then return tools_by_type[typ] or {} end
+        local result={}
+        for _,sec in ipairs(kits[typ] or {}) do
+            for _,tool in ipairs(tools_by_sec[sec] or {}) do result[#result+1]=tool end
+        end
+        return result
+    end
+    for _,r in pairs(inv.items) do
+        if is_wpo(inv,r) or target_types[repair_type(r.sec)] then
+            local available,reason,lo,hi=false,"no_tool"
+            for _,tool in ipairs(candidates(r)) do
+                if is_wpo(inv,r) then
+                    for part in pairs(inv.parts[r.id] or {}) do
+                        available,reason,lo,hi=compatible(inv,r,part,tool)
+                        if available then break end
+                    end
+                else available,reason,lo,hi=ordinary(r,tool) end
+                if available then break end
+            end
+            local candidate=row_with(r,available,reason,lo,hi)
+            candidate.display=is_wpo(inv,r) and r.cond*100 or math.ceil(r.cond*100)
+            v.targets[#v.targets+1]=candidate
+        end
+    end
+    table.sort(v.targets,function(a,b) return a.id<b.id end)
+    local target=inv.items[sel.target]
+    if not target then return v end
+    v.before=math.ceil(target.cond*100); v.after=v.before
+    local wpo=is_wpo(inv,target)
+    if wpo then
+        for sec,c in pairs(inv.parts[target.id] or {}) do
+            if arti_jamming.is_part(sec) then
+                local available=false
+                for _,tool in ipairs(candidates(target)) do if wpo_tool(inv,target,sec,tool) then available=true; break end end
+                v.parts[#v.parts+1]={sec=sec,cond=c/100,available=available,reason=available and "ok" or (c>=98 and "above_max" or "no_tool")}
+            end
+        end
+        table.sort(v.parts,function(a,b) return a.sec<b.sec end)
+    end
+    local wanted=repair_type(target.sec)
+    for _,tool in ipairs(candidates(target)) do
+        local map=kits[wanted]
+        local fits = wpo and map and (tool.sec==map[1] or tool.sec==map[2]) or
+            (not wpo and IsItem("repair",tool.sec) and list(tool.sec,"repair_only")[wanted])
+        if fits and tool.id~=target.id then
+            local ok,reason,lo,hi=compatible(inv,target,sel.part,tool)
+            local row=row_with(tool,ok,reason,lo,hi)
+            row.gain=wpo and 10 or math.floor(num(tool.sec,"repair_add_condition",0)*100)
+            v.tools[#v.tools+1]=row
+        end
+    end
+    table.sort(v.tools,function(a,b) return a.id<b.id end)
+    if wpo and #v.parts==0 then v.reason="no_parts"; return v end
+    if #v.tools==0 then v.reason="no_tool"; return v end
+    if wpo and not sel.part then v.reason="part_required"; return v end
+    local tool=inv.items[sel.tool]
+    if not tool then
+        -- A disabled grid must explain its restriction even before a click.
+        v.reason="tool_required"
+        for _,row in ipairs(v.tools) do if row.available then return v end end
+        local first=v.tools[1]
+        v.reason,v.min,v.max=first.reason,first.min,first.max
+        return v
+    end
+    local ok,reason,lo,hi=compatible(inv,target,sel.part,tool)
+    v.min=lo; v.max=hi; v.reason=reason
+    if not ok then return v end
+    local bonus=inv.items[sel.bonus]
+    if wpo then
+        if sel.bonus then v.reason="invalid_bonus"; return v end
+        v.part_before=inv.parts[target.id][sel.part]; v.part_after=99
+        v.before=target.cond*100; v.after=math.min(target.cond+0.1,0.999)*100; v.base=10
+    else
+        local lowest={}
+        for _,b in pairs(inv.items) do
+            local gain=bonus_gain(target,tool,b)
+            if gain then
+                local old=lowest[b.sec]
+                if not old or b.cond<old.cond or (b.cond==old.cond and b.id<old.id) then
+                    local row=row_with(b,true,"ok"); row.gain=gain; lowest[b.sec]=row
+                end
+            end
+        end
+        local allowed_bonus={}
+        for _,row in pairs(lowest) do v.bonuses[#v.bonuses+1]=row; allowed_bonus[row.id]=true end
+        table.sort(v.bonuses,function(a,b) return a.id<b.id end)
+        if sel.bonus then
+            local gain=bonus and bonus_gain(target,tool,bonus)
+            if gain==nil or not allowed_bonus[sel.bonus] then v.reason="invalid_bonus"; return v end
+            v.bonus=gain
+        end
+        v.base=math.floor(num(tool.sec,"repair_add_condition",0)*100)
+        v.after=limit(v.before+v.base+v.bonus,0,100)
+        if IsItem("part",target.sec) then v.after=utils_item.get_cond_static(v.after) end
+    end
+    v.cost[1]=cost(tool,true)
+    if bonus then v.cost[2]=cost(bonus,false) end
+    v.ok=true; v.reason="ok"
+    v.plan={target=copy(target),tool=copy(tool),bonus=copy(bonus),sel=copy(sel),
+        parts=copy((inv.parts or {})[target.id]),wpo=wpo or false,
+        before=v.before,after=v.after,part_before=v.part_before,part_after=v.part_after,
+        cost=copy(v.cost),base=v.base,bonus_gain=v.bonus}
+    -- nil bonus must stay nil, rather than an empty snapshot.
+    if not bonus then v.plan.bonus=nil end
+    return v
+end
+
+function validate(inv,plan,moved)
+    if not plan or plan.used then return false,"spent" end
+    moved=moved or {}
+    for _,key in ipairs({"target","tool","bonus"}) do
+        local old=plan[key]
+        if old then
+            local row=inv.items[old.id]
+            if not row then return false,"changed" end
+            local expect=moved[old.id] and inv.actor or old.owner
+            if row.owner~=expect or row.sec~=old.sec or row.cond~=old.cond or row.uses~=old.uses or row.max_uses~=old.max_uses then return false,"changed" end
+        end
+    end
+    if not eq(plan.parts,copy((inv.parts or {})[plan.target.id])) then return false,"changed" end
+    local v=view(inv,plan.sel)
+    if not v.ok then return false,"changed" end
+    for _,key in ipairs({"before","after","part_before","part_after","cost","base","bonus_gain","wpo"}) do
+        if not eq(plan[key],v.plan[key]) then return false,"changed" end
+    end
+    return true,"ok"
+end
+
+function commit(inv,plan)
+    local moved={}
+    for _,key in ipairs({"target","tool","bonus"}) do
+        local row=plan and plan[key]
+        if row then moved[row.id]=true end
+    end
+    local fresh=scan(inv.stashId)
+    local ok,reason=validate(fresh,plan,moved)
+    if not ok then return false,reason end
+    -- Resolve all exact objects once, only for this synchronous ownership chain.
+    local objects={}
+    for id in pairs(moved) do
+        local obj=get_object_by_id(id)
+        if not obj or not obj:parent() or obj:parent():id()~=fresh.actor then return false,"changed" end
+        -- The xrRazom release gate reads the server parent, not the UI parent.
+        -- Refuse a stale TAKE mirror before any charge can be set to zero.
+        if XrrIsConnected and XrrIsConnected() and xrr_is_host_owned(id) then return false,"changed" end
+        objects[id]=obj
+    end
+    plan.used=true -- a repeated click/callback can never spend this plan twice
+    local success=pcall(function()
+        for i,c in ipairs(plan.cost) do
+            local obj=objects[c.id]
+            local left
+            if c.removed then
+                -- Native discharge returns 0 even when alife_release was refused.
+                -- Debit the last use first, then require explicit release acceptance.
+                if c.unit=="uses" then
+                    obj:set_remaining_uses(0)
+                    assert(obj:get_remaining_uses()==0,"last use unchanged")
+                elseif c.unit=="condition" then
+                    obj:set_condition(0)
+                    assert(obj:condition()==0,"last condition unchanged")
+                end
+                assert(alife_release(obj)==true,"release refused")
+                left=0
+            elseif c.unit=="condition" then
+                local remaining=utils_item.degrade(obj,item_repair.degrade_factor or 0.2)
+                left=remaining and remaining*100
+            else left=utils_item.discharge(obj) end
+            -- No target write if the resource API did not report the agreed debit.
+            assert(left and math.abs(left-c.after)<0.00001,"resource debit failed")
+            if not c.removed then
+                local actual=c.unit=="uses" and obj:get_remaining_uses() or obj:condition()*100
+                assert(math.abs(actual-c.after)<0.00001,"resource unchanged")
+            end
+        end
+        local target=objects[plan.target.id]
+        if plan.wpo then
+            local parts=copy(plan.parts); parts[plan.sel.part]=plan.part_after
+            item_parts.set_parts_con(plan.target.id,parts)
+        end
+        target:set_condition(plan.after/100)
+    end)
+    -- Engine mutations have no rollback. On exception stop; never retry the plan.
+    if not success then return false,"error" end
+    -- Cosmetic failures must not report a successfully spent operation as failed.
+    pcall(function()
+        if plan.wpo then
+            if plan.target.id==zzzz_arti_jamming_repairs.current_id() then zzzz_arti_jamming_repairs.reset_cgd() end
+        else game_statistics.increment_statistic("self_repairs") end
+        local sound="interface\\inv_properties_2"
+        if plan.wpo then sound=plan.part_before>=60 and "interface\\items_use\\clean_1" or "interface\\items_use\\parts_metal_1" end
+        utils_obj.play_sound(sound)
+        local menu=GetActorMenu()
+        if menu then menu:UpdateItems(); menu:UpdateSlots() end
+    end)
+    return true,"ok"
+end
