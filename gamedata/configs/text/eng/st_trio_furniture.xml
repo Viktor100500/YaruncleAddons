@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+<string id="st_trio_furniture_pose"><text>Pose</text></string>
+<string id="st_trio_furniture_sit"><text>Sit down</text></string>
+<string id="st_trio_furniture_lie"><text>Lie down</text></string>
+<string id="st_trio_furniture_blocked"><text>The approach or exit is blocked.</text></string>
+<string id="st_trio_furniture_busy"><text>This place is occupied.</text></string>
+</string_table>

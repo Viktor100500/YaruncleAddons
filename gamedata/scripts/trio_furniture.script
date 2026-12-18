@@ -1,0 +1,234 @@
+-- Model axes are local to HF (metres). The chair faces +X. Keep the physical
+-- actor in front of its solid seat, with the NPC's pelvis 0.569 m behind it.
+models = {
+ placeable_chair = {
+  kind = "chair", offset = {x=0.39, y=0.01, z=-0.016}, yaw = math.pi/2,
+  icon = "ui_efp_prop_chair"
+ },
+ placeable_bed_1 = {
+  kind = "bed", offset = {x=-0.09, y=0.12, z=-0.10}, yaw = 0,
+  icon = "ui_efp_prop_bed1"
+ }
+}
+function transform(p,y,q)
+ return {x=p.x+q.x*math.cos(y)-q.z*math.sin(y),y=p.y+q.y,z=p.z+q.x*math.sin(y)+q.z*math.cos(y)}
+end
+local function vec(p)
+ return vector():set(p.x, p.y, p.z)
+end
+local function distance(a, b)
+ return math.sqrt((a.x-b.x)^2 + (a.y-b.y)^2 + (a.z-b.z)^2)
+end
+-- Conservative ray bundle over an actor-sized corridor; includes dynamic objects.
+function clear(a,b,ignore)
+ if not ray_pick or not db or not db.actor or not a or not b then return false end
+ local dx,dy,dz=b.x-a.x,b.y-a.y,b.z-a.z
+ local n=math.sqrt(dx*dx+dy*dy+dz*dz)
+ if n<0.01 then return false end
+ for _,h in ipairs({0.15,0.55,1.0,1.8}) do
+  for _,s in ipairs({-0.25,0,0.25}) do
+   local ray=ray_pick()
+   ray:set_flags(15)
+   ray:set_ignore_object(db.actor)
+   if ignore then ray:set_ignore_object(ignore) end
+   ray:set_position(vec({x=a.x-dz/n*s,y=a.y+h,z=a.z+dx/n*s}))
+   ray:set_direction(vec({x=dx/n,y=dy/n,z=dz/n}))
+   ray:set_range(n)
+   if ray:query() then return false end
+  end
+ end
+ return true
+end
+-- Require floor beneath the actor footprint; never land over a drop or on another storey.
+function supported(position, furniture)
+ if not ray_pick or not db or not db.actor then return false end
+ for _,x in ipairs({-0.24, 0.24}) do
+  for _,z in ipairs({-0.24, 0.24}) do
+   local ray = ray_pick()
+   ray:set_flags(15)
+   ray:set_ignore_object(db.actor)
+   if furniture then ray:set_ignore_object(furniture) end
+   ray:set_position(vec({x=position.x+x, y=position.y+0.15, z=position.z+z}))
+   ray:set_direction(vec({x=0,y=-1,z=0}))
+   ray:set_range(0.40)
+   if not ray:query() then return false end
+  end
+ end
+ return true
+end
+-- The engine may wrap one game_object pointer in several Lua userdata. HF's
+-- binder holds one wrapper for its lifetime and clears it on net_destroy.
+local function binding(obj)
+ if bind_hf_base and bind_hf_base.get_wrapper then return bind_hf_base.get_wrapper(obj:id()) end
+ return obj
+end
+-- The torso overhangs the actor capsule. Test its resting area as well as
+-- the way in, especially the head and feet at the two ends of a mattress.
+local function room(p, heading, model, obj, check)
+ local chair = model.kind == "chair"
+ local a = transform(p,heading,{x=chair and -.30 or -.92, y=model.offset.y, z=0})
+ local b = transform(p,heading,{x=chair and  .61 or  .75, y=model.offset.y, z=0})
+ return check(a,b,obj)
+end
+function prepare(obj,kind,check)
+ local m=obj and models[obj:section()]
+ if not m or m.kind~=kind or not db or not db.actor then return nil,"model" end
+ local wrapper = binding(obj)
+ if not wrapper then return nil,"missing" end
+ if wrapper.is_frozen == false then return nil,"unfrozen" end
+ local p = obj:position()
+ local r = obj:angle()
+ if math.abs(r.y)>0.05 or math.abs(r.z)>0.05 then return nil,"tilted" end
+ local target=transform(p,r.x,m.offset)
+ local origin=db.actor:position()
+ -- Backrest occupies local negative X. Front and side approaches remain available.
+ local relative_x = (origin.x-p.x)*math.cos(r.x) + (origin.z-p.z)*math.sin(r.x)
+ if kind == "chair" and relative_x < -0.05 then return nil,"backrest" end
+ if math.abs(origin.y-target.y)>0.35 then return nil,"height" end
+ if distance(origin,target)>2 or distance(origin,p)>2 then return nil,"distance" end
+ if not check and (not supported(target,obj) or not supported(origin,obj)) then return nil,"support" end
+ -- Ignore only the selected prop; all other dynamic and static geometry remains queried.
+ check=check or clear
+ if not check(origin,target,obj) or not check(target,origin,obj) or not room(p,r.x,m,obj,check) then
+  return nil,"obstacle"
+ end
+ return {
+  id = obj:id(), section = obj:section(), object = obj, wrapper = wrapper,
+  position = vec(p), angle = vec(r), target = vec(target),
+  origin = vec(origin), heading = -device().cam_dir:getH(), pitch = -device().cam_dir:getP(),
+  yaw = m.yaw - r.x, check = check
+ }
+end
+function valid(p)
+ if not p or not level then return false end
+ local object = level.object_by_id(p.id)
+ if not object or object:section() ~= p.section or not rawequal(binding(object), p.wrapper) then
+  return false
+ end
+ if p.wrapper.is_frozen == false or distance(object:position(), p.position) >= 0.02
+  or distance(object:angle(), p.angle) >= 0.02 then
+  return false
+ end
+ if p.placed then
+  return db and db.actor and distance(db.actor:position(), p.target) < 0.12 or false
+ end
+ return true
+end
+function place(p)
+ if not valid(p) or not db or not db.actor then return false end
+ local origin = db.actor:position()
+ if distance(origin,p.origin) > 0.08 then return false end
+ if p.check == clear and (not supported(p.target,p.object) or not supported(p.origin,p.object)) then
+  return false
+ end
+ if not p.check(origin,p.target,p.object) or not p.check(p.target,p.origin,p.object)
+  or not room(p.position,p.angle.x,models[p.section],p.object,p.check) then return false end
+ db.actor:set_actor_position(p.target)
+ p.placed = true
+ -- ForceTransform may resolve an overlap by moving the actor elsewhere.
+ if not valid(p) then
+  leave(p)
+  return false
+ end
+ db.actor:set_actor_direction(p.yaw)
+ return true
+end
+function leave(p)
+ if not p or not db or not db.actor or not level then return false end
+ -- Resolve by id before using any object pointer. A removed/replaced/moved prop
+ -- must not be ignored by the exit collision query.
+ local object = level.object_by_id(p.id)
+ local same = object and object:section() == p.section and rawequal(binding(object), p.wrapper)
+ if same then
+  same = distance(object:position(), p.position) < 0.02
+   and distance(object:angle(), p.angle) < 0.02
+ end
+ local ignore = same and object or nil
+ if p.check == clear and not supported(p.origin, ignore) then return false end
+ if not p.check(db.actor:position(), p.origin, ignore) then return false end
+ db.actor:set_actor_position(p.origin)
+ db.actor:set_actor_direction(p.heading, p.pitch)
+ p.placed = false
+ return true
+end
+function request(obj)
+ local m=obj and models[obj:section()]
+ return m and trio_furniture_pose and trio_furniture_pose.request(obj,m.kind) or false
+end
+local function occupied(obj)
+ return trio_furniture_motion and trio_furniture_motion.occupied(obj) or false
+end
+local installed=false
+function on_game_start()
+ if installed or not placeable_furniture then return end
+ installed=true
+ local pickup=placeable_furniture.pickup_obj
+ if pickup then placeable_furniture.pickup_obj=function(obj,...)
+  if occupied(obj) then return false end
+  return pickup(obj,...)
+ end end
+ if xrr_use_intent and xrr_use_intent.dispatch then
+  local dispatch=xrr_use_intent.dispatch
+  local world_dispatch=_G.OnWorldUseIntent
+  local function guard(original)
+   return function(verb,id,...)
+    if verb=="hf:pickup" and occupied(level.object_by_id(id)) then return end
+    return original(verb,id,...)
+   end
+  end
+  xrr_use_intent.dispatch=guard(dispatch)
+  if type(world_dispatch)=="function" then
+   _G.OnWorldUseIntent=guard(world_dispatch)
+  end
+ end
+ if bind_hf_base and bind_hf_base.hf_binder_wrapper then
+  local base=bind_hf_base.hf_binder_wrapper
+  local freeze=base.set_frozen
+  base.set_frozen=function(self,state,...)
+   if occupied(self.object) then return false end
+   return freeze(self,state,...)
+  end
+ end
+ local update = placeable_furniture.update_radial_gui
+ placeable_furniture.update_radial_gui = function(wrapper, ...)
+  local result = update(wrapper, ...)
+  local menu = placeable_furniture.RadialGUI
+  if not menu then return result end
+  local model = wrapper and wrapper.object and models[wrapper.object:section()]
+  menu.trio_furniture_target = model and wrapper.object:id() or nil
+  if model and not menu.trio_furniture_option then
+   local option = arm.OptionData("trio_furniture_pose", model.icon)
+   menu.trio_furniture_option = option
+   menu:RegisterCallback("trio_furniture_pose", function()
+    local current = placeable_furniture.get_wrapper_at_crosshair()
+    if current and current.object and current.object:id() == menu.trio_furniture_target then
+     request(current.object)
+    end
+   end)
+  end
+  local option = menu.trio_furniture_option
+  if model then
+   option:SetTexture(model.icon)
+   option:SetState(arm.States.ENABLED)
+   option:SetText({title = game.translate_string(model.kind == "chair"
+    and "st_trio_furniture_sit" or "st_trio_furniture_lie")})
+   if not menu:GetOption("trio_furniture_pose") then
+    menu:AddOption(option)
+    menu:DrawOptions()
+   elseif menu.option_data[menu.hovered_option_i]
+    and menu.option_data[menu.hovered_option_i].callback_id == option.callback_id then
+    -- The same slot may still be hovered when switching from chair to bed.
+    menu.title:SetText(option:GetText().title)
+    menu.title:AdjustHeightToText()
+    option:SetState(arm.States.TOUCHED)
+   end
+  elseif option and menu:GetOption("trio_furniture_pose") then
+   for index = #menu.option_data, 1, -1 do
+    if menu.option_data[index].callback_id == option.callback_id then table.remove(menu.option_data, index) end
+   end
+   menu.hovered_option_i = 1
+   menu:DrawOptions()
+  end
+  return result
+ end
+end
