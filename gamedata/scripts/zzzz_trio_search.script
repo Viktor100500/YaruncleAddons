@@ -9,26 +9,32 @@ local function shift()
     return key_state(DIK_keys.DIK_LSHIFT) ~= 0 or key_state(DIK_keys.DIK_RSHIFT) ~= 0
 end
 
-local function changed(inv)
-    local a,b,active,narrow = trio_search_lists.counts(inv)
-    if trio_search_lists.pending(inv) then a,b = nil,nil end
-    trio_search_ui.counts(inv,a,b,active,narrow)
-    -- A held key must not pick up the new occupant of the old grid position.
-    if active or inv._trio_projected then
-        if shift() then inv._trio_hold = true end
-        if inv.hover.bag == "npc_bag" or inv.hover.bag == "actor_bag" then
-            inv.hover.bag, inv.hover.idx = false, false
-            inv:UnHighlight_All()
-        end
-        inv:Picker_Toggle(nil,nil,nil,true)
+local function invalidate(inv,bag,active)
+    local cc = inv.CC[bag]
+    local touched = active or cc._trio_projected
+    cc._trio_projected = active
+    if not touched then return end
+    -- A held key must not pick up a new occupant of the old grid position.
+    if shift() then cc._trio_hold = true end
+    if inv.hover.bag == bag then
+        inv.hover.bag, inv.hover.idx = false, false
+        inv:UnHighlight_All()
     end
-    inv._trio_projected = active
+    local picker = inv.CC.picker
+    if picker and picker.parent.bag == bag then inv:Picker_Toggle(nil,nil,nil,true) end
 end
 
-local function filter(inv,...)
-    local ok,lo,hi = trio_search_lists.change(inv,...)
-    if ok then changed(inv) end
-    return ok,lo,hi
+local function changed(inv,bag)
+    local a,b,actor_active,npc_active = trio_search_lists.counts(inv)
+    if trio_search_lists.pending(inv,"actor_bag") then a = nil end
+    if trio_search_lists.pending(inv,"npc_bag") then b = nil end
+    trio_search_ui.counts(inv,a,b,actor_active,npc_active)
+    if not bag or bag == "actor_bag" then invalidate(inv,"actor_bag",actor_active) end
+    if inv.mode == "loot" and (not bag or bag == "npc_bag") then invalidate(inv,"npc_bag",npc_active) end
+end
+
+local function filter(inv,bag,query,weighted)
+    if trio_search_lists.change(inv,bag,query,weighted) then changed(inv,bag) end
 end
 
 local function guard_bag(inv,cc)
@@ -39,7 +45,7 @@ local function guard_bag(inv,cc)
             if trio_search_ui.focused(inv) then inv._trio_hold = true end
             local cell = self.cell[idx]
             local obj = cell and cell.ID and self:GetObj(idx)
-            if inv._trio_hold or trio_search_lists.pending(inv) or not obj
+            if inv._trio_hold or self._trio_hold or trio_search_lists.pending(inv,self.ID) or not obj
                 or self.indx_id[obj:id()] ~= idx or cell.ID ~= obj:id()
                 or not cell:IsShown() or not cell:IsCursorOverWindow()
                 or not inv:ValidOwner(obj,self.ID == "actor_bag") then
@@ -54,21 +60,24 @@ local function close(inv)
     if not inv or not inv._trio_search_ui or not inv._trio_search_ui.enabled then return end
     trio_search_ui.close(inv)
     trio_search_lists.reset(inv)
-    inv._trio_projected, inv._trio_hold = false, false
+    inv._trio_hold = false
+    inv.CC.actor_bag._trio_hold, inv.CC.actor_bag._trio_projected = false, false
+    inv.CC.npc_bag._trio_hold, inv.CC.npc_bag._trio_projected = false, false
 end
 
 local function wrap_bags(class,name,full_reset,bulk)
     local previous = class[name]
+    local bag = name == "LMode_ResetNPCInventory" and "npc_bag" or nil
     class[name] = function(self,...)
         if not enabled(self) or self._trio_native then return previous(self,...) end
-        if full_reset and ... then return previous(self,...) end -- empty first pass of LMode_Init
+        if name == "LMode_ResetInventories" and ... then return previous(self,...) end -- empty first pass
         if bulk and (trio_search_lists.pending(self) or trio_search_ui.focused(self)) then return end
         self._trio_native = true
         if not full_reset then trio_search_lists.before_native(self) end
         previous(self,...)
         self._trio_native = false
-        trio_search_lists.after_native(self)
-        changed(self)
+        trio_search_lists.after_native(self,bag)
+        changed(self,bag)
     end
 end
 
@@ -121,11 +130,17 @@ function on_game_start()
     end
     class.Update = function(self,...)
         if enabled(self) then
-            if self._trio_hold and not shift() then self._trio_hold = false end
+            local cc = self.CC
+            if (self._trio_hold or cc.actor_bag._trio_hold or cc.npc_bag._trio_hold) and not shift() then
+                self._trio_hold, cc.actor_bag._trio_hold, cc.npc_bag._trio_hold = false, false, false
+            end
             trio_search_ui.update(self)
         end
         update(self,...)
-        if enabled(self) and trio_search_lists.settle(self) then changed(self) end
+        if enabled(self) then
+            if trio_search_lists.settle(self,"actor_bag") then changed(self,"actor_bag") end
+            if self.mode == "loot" and trio_search_lists.settle(self,"npc_bag") then changed(self,"npc_bag") end
+        end
     end
     class.OnKeyboard = function(self,dik,action)
         if enabled(self) and trio_search_ui.keyboard(self,dik,action) then return true end
@@ -142,7 +157,7 @@ function on_game_start()
     wrap_bags(class,"LMode_ResetInventories",true)
     wrap_bags(class,"IMode_RefreshInventories")
     wrap_bags(class,"LMode_RefreshInventories")
-    wrap_bags(class,"LMode_ResetNPCInventory")
+    wrap_bags(class,"LMode_ResetNPCInventory",true)
     wrap_bags(class,"LMode_TakeAll",false,true)
     wrap_bags(class,"LMode_PutAll",false,true)
     -- level_input runs before on_before_key_*, actor callbacks and global binds.

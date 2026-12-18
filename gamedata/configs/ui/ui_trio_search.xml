@@ -1,20 +1,18 @@
 <?xml version="1.0" encoding="windows-1251"?>
 <w>
-    <!-- Native GAMMA right bag starts at player (648,0) + (14,119).
-         Reserve 58 units, keeping its lower edge at y729 and its cell grid intact. -->
-    <panel x="14" y="119" width="346" height="52">
-        <search_label x="0" y="0" width="42" height="24"><text font="letterica16" vert_align="c" color="ui_3">trio_search_label</text></search_label>
-        <search x="42" y="0" width="166" height="24" max_symb_count="128"><text x="5" font="letterica16" vert_align="c"/><texture>ui_inGame2_edit_box_2</texture></search>
-        <layout x="212" y="0" width="68" height="24" stretch="1" hint="trio_search_input_hint"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">trio_search_input_native</text><text_color><e color="ui_6"/><t color="ui_white"/><h color="ui_white"/><d color="ui_5"/></text_color></layout>
-        <clear x="284" y="0" width="62" height="24" stretch="1"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">trio_search_clear</text><text_color><e color="ui_6"/><t color="ui_white"/><h color="ui_white"/><d color="ui_5"/></text_color></clear>
-        <min_label x="0" y="28" width="39" height="24"><text font="letterica16" vert_align="c" color="ui_3">trio_search_min</text></min_label>
-        <min x="39" y="28" width="44" height="24" max_symb_count="16"><text x="5" font="letterica16" vert_align="c"/><texture>ui_inGame2_edit_box_2</texture></min>
-        <max_label x="87" y="28" width="23" height="24"><text font="letterica16" vert_align="c" color="ui_3">trio_search_max</text></max_label>
-        <max x="110" y="28" width="44" height="24" max_symb_count="16"><text x="5" font="letterica16" vert_align="c"/><texture>ui_inGame2_edit_box_2</texture></max>
-        <sort x="158" y="28" width="188" height="24" stretch="1" hint="trio_search_sort_hint"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">trio_search_native</text><text_color><e color="ui_6"/><t color="ui_white"/><h color="ui_white"/><d color="ui_5"/></text_color></sort>
-    </panel>
-    <error x="14" y="104" width="346" height="14"><text font="letterica16" align="r" r="235" g="90" b="70">trio_search_bad_range</text></error>
-    <!-- NPC bag ends at y694. Capacity and native transfer controls start at y736. -->
-    <scope x="14" y="697" width="346" height="34" complex_mode="1"><text font="letterica16" complex_mode="1" color="ui_3">trio_search_scope</text></scope>
+    <!-- Same local row above both native grids. Reserve only 28 of 768 units. -->
+    <row x="14" y="119" width="346" height="24">
+        <field x="0" y="0" width="270" height="24">
+            <left x="0" y="0" width="3" height="24" stretch="1"><texture>ui_inGame2_edit_box_2_b</texture></left>
+            <back x="3" y="0" width="263" height="24" stretch="1"><texture>ui_inGame2_edit_box_2_back</texture></back>
+            <right x="266" y="0" width="4" height="24" stretch="1"><texture>ui_inGame2_edit_box_2_e</texture></right>
+        </field>
+        <search x="0" y="0" width="244" height="24" max_symb_count="128"><text x="5" font="letterica16" vert_align="c"/></search>
+        <placeholder x="5" y="0" width="230" height="24"><text font="letterica16" vert_align="c" color="ui_3">trio_search_placeholder</text></placeholder>
+        <clear x="246" y="0" width="24" height="24"/>
+        <sort x="276" y="0" width="70" height="24" stretch="1"><texture>ui_button_ordinary</texture><text x="-7" font="letterica16" align="c" vert_align="c">trio_search_weight</text><text_color><e color="ui_6"/><t color="ui_white"/><h color="ui_white"/><d color="ui_5"/></text_color></sort>
+        <active x="3" y="21" width="64" height="1" stretch="1"><texture r="235" g="210" b="170">ui_inGame2_white_rect</texture></active>
+    </row>
+    <line x="0" y="0" width="1" height="1" stretch="1"><texture r="170" g="170" b="170">ui_inGame2_white_rect</texture></line>
     <empty x="0" y="20" width="346" height="24"><text font="letterica16" align="c" vert_align="c" color="ui_3">trio_search_empty</text></empty>
 </w>

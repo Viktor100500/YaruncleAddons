@@ -60,8 +60,8 @@ end
 methods(util_src,'UICellContainer',cc_methods,'Reset Reinit AddItem AddItemInCell AddIndex GetID GetCell_SEC GetCell_ID GetObj FindSimilar IsFreeRoom TakeRoom FreeRoom FindFreeCell')
 methods(util_src,'UICellItem',ci_methods,'AddChild Reset')
 local real_reset=cc_methods.Reset
-local resets=0
-function cc_methods:Reset() resets=resets+1; return real_reset(self) end
+local resets={}
+function cc_methods:Reset() resets[self.ID]=(resets[self.ID] or 0)+1; return real_reset(self) end
 function cc_methods:GetSortMethod() return function(t,a,b)return t[a]:id()<t[b]:id() end end
 
 local function cc(inv,bag)
@@ -76,13 +76,14 @@ local function make(id,sec,label,weight,owner,cond)
     function o:section()return sec end
     function o:weight()return self.mass end
     function o:condition()return self.health end
+    function o:parent()return self.owner end
     function o:clsid()return 0 end
     objects[id]=o; return o
 end
-local actor={}
-local box={box=true,alive=function()return false end}
+local actor={id=function()return 0 end}
+local box={box=true,id=function()return 1 end,alive=function()return false end}
 db={actor=actor}
-local inv={mode='loot',possible_kind={s_all=true},Picker_Toggle=noop,GetPartner=function()return box end}
+local inv={mode='loot',npc_id=1,npc_is_box=true,IsShown=function()return true end,possible_kind={s_all=true},GetPartner=function()return box end}
 inv.CC={actor_bag=cc(inv,'actor_bag'),npc_bag=cc(inv,'npc_bag')}
 function inv:ParseInventory(owner,all,id_list)
     local t={}
@@ -105,63 +106,67 @@ local function native()
     inv.CC.actor_bag:Reinit(inv:ParseInventory(actor))
     inv.CC.npc_bag:Reinit(inv:ParseInventory(box))
 end
-local f=search.make_filter(cp('Ёж [%].+'), '', '', 'native')
-assert(search.predicate(cp('ЛЁЖ ЁЖ [%].+ AB'),1,f))
-assert(not search.predicate(cp('Ёж OTHER'),1,f))
-assert(search.predicate(cp('Бо%c[255,0,0,0]лт'),.1,search.make_filter(cp('болт'),'','','native')))
+-- Literal, rendered CP1251 names; no legacy weight-range or mode API.
+assert(search.predicate(cp('ЛЁЖ ЁЖ [%].+ AB'),search.fold(cp('Ёж [%].+'))))
+assert(not search.predicate(cp('Ёж OTHER'),search.fold(cp('Ёж [%].+'))))
+assert(search.predicate(cp('Бо%c[255,0,0,0]лт'),search.fold(cp('болт'))))
 assert(search.fold(cp('ЯБЛОКО ЁЖ AbC'))==cp('яблоко ёж abc'))
-local cp_name=string.char(223,193,203,206,202,206,32,168,198)..' AbC'
-assert(search.fold(cp_name)==cp('яблоко ёж abc'))
-assert(search.fold(string.char(184))==search.fold(cp('Ё')))
-assert(search.fold(string.char(208,184))==search.fold(cp('Рё')) and search.fold(string.char(208,184))~=cp('и'))
-assert(search.predicate(cp_name,.01,search.make_filter(cp('ёЖ'),'0,01','.01','native')))
-assert(search.parse_bound(' 1,234 ')==123)
-for _,s in ipairs({'-1','abc','1e2','1.2.3','nan','inf','+1','1,2,3'})do
-    local _,bad=search.parse_bound(s); assert(bad,s)
-end
-local a=make(1,'light','Болт ЁЖ',.31,box)
-local b=make(2,'light','Болт ЁЖ',.31,box)
-local c=make(3,'heavy','Bandage [%]',.5,box)
+assert(search.fold(string.char(208,184))==search.fold(cp('Рё')))
+local light1=make(1,'light','Болт ЁЖ',.31,box)
+local light2=make(2,'light','Болт ЁЖ',.31,box)
+local heavy=make(3,'heavy','Bandage [%]',.5,box)
 make(4,'heavy','Bandage [%]',.5,actor)
+make(5,'actor_light','Болт ЁЖ',.1,actor)
 native()
-inv.update_info=false
-assert(search.change(inv,'','','','unit_asc'))
-assert(order(inv.CC.npc_bag)=='1,3')
-local _,_,active_sort,narrow_sort=search.counts(inv); assert(active_sort and not narrow_sort)
-assert(not inv.update_info,'projection must not schedule another UpdateInfo')
-assert(search.change(inv,'','','','stack_asc'))
-assert(order(inv.CC.npc_bag)=='3,1')
-assert(search.change(inv,'','','','stack_desc'))
-assert(order(inv.CC.npc_bag)=='1,3')
-assert(search.change(inv,'','','','unit_desc'))
-assert(order(inv.CC.npc_bag)=='3,1')
-assert(ids(inv.CC.npc_bag)=='1,2,3')
-assert(inv.CC.npc_bag.cell[2].ID==1 and inv.CC.npc_bag.cell[2].childs[2]==1)
-assert(search.change(inv,'','0,31','.31','native'))
-local point=ids(inv.CC.npc_bag)
--- Active filter edits must not draw the full category before the new result.
-local old_resets=resets
-name_calls=0
-assert(search.change(inv,'','0.30','0.32','native'))
-assert(resets-old_resets==2,'active-to-active edit rebuilt full bags unnecessarily')
-assert(name_calls==0,'weight-only filtering must not compute displayed names')
-assert(ids(inv.CC.npc_bag)==point)
-for _,range in ipairs({{'0,005','0,004'},{'.0049','.0048'},{'1.003','1.002'}})do
-    local ok,lo,hi=search.change(inv,'other',range[1],range[2],'unit_desc')
-    assert(not ok and lo and hi and ids(inv.CC.npc_bag)==point,'raw minimum above maximum accepted')
+local function untouched(bag,fn)
+    local container=inv.CC[bag]
+    container.scroll_pos=7
+    local old_cell,old_grid=container.cell[1],container.grid
+    local old_count=resets[bag] or 0
+    local old_ids=ids(container)
+    fn()
+    assert(resets[bag]==old_count and container.scroll_pos==7 and container.cell[1]==old_cell
+        and container.grid==old_grid and ids(container)==old_ids,'other bag changed: '..bag)
 end
-assert(search.change(inv,'','.31','0.31','native') and ids(inv.CC.npc_bag)==point and point=='1,2')
-local ok,badlo,badhi=search.change(inv,'Bandage','1','0','unit_asc')
-assert(not ok and badlo and badhi and ids(inv.CC.npc_bag)==point)
-assert(search.change(inv,'bandAGE [%]','','','native'))
-assert(ids(inv.CC.npc_bag)=='3' and ids(inv.CC.actor_bag)=='4')
-local ac,nc,active,narrow=search.counts(inv)
-assert(ac==1 and nc==1 and active and narrow)
--- Restore the OLD full ID set before native Refresh sees an ownership change.
-c.owner=actor
-assert(search.before_native(inv) and ids(inv.CC.npc_bag)=='1,2,3')
-local old=inv.CC.npc_bag.indx_id[3]
-assert(old,'native delta would lose the take_from_box callback')
+inv.update_info=false; name_calls=0
+untouched('actor_bag',function() assert(search.change(inv,'npc_bag','',true)) end)
+assert(name_calls==0 and not inv.update_info)
+assert(order(inv.CC.npc_bag)=='1,3','sum .62 must precede singleton .5')
+assert(inv.CC.npc_bag.cell[1].ID==1 and inv.CC.npc_bag.cell[1].childs[2]==1)
+untouched('npc_bag',function() assert(search.change(inv,'actor_bag','bandAGE [%]',false)) end)
+assert(ids(inv.CC.actor_bag)=='4')
+local ac,nc,aa,na=search.counts(inv)
+assert(ac==1 and nc==2 and aa and na)
+untouched('actor_bag',function() assert(search.change(inv,'npc_bag',cp('ёж'),true)) end)
+assert(ids(inv.CC.npc_bag)=='1,2')
+-- Clearing one query keeps that side's weight switch and the other side intact.
+untouched('actor_bag',function() assert(search.change(inv,'npc_bag','',true)) end)
+assert(order(inv.CC.npc_bag)=='1,3')
+untouched('npc_bag',function() assert(search.change(inv,'actor_bag','',false)) end)
+assert(ids(inv.CC.actor_bag)=='4,5')
+local _,_,actor_active,npc_active=search.counts(inv)
+assert(not actor_active and npc_active)
+-- Disabling weight returns native category order; searches remain independent.
+assert(search.change(inv,'npc_bag','Bandage',true) and ids(inv.CC.npc_bag)=='3')
+assert(search.change(inv,'npc_bag','Bandage',false) and ids(inv.CC.npc_bag)=='3')
+assert(search.change(inv,'npc_bag','',false) and order(inv.CC.npc_bag)=='1,3')
+assert(search.change(inv,'npc_bag','missing',false))
+assert(search.counts(inv)==2 and ids(inv.CC.npc_bag)=='')
+assert(search.change(inv,'npc_bag','',true))
+-- Category updates keep both queries/switches; NPC-only reset touches no actor grid.
+assert(search.change(inv,'actor_bag','Bandage',false))
+inv.possible_kind={heavy=true}
+search.before_native(inv); native(); search.after_native(inv)
+assert(ids(inv.CC.actor_bag)=='4' and ids(inv.CC.npc_bag)=='3')
+inv.possible_kind={s_all=true}
+search.before_native(inv); native(); search.after_native(inv)
+assert(ids(inv.CC.actor_bag)=='4' and order(inv.CC.npc_bag)=='1,3')
+untouched('actor_bag',function()
+    search.before_native(inv,'npc_bag')
+    inv.CC.npc_bag:Reinit(inv:ParseInventory(box))
+    search.after_native(inv,'npc_bag')
+end)
+-- Native refresh still sees OLD full source IDs and emits its box delta callback.
 UIInventory={}
 methods(ui_src,'UIInventory',UIInventory,'LMode_RefreshInventories')
 local exchanges={}
@@ -171,13 +176,27 @@ function cc_methods:RemoveItem_byID(id)
     for k in pairs(self.indx_id)do if k~=id and objects[k] then t[#t+1]=objects[k] end end
     self:Reinit(t)
 end
+-- A stack shrinks below a singleton after transfer; independent actor query stays.
+light1.owner=actor
+assert(search.before_native(inv))
+UIInventory.LMode_RefreshInventories(inv)
+search.after_native(inv)
+assert(order(inv.CC.npc_bag)=='3,2' and ids(inv.CC.actor_bag)=='4')
+light1.owner=box
+assert(search.before_native(inv))
+UIInventory.LMode_RefreshInventories(inv)
+search.after_native(inv)
+assert(order(inv.CC.npc_bag)=='2,3' and ids(inv.CC.actor_bag)=='4')
+exchanges={}
+heavy.owner=actor
+assert(search.before_native(inv))
 UIInventory.LMode_RefreshInventories(inv)
 assert(#exchanges==1 and exchanges[1]=='actor_on_item_take_from_box:3')
 search.after_native(inv)
-assert(ids(inv.CC.npc_bag)=='' and ids(inv.CC.actor_bag)=='3,4')
--- Native TakeAll must also see hidden search results, but only this category.
-search.before_native(inv)
-assert(ids(inv.CC.npc_bag)=='1,2')
+assert(ids(inv.CC.actor_bag)=='3,4' and ids(inv.CC.npc_bag)=='1,2')
+-- TakeAll sees query-hidden items in the selected category, preserving native scope.
+assert(search.change(inv,'npc_bag','Bandage',true))
+search.before_native(inv,'npc_bag')
 local take_src=read('GAMMA/mods/245- Hideout Furniture - Aoldri/gamedata/scripts/hf_monkeypatches.script')
 take_src=take_src:gsub('ui_inventory.UIInventory:', 'UIInventory:')
 methods(take_src,'UIInventory',UIInventory,'LMode_TakeAll')
@@ -185,75 +204,104 @@ local taken={}
 inv.Print=noop
 function inv:Cond_Move(o) return o~=nil end
 function inv:Action_Move(o) taken[#taken+1]=o:id() end
-UIInventory.LMode_TakeAll(inv)
-table.sort(taken)
-assert(table.concat(taken,',')=='1,2','late TakeAll must include search-hidden items')
-search.after_native(inv)
-assert(ids(inv.CC.npc_bag)=='')
-inv.possible_kind={light=true}
-search.before_native(inv); native(); search.after_native(inv)
-assert(ids(inv.CC.actor_bag)=='' and ids(inv.CC.npc_bag)=='')
-assert(search.change(inv,'','','','native'))
-assert(ids(inv.CC.npc_bag)=='1,2' and not inv.possible_kind.s_all)
--- Missing live IDs cannot be reinserted or duplicated.
-assert(search.change(inv,cp('болт'),'','','stack_asc'))
-objects[2]=nil
-search.before_native(inv); native(); search.after_native(inv)
-assert(ids(inv.CC.npc_bag)=='1')
-search.reset(inv)
-assert(ids(inv.CC.npc_bag)=='1')
-local _,_,isactive=search.counts(inv); assert(not isactive)
--- Equal rounded keys retain the original order; raw stack sum rounds once.
-objects={}
-make(10,'micro','A',.004,box); make(11,'micro','A',.004,box)
-make(12,'micro','A',.004,box); make(13,'other','B',.01,box)
-inv.possible_kind={s_all=true}; native()
-assert(search.change(inv,'','','','stack_asc') and order(inv.CC.npc_bag)=='10,13')
--- Native AddChild promotes a better-condition child; unit key uses that parent.
+UIInventory.LMode_TakeAll(inv); table.sort(taken)
+assert(table.concat(taken,',')=='1,2')
+search.after_native(inv,'npc_bag')
+assert(ids(inv.CC.npc_bag)=='' and ids(inv.CC.actor_bag)=='3,4')
+-- Actual stack mass is compared without rounding to tooltip hundredths.
 search.reset(inv); objects={}
-make(20,'variable','A',.2,box,.99); make(21,'variable','A',.8,box,1)
-make(22,'other','B',.5,box); native()
-assert(search.change(inv,'','','','unit_asc') and order(inv.CC.npc_bag)=='22,21')
-assert(ids(inv.CC.npc_bag)=='20,21,22')
--- Large/tall icons must not let a later tiny item fill an earlier hole.
+make(10,'lower','A',.1003,box); make(11,'higher','B',.1004,box)
+make(12,'equal','C',.1004,box)
+native(); assert(search.change(inv,'npc_bag','',true))
+assert(order(inv.CC.npc_bag)=='11,12,10','raw mass / stable ties lost')
+-- Filtering children changes VISIBLE stack mass and preserves native parent choice.
+search.reset(inv); objects={}
+make(20,'variable','keep',.2,box,.99); make(21,'variable','hide',.8,box,1)
+make(22,'other','keep',.5,box); native()
+assert(search.change(inv,'npc_bag','',true) and order(inv.CC.npc_bag)=='21,22')
+assert(search.change(inv,'npc_bag','keep',true) and order(inv.CC.npc_bag)=='22,20')
+assert(ids(inv.CC.npc_bag)=='20,22')
+-- Native order when disabled, row-major visual order when enabled, mixed sizes.
 search.reset(inv); objects={}
 dimensions={wide={3,1},large={2,2},tiny={1,1}}
-make(30,'wide','A',.1,box); make(31,'large','B',.2,box); make(32,'tiny','C',.3,box)
-native()
-assert(inv.CC.npc_bag.cell[3].area.y==1,'fixture must expose native backfill')
-assert(search.change(inv,'','','','unit_asc'))
+make(30,'wide','A',.3,box); make(31,'large','B',.2,box); make(32,'tiny','C',.1,box)
+native(); assert(inv.CC.npc_bag.cell[3].area.y==1)
+assert(search.change(inv,'npc_bag','',true))
 local last_r,last_c=0,0
 for i=1,inv.CC.npc_bag.idxer do
     local area=inv.CC.npc_bag.cell[i].area
-    assert(area.y>last_r or (area.y==last_r and area.x>last_c),'weight order backfilled a hole')
+    assert(area.y>last_r or (area.y==last_r and area.x>last_c))
     last_r,last_c=area.y,area.x
 end
-assert(inv.CC.npc_bag.IsFreeRoom==cc_methods.IsFreeRoom,'temporary placement guard leaked')
--- Antifreeze may expose only part of the native list while its sorter runs.
+assert(inv.CC.npc_bag.IsFreeRoom==cc_methods.IsFreeRoom)
+assert(search.change(inv,'npc_bag','',false))
+assert(inv.CC.npc_bag.cell[3].area.y==1,'native backfill not restored')
+-- One side may settle while the other remains deferred; no cross-bag rebuilding.
 search.reset(inv)
 inv.CC.npc_bag.deferred=true; inv.CC.npc_bag.sorter=function()end
-local prior=ids(inv.CC.npc_bag)
-assert(search.change(inv,'does not exist','','','stack_desc'))
-assert(search.pending(inv) and not search.settle(inv) and ids(inv.CC.npc_bag)==prior)
-search.after_native(inv)
-assert(search.pending(inv) and ids(inv.CC.npc_bag)==prior)
-search.reset(inv)
-assert(search.pending(inv),'reset must keep native loading visible to TakeAll guard')
-assert(search.change(inv,'does not exist','','','stack_desc'))
+assert(search.change(inv,'npc_bag','missing',true) and search.pending(inv,'npc_bag'))
+untouched('npc_bag',function() assert(search.change(inv,'actor_bag','missing actor',false)) end)
+assert(not search.pending(inv,'actor_bag') and not search.settle(inv,'npc_bag'))
+search.reset(inv,'npc_bag')
+assert(search.pending(inv,'npc_bag'))
+assert(search.change(inv,'npc_bag','missing',true))
 inv.CC.npc_bag.deferred=false; inv.CC.npc_bag.sorter=false
-assert(search.settle(inv) and not search.pending(inv) and ids(inv.CC.npc_bag)=='')
-assert(not search.settle(inv),'completed projection must not rebuild each frame')
--- False sentinels are empty cells / finished sorters, just like nil.
+untouched('actor_bag',function() assert(search.settle(inv,'npc_bag')) end)
+assert(ids(inv.CC.npc_bag)=='' and not search.settle(inv))
 inv.CC.npc_bag.cell[1].ID=false
 assert(not search.pending(inv))
 search.reset(inv)
 assert(ids(inv.CC.npc_bag)=='30,31,32')
+-- Real stage 01 Shift handler moves a filtered/resorted last bolt once.
+objects={}; dimensions={}; native()
+local bolt=make(40,'bolt','БОЛТ',.01,box)
+make(41,'bandage','Bandage',.1,box)
+native()
+assert(search.change(inv,'actor_bag',cp('болт'),false))
+assert(search.change(inv,'npc_bag',cp('болт'),true))
+assert(ids(inv.CC.npc_bag)=='40')
+local callbacks={}
+local shift=true
+function key_state(k) return shift and k==1 and 1 or 0 end
+DIK_keys={DIK_LSHIFT=1,DIK_RSHIFT=2}; EDDListType={iDeadBodyBag=4}
+function RegisterScriptCallback(name,fn) callbacks[name]=fn end
+function CreateTimeEvent(_,_,_,fn) assert(fn()) end
+function IsStalker() return false end
+ui_inventory={GUI=inv}
+ish_fast_transfer={Ishy_On_Hover=noop}
+utils_ui={UICellContainer={On_Hover=noop}}
+local fix=setmetatable({}, {__index=_G})
+setfenv(assert(loadfile(base..'/gamedata/scripts/trio_bolt_loot.script')),fix)()
+fix.on_game_start()
+local requests={}
+function inv:Cond_Move(o,bag)
+    local flags={ret_value=true}
+    callbacks.ActorMenu_on_item_before_move(flags,self.npc_id,o,'loot',EDDListType.iDeadBodyBag)
+    return flags.ret_value
+end
+function inv:Action_Move(o,bag)
+    assert(bag=='npc_bag' and o.owner==box)
+    requests[o:id()]=(requests[o:id()] or 0)+1
+    o.owner=actor
+end
+ish_fast_transfer.Ishy_On_Hover(inv.CC.npc_bag,1)
+assert(bolt.owner==actor and requests[40]==1)
+search.before_native(inv)
+UIInventory.LMode_RefreshInventories(inv)
 search.after_native(inv)
-assert(search.change(inv,'A','','','native') and ids(inv.CC.npc_bag)=='30')
+assert(ids(inv.CC.npc_bag)=='' and ids(inv.CC.actor_bag)=='40')
+ish_fast_transfer.Ishy_On_Hover(inv.CC.npc_bag,1)
+assert(requests[40]==1,'last bolt duplicated through stale cell')
 search.reset(inv)
-assert(ids(inv.CC.npc_bag)=='30,31,32')
--- Trade is wholly outside this module.
-inv.mode='trade'; local prior=ids(inv.CC.npc_bag)
-search.change(inv,'no match','','','stack_desc'); search.refresh(inv)
-assert(ids(inv.CC.npc_bag)==prior)
-print('PASS search_lists: names, CP1251, hundredths, stable stack/unit order, row-major placement, deferred completion, IDs, both bags, category, native scope, stale IDs, trade')
+assert(ids(inv.CC.npc_bag)=='41' and ids(inv.CC.actor_bag)=='40')
+-- Inventory and unsupported modes never target the NPC bag.
+inv.mode='inventory'
+local old_npc=ids(inv.CC.npc_bag)
+assert(not search.change(inv,'npc_bag','x',true))
+assert(search.change(inv,'actor_bag','missing',true))
+assert(ids(inv.CC.npc_bag)==old_npc)
+local ca,cn,fa,fn=search.counts(inv); assert(ca==0 and cn==0 and fa and not fn)
+inv.mode='trade'; local prior=ids(inv.CC.actor_bag)
+assert(not search.change(inv,'actor_bag','other',true))
+assert(ids(inv.CC.actor_bag)==prior)
+print('PASS search_lists: independent query/stack-weight switches, raw mass, native order, CP1251, row-major, categories, transfer/01 IDs, deferred, scope')

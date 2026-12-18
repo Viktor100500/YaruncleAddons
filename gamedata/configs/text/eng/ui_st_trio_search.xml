@@ -1,20 +1,6 @@
 <?xml version="1.0" encoding="windows-1251"?>
 <string_table>
-    <string id="trio_search_label"><text>Search</text></string>
-    <string id="trio_search_clear"><text>Reset</text></string>
-    <string id="trio_search_min"><text>Kg min</text></string>
-    <string id="trio_search_max"><text>Max</text></string>
-    <string id="trio_search_native"><text>Order: default</text></string>
-    <string id="trio_search_unit_asc"><text>Item weight: light first</text></string>
-    <string id="trio_search_unit_desc"><text>Item weight: heavy first</text></string>
-    <string id="trio_search_stack_asc"><text>Stack weight: light first</text></string>
-    <string id="trio_search_stack_desc"><text>Stack weight: heavy first</text></string>
-    <string id="trio_search_sort_hint"><text>Click to cycle default, item weight and total stack weight, ascending or descending. Limits always apply to one item.</text></string>
-    <string id="trio_search_bad_range"><text>Invalid limits: last valid result kept</text></string>
-    <string id="trio_search_scope"><text>Take/put all: the entire category,\nincluding items hidden by search/weight.</text></string>
+    <string id="trio_search_placeholder"><text>Search...</text></string>
+    <string id="trio_search_weight"><text>Weight</text></string>
     <string id="trio_search_empty"><text>Nothing found</text></string>
-    <string id="trio_search_input_native"><text>Native input</text></string>
-    <string id="trio_search_input_rus"><text>Input: RUS</text></string>
-    <string id="trio_search_input_eng"><text>Input: ENG</text></string>
-    <string id="trio_search_input_hint"><text>Click: native / RUS / ENG. New search letters only. Shift: capitals; `: Yo. Paste and weights stay native. Conversion moves the caret to the end.</text></string>
 </string_table>
