@@ -1,0 +1,306 @@
+-- Проверка trio_voice на заглушках. Запуск из корня рабочей копии: luajit tests/voice.lua
+-- Читает настоящий gamedata/configs/plugins/trio_voice.ltx. Игры и сети не требует.
+local root = (arg and arg[0] or "tests/voice.lua"):gsub("tests[/\\][^/\\]*$", "")
+if root == "" then root = "./" end
+
+local failures, total = 0, 0
+local function check(name, ok, extra)
+    total = total + 1
+    if not ok then failures = failures + 1 end
+    print(("%s %s%s"):format(ok and "PASS" or "FAIL", name, (not ok and extra) and (" :: " .. tostring(extra)) or ""))
+end
+
+-- ---------------------------------------------------------------- заглушки
+local clock = 1000
+local E = setmetatable({}, { __index = _G })
+E._G = E
+E.printf = function() end
+E.time_global = function() return clock end
+E.math = math
+
+-- ini_file: разбор того же формата ltx (секции, строки по порядку, ';' — комментарий).
+do
+    local sections = {}
+    local cur
+    for line in io.lines(root .. "gamedata/configs/plugins/trio_voice.ltx") do
+        line = line:gsub(";.*$", ""):match("^%s*(.-)%s*$")
+        local sec = line:match("^%[(.-)%]$")
+        if sec then
+            cur = { names = {}, vals = {} }; sections[sec] = cur
+        elseif cur and line ~= "" then
+            local k, v = line:match("^([^=]-)%s*=%s*(.*)$")
+            if k then cur.names[#cur.names + 1] = k; cur.vals[#cur.vals + 1] = v end
+        end
+    end
+    E.ini_file = function(path)
+        assert(path == "plugins\\trio_voice.ltx", path)
+        local o = {}
+        function o:section_exist(s) return sections[s] ~= nil end
+        function o:line_count(s) return #sections[s].names end
+        function o:r_line(s, i) return true, sections[s].names[i + 1], sections[s].vals[i + 1] end
+        return o
+    end
+end
+
+local missing = {}              -- key -> true: файла нет
+E.getFS = function()
+    return { exist = function(_, alias, name)
+        assert(alias == "$game_sounds$")
+        local key = name:gsub("%.ogg$", "")
+        if missing[key] or (missing.__fight and key:find("\\fight\\", 1, true)) then return nil end
+        return {}
+    end }
+end
+
+local sounds = {}               -- все созданные объекты
+local starts = {}               -- запуски: {key, kind=2d|3d, obj}
+local lengths = {}              -- key -> мс
+E.sound_object = setmetatable({ s2d = 1, s3d = 2 }, { __call = function(_, key)
+    local s = { key = key, is_playing = false, volume = 0 }
+    function s:play(obj) self.is_playing = true; self.kind = "2d"; self.obj = obj; starts[#starts + 1] = self end
+    function s:play_at_pos(obj, pos) self.is_playing = true; self.kind = "3d"; self.obj = obj; self.pos = pos; starts[#starts + 1] = self end
+    function s:set_position(pos) self.pos = pos end
+    function s:stop() self.is_playing = false; self.stopped = true end
+    function s:playing() return self.is_playing end
+    function s:length() return lengths[key] or 5000 end
+    sounds[#sounds + 1] = s
+    return s
+end })
+
+E.db = { actor = { alive = function() return E.db.actor._alive ~= false end, _alive = true,
+    character_community = function() return "actor_" .. (E.community or "stalker") end } }
+E.get_actor_true_community = function() return E.community or "stalker" end
+
+local avatars = {}              -- id -> объект
+local avatar_of = {}            -- netid -> id
+E.level = { object_by_id = function(id) return avatars[id] end }
+E.XrrPlayers = function()
+    return {
+        GetPeerCount = function() return 2 end,
+        IsPeerHostAt = function(_, i) return i == 1 end,
+        GetPeerNetidAt = function(_, i) return i == 1 and "777" or "12345" end,
+        PeerAvatarId = function(_, netid) return avatar_of[netid] or -1 end,
+    }
+end
+local function add_avatar(netid, id)
+    avatar_of[netid] = id
+    avatars[id] = { alive = function(o) return o._alive ~= false end, _alive = true,
+        id = function() return id end, position = function() return { x = id } end }
+    return avatars[id]
+end
+
+E.XrrSessionActive = true
+local sent = {}
+local handlers = {}
+E.xrr_script_event = {
+    register = function(name, fn) handlers[name] = fn end,
+    send = function(name, target, args) sent[#sent + 1] = { name = name, target = target, args = args }; return true end,
+}
+local callbacks = {}
+E.RegisterScriptCallback = function(name, fn) callbacks[name] = fn end
+
+local chunk = assert(loadfile(root .. "gamedata/scripts/trio_voice.script"))
+setfenv(chunk, E)
+chunk()
+local V = E -- функции скрипта лежат в окружении
+
+local function reset_world()
+    V.reset_all()
+    for k in pairs(missing) do missing[k] = nil end
+    starts, sent = {}, {}
+    sounds = {}
+    E.XrrSessionActive = true
+    E.db.actor._alive = true
+    E.community = "stalker"
+    V.reload_catalog()
+end
+local function finish_all()      -- звук закончился сам, время прошло
+    for _, s in ipairs(sounds) do s.is_playing = false end
+    clock = clock + 10000
+    V.tick()
+end
+
+-- ---------------------------------------------------------------- каталог
+local saved_actor = E.db.actor
+E.db.actor = nil
+local voices = V.list_voices()
+E.db.actor = saved_actor
+check("list_voices без db.actor", #voices >= 2)
+local ids, shape_ok, auto_found = {}, true, false
+for _, v in ipairs(voices) do
+    ids[v.id] = v
+    shape_ok = shape_ok and type(v.id) == "string" and type(v.community) == "string" and type(v.index) == "number"
+        and type(v.categories) == "table" and v.categories.fight ~= nil and v.categories.joke ~= nil and v.categories.story ~= nil
+    if v.id == "auto" then auto_found = true end
+end
+check("list_voices: форма записей, без auto", shape_ok and not auto_found)
+local full = 0
+for _, v in ipairs(voices) do
+    if v.categories.fight and v.categories.joke and v.categories.story then full = full + 1 end
+end
+check("минимум два голоса со всеми тремя категориями", full >= 2, full)
+check("CATEGORIES", V.CATEGORIES[1] == "fight" and V.CATEGORIES[2] == "joke" and V.CATEGORIES[3] == "story")
+
+check("resolve_voice: известный id", V.resolve_voice("bandit_2") == "bandit_2")
+check("resolve_voice: неизвестный -> авто", V.resolve_voice("nope") == "stalker_1", V.resolve_voice("nope"))
+check("resolve_voice: nil -> авто", V.resolve_voice(nil) == "stalker_1")
+E.community = "bandit"; check("авто: bandit", ids[V.resolve_voice("auto")].community == "bandit")
+E.community = "army"; check("авто: army -> military", ids[V.resolve_voice("auto")].community == "military")
+E.community = "dolg"; check("авто: dolg", ids[V.resolve_voice("auto")].community == "dolg")
+E.community = "strange"; check("авто: неизвестное сообщество -> запасной", V.resolve_voice("auto") == "stalker_1")
+E.community = "stalker"
+check("has_category", V.has_category("auto", "joke") and V.has_category("killer_4", "story") and not V.has_category("auto", "bogus"))
+
+-- ---------------------------------------------------------------- play
+reset_world()
+local ok, why = V.play("joke", "stalker_2")
+check("play(joke): true", ok == true, why)
+check("play: ровно один старт", #starts == 1 and starts[1].kind == "2d" and starts[1].obj == E.db.actor, #starts)
+local key = starts[1] and starts[1].key
+check("ключ из каталога голоса", key and key:find("^characters_voice\\human\\stalker_2\\talk\\jokes\\joke_%d+$") ~= nil, key)
+check("в сеть ровно одно событие с тем же ключом", #sent == 1 and sent[1].name == "trio:voice" and sent[1].target == nil
+    and sent[1].args == table.concat({ "1", "stalker_2", "joke", key }, "|"), sent[1] and sent[1].args)
+check("is_busy во время фразы", V.is_busy() == true)
+local ok2, why2 = V.play("fight", "stalker_2")
+check("повторный play -> false,busy", ok2 == false and why2 == "busy" and #starts == 1 and #sent == 1, why2)
+clock = clock + 100; V.tick()
+check("через 100 мс всё ещё занято", V.is_busy() == true)
+for _, s in ipairs(sounds) do s.is_playing = false end
+clock = clock + 100; V.tick()
+check("playing()=false до GRACE не освобождает", V.is_busy() == true)
+clock = clock + 1000; V.tick()
+check("после конца фразы свободно", V.is_busy() == false)
+check("play после конца разрешён", V.play("fight", "stalker_2") == true and #starts == 2 and #sent == 2)
+finish_all()
+
+-- зависший playing(): length()+TAIL снимает блокировку
+reset_world()
+V.play("joke", "stalker_1")
+clock = clock + 5000 + 2500; V.tick()
+check("зависший playing() не держит вечно", V.is_busy() == false)
+
+-- без повторов подряд
+reset_world()
+local prev, repeats = nil, 0
+for _ = 1, 40 do
+    V.play("fight", "stalker_1")
+    local k = starts[#starts].key
+    if k == prev then repeats = repeats + 1 end
+    prev = k
+    finish_all()
+end
+check("нет повторов подряд (40 нажатий)", repeats == 0, repeats)
+
+-- без сессии: локально, в сеть ничего
+reset_world(); E.XrrSessionActive = false
+check("без сессии play работает локально", V.play("joke", "auto") == true and #starts == 1 and #sent == 0)
+finish_all()
+reset_world()
+
+-- история: цепочка целиком, одна отправка
+lengths["characters_voice\\human\\story\\story3_part_0"] = 8000
+lengths["characters_voice\\human\\story\\story3_part_1"] = 17000
+-- выбор конкретной истории не задан API; ищем нажатие, давшее story_3, остальные завершаем
+local story_id, parts_seen
+for _ = 1, 200 do
+    reset_world()
+    V.play("story", "auto")
+    local a = sent[1] and sent[1].args
+    if a and a:match("|story_3$") then story_id = "story_3"; break end
+end
+check("story: найдена история из двух частей", story_id == "story_3")
+if story_id then
+    check("story: стартовала первая часть, отправка одна", #starts == 1 and #sent == 1
+        and starts[1].key == "characters_voice\\human\\story\\story3_part_0", starts[1] and starts[1].key)
+    clock = clock + 7000; V.tick()
+    check("story: часть 1 звучит -> занято", V.is_busy() and #starts == 1)
+    starts[1].is_playing = false
+    clock = clock + 1200; V.tick()
+    check("story: между частями блокировка не снимается, стартует часть 2", V.is_busy() and #starts == 2
+        and starts[2].key == "characters_voice\\human\\story\\story3_part_1", #starts)
+    check("story: повторный play во время цепочки -> busy", select(2, V.play("joke", "auto")) == "busy" and #starts == 2)
+    clock = clock + 5000; V.tick()
+    check("story: часть 2 ещё звучит", V.is_busy())
+    starts[2].is_playing = false
+    clock = clock + 1200; V.tick()
+    check("story: после последней части свободно, новых стартов нет", not V.is_busy() and #starts == 2 and #sent == 1)
+end
+
+-- смерть
+reset_world()
+V.play("joke", "auto")
+E.db.actor._alive = false
+check("смерть: is_busy сбрасывает блокировку и звук", V.is_busy() == false and sounds[1].stopped == true)
+local okd, whyd = V.play("fight", "auto")
+check("смерть: play -> false,dead", okd == false and whyd == "dead")
+E.db.actor._alive = true
+
+-- сброс сессии / смена уровня / загрузка
+reset_world(); V.on_game_start()
+V.play("joke", "auto")
+callbacks.actor_on_net_destroy()
+check("actor_on_net_destroy останавливает и освобождает", sounds[1].stopped and V.is_busy() == false)
+V.play("joke", "auto"); callbacks.on_before_level_changing()
+check("on_before_level_changing", sounds[2].stopped and V.is_busy() == false)
+V.play("joke", "auto"); callbacks.on_game_load()
+check("on_game_load", sounds[3].stopped and V.is_busy() == false)
+V.play("joke", "auto"); E.db.actor._alive = false; callbacks.actor_on_update()
+check("actor_on_update обнаруживает смерть", V.is_busy() == false)
+E.db.actor._alive = true
+
+-- категория без записей
+reset_world(); missing.__fight = true; V.reload_catalog()
+local okn, whyn = V.play("fight", "stalker_1")
+check("нет файлов категории -> false,no_line", okn == false and whyn == "no_line" and #starts == 0 and #sent == 0, whyn)
+check("плохая категория -> bad_arg", select(2, V.play("dance", "auto")) == "bad_arg")
+
+-- ---------------------------------------------------------------- приём
+reset_world()
+V.on_game_start()
+check("on_game_start регистрирует событие и колбэки", handlers["trio:voice"] ~= nil and callbacks.actor_on_update ~= nil)
+local h = handlers["trio:voice"]
+add_avatar("12345", 50)
+local good = "characters_voice\\human\\bandit_1\\fight\\attack\\attack_1"
+h("1|bandit_1|fight|" .. good, "12345")
+check("приём известного ключа: один старт 3D у аватара", #starts == 1 and starts[1].kind == "3d"
+    and starts[1].obj == avatars[50] and starts[1].key == good and #sent == 0, #starts)
+check("приём не занимает собственную блокировку", V.is_busy() == false)
+h("1|bandit_1|fight|" .. good, "12345")
+check("новая фраза того же говорящего заменяет прежнюю", #starts == 2 and sounds[1].stopped == true and sounds[2].is_playing)
+local n0 = #starts
+h("1|bandit_1|fight|characters_voice\\human\\bandit_1\\fight\\attack\\attack_999", "12345")
+h("1|bandit_1|fight|..\\..\\evil", "12345")
+h("1|bandit_1|joke|" .. good, "12345")                       -- ключ не из этой категории
+h("1|stalker_1|fight|" .. good, "12345")                     -- ключ чужого голоса
+h("1|nobody|fight|" .. good, "12345")
+h("2|bandit_1|fight|" .. good, "12345")
+h("мусор", "12345")
+h("1|bandit_1|story|story_999", "12345")
+check("неизвестное/чужое/плохая версия: ноль стартов", #starts == n0, #starts - n0)
+h("1|bandit_1|fight|" .. good, "99999")
+check("нет аватара говорящего: ноль стартов", #starts == n0)
+add_avatar("777", 51)
+h("1|stalker_1|joke|characters_voice\\human\\stalker_1\\talk\\jokes\\joke_1", "host")
+check("говорящий host у пира: аватар через IsPeerHostAt", #starts == n0 + 1 and starts[#starts].obj == avatars[51])
+check("приём ничего не отправляет (нет эха)", #sent == 0)
+
+-- слушатель: цепочка истории у приёмника
+reset_world(); V.on_game_start(); h = handlers["trio:voice"]; add_avatar("12345", 50)
+h("1|stalker_1|story|story_3", "12345")
+check("приём истории: стартует первая часть", #starts == 1 and starts[1].key:find("story3_part_0") ~= nil)
+starts[1].is_playing = false; clock = clock + 1200; V.tick()
+check("приём истории: вторая часть без нового сообщения", #starts == 2 and starts[2].key:find("story3_part_1") ~= nil)
+-- говорящий погиб/ушёл: звук слушателя гаснет
+avatars[50]._alive = false; clock = clock + 100; V.tick()
+check("аватар говорящего исчез: звук остановлен", starts[2].stopped == true)
+
+-- свой звук и чужой независимы
+reset_world(); V.on_game_start(); h = handlers["trio:voice"]; add_avatar("12345", 50)
+V.play("joke", "auto"); local own = #starts
+h("1|bandit_1|fight|" .. good, "12345")
+check("чужая фраза при моей: обе звучат", #starts == own + 1 and V.is_busy())
+finish_all()
+check("после конца всех: свободно", V.is_busy() == false)
+
+print(("%d проверок, провалено %d"):format(total, failures))
+os.exit(failures == 0 and 0 or 1)

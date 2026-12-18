@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="windows-1251"?>
+
+<string_table>
+    <string id="ui_mcm_menu_trio_voice">
+        <text>Круг реплик</text>
+    </string>
+    <string id="ui_mcm_trio_voice_title">
+        <text>Круг реплик</text>
+    </string>
+    <string id="ui_mcm_trio_voice_voice">
+        <text>Голос</text>
+    </string>
+    <string id="ui_mcm_trio_voice_voice_desc">
+        <text>Голос круга реплик (клавиша комментариев Voiced Actor Refined). Авто выбирает голос по вашей группировке.</text>
+    </string>
+    <string id="trio_voice_voice_auto">
+        <text>Авто (по группировке)</text>
+    </string>
+    <string id="trio_voice_cat_fight">
+        <text>Бой</text>
+    </string>
+    <string id="trio_voice_cat_joke">
+        <text>Анекдот</text>
+    </string>
+    <string id="trio_voice_cat_story">
+        <text>История</text>
+    </string>
+    <string id="trio_voice_cat_cancel">
+        <text>Отмена</text>
+    </string>
+    <string id="trio_voice_cat_empty">
+        <text>(нет записей)</text>
+    </string>
+    <string id="trio_voice_msg_busy">
+        <text>Вы ещё говорите</text>
+    </string>
+    <string id="trio_voice_msg_dead">
+        <text>Сейчас нельзя говорить</text>
+    </string>
+    <string id="trio_voice_msg_no_line">
+        <text>Для этого голоса нет записей</text>
+    </string>
+    <string id="trio_voice_msg_error">
+        <text>Круг реплик недоступен</text>
+    </string>
+    <string id="trio_voice_comm_stalker">
+        <text>Одиночка</text>
+    </string>
+    <string id="trio_voice_comm_bandit">
+        <text>Бандит</text>
+    </string>
+    <string id="trio_voice_comm_dolg">
+        <text>Долг</text>
+    </string>
+    <string id="trio_voice_comm_freedom">
+        <text>Свобода</text>
+    </string>
+    <string id="trio_voice_comm_killer">
+        <text>Наёмник</text>
+    </string>
+    <string id="trio_voice_comm_ecolog">
+        <text>Эколог</text>
+    </string>
+    <string id="trio_voice_comm_army">
+        <text>Военный</text>
+    </string>
+    <string id="trio_voice_comm_monolith">
+        <text>Монолит</text>
+    </string>
+    <string id="trio_voice_comm_csky">
+        <text>Чистое небо</text>
+    </string>
+    <string id="trio_voice_comm_renegade">
+        <text>Ренегат</text>
+    </string>
+    <string id="trio_voice_comm_greh">
+        <text>Грех</text>
+    </string>
+    <string id="trio_voice_comm_isg">
+        <text>ISG</text>
+    </string>
+    <string id="trio_voice_comm_zombied">
+        <text>Зомбированный</text>
+    </string>
+</string_table>

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="windows-1251"?>
+
+<string_table>
+    <string id="ui_mcm_menu_trio_voice">
+        <text>Voice wheel</text>
+    </string>
+    <string id="ui_mcm_trio_voice_title">
+        <text>Voice wheel</text>
+    </string>
+    <string id="ui_mcm_trio_voice_voice">
+        <text>Voice</text>
+    </string>
+    <string id="ui_mcm_trio_voice_voice_desc">
+        <text>Voice used by the comment wheel (Voiced Actor Refined comment key). Auto picks a voice by your faction.</text>
+    </string>
+    <string id="trio_voice_voice_auto">
+        <text>Auto (by faction)</text>
+    </string>
+    <string id="trio_voice_cat_fight">
+        <text>Combat</text>
+    </string>
+    <string id="trio_voice_cat_joke">
+        <text>Joke</text>
+    </string>
+    <string id="trio_voice_cat_story">
+        <text>Story</text>
+    </string>
+    <string id="trio_voice_cat_cancel">
+        <text>Cancel</text>
+    </string>
+    <string id="trio_voice_cat_empty">
+        <text>(no lines)</text>
+    </string>
+    <string id="trio_voice_msg_busy">
+        <text>Still speaking</text>
+    </string>
+    <string id="trio_voice_msg_dead">
+        <text>Cannot speak now</text>
+    </string>
+    <string id="trio_voice_msg_no_line">
+        <text>No lines for this voice</text>
+    </string>
+    <string id="trio_voice_msg_error">
+        <text>Voice wheel unavailable</text>
+    </string>
+    <string id="trio_voice_comm_stalker">
+        <text>Loner</text>
+    </string>
+    <string id="trio_voice_comm_bandit">
+        <text>Bandit</text>
+    </string>
+    <string id="trio_voice_comm_dolg">
+        <text>Duty</text>
+    </string>
+    <string id="trio_voice_comm_freedom">
+        <text>Freedom</text>
+    </string>
+    <string id="trio_voice_comm_killer">
+        <text>Mercenary</text>
+    </string>
+    <string id="trio_voice_comm_ecolog">
+        <text>Ecologist</text>
+    </string>
+    <string id="trio_voice_comm_army">
+        <text>Military</text>
+    </string>
+    <string id="trio_voice_comm_monolith">
+        <text>Monolith</text>
+    </string>
+    <string id="trio_voice_comm_csky">
+        <text>Clear Sky</text>
+    </string>
+    <string id="trio_voice_comm_renegade">
+        <text>Renegade</text>
+    </string>
+    <string id="trio_voice_comm_greh">
+        <text>Sin</text>
+    </string>
+    <string id="trio_voice_comm_isg">
+        <text>ISG</text>
+    </string>
+    <string id="trio_voice_comm_zombied">
+        <text>Zombified</text>
+    </string>
+</string_table>
