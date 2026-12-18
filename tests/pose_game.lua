@@ -2,13 +2,18 @@
 -- Scenarios: 1 sit/stand far from a campfire, 2 movement cancels the pose beside a campfire,
 -- 3 going wounded while seated hands the camera to the wounded system. Peer visibility is
 -- the manual cross-PC check in gamma-plan/notes/07-lead.md.
-local CAM_FIRST, CAM_LOOK_AT = 0, 1
+local CAM_FIRST, CAM_LOOK_AT, CAM_FREE = 0, 1, 2
 
 -- SAVE: a live-actor save copied into the test copy as trio07_live (see gamma-plan/notes/07-lead.md).
 return { save = "trio07_live", timeout = 240, host = function(t)
     local function log(fmt, ...) t.log(string.format(fmt, ...)) end
     local function cam() return level.get_active_cam() end
-    local function shot(tag) t.cmd("screenshot"); log("shot %s", tag) end
+    local function shot(tag)
+        log("shot %s", tag)
+        t.main(function() level.press_action(DIK_keys.DIK_F12) end)
+        t.wait(0.12)
+        t.main(function() level.release_action(DIK_keys.DIK_F12) end)
+    end
     local function nearest_fire()
         local best, bd
         for id, b in pairs(bind_campfire.campfires_all or {}) do
@@ -27,6 +32,8 @@ return { save = "trio07_live", timeout = 240, host = function(t)
 
     -- Needs a save whose actor is alive and healthy. The marsh fixture loads with hp 0 (runs 701,
     -- 702): a dead actor makes every pose check meaningless, so stop at once and say why.
+    t.cmd("g_god on")
+    t.defer(function() exec_console_cmd("g_god off") end)
     t.wait(5)
     local hp = db.actor.health
     log("start hp=%.3f rad=%.3f alive=%s", hp, db.actor.radiation, tostring(db.actor:alive()))
@@ -38,20 +45,79 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     t.main(function() level.set_active_cam(CAM_FIRST) end)
     t.wait(1)
 
+    local function end_key()
+        t.main(function()
+            level.press_action(DIK_keys.DIK_END)
+            level.release_action(DIK_keys.DIK_END)
+        end)
+    end
+
     -- 1. Far from any campfire: sit, hold, stand on the same command.
     local fire, fd = nearest_fire()
+    -- Pick an open patch of the AI graph. Compare the floor on both axes
+    -- and keep clear of all loaded fires, even when the save starts in camp.
+    local origin = db.actor:position()
+    local function floor_at(x, z)
+        local v = level.vertex_id(vector():set(x, origin.y, z))
+        if not v or v == 4294967295 then return end
+        local p = level.vertex_position(v)
+        if math.abs(p.x - x) < 0.8 and math.abs(p.z - z) < 0.8 then return p end
+    end
+    local function flat(p)
+        if not p or math.abs(p.y - origin.y) > 2 then return false end
+        for _, b in pairs(bind_campfire.campfires_all or {}) do
+            if b.object and p:distance_to(b.object:position()) <= 11 then return false end
+        end
+        for _, d in ipairs({{1.4,0},{-1.4,0},{0,1.4},{0,-1.4}}) do
+            local q = floor_at(p.x + d[1], p.z + d[2])
+            if not q or math.abs(q.y - p.y) > 0.18 then return false end
+        end
+        return true
+    end
+    if not flat(origin) then
+        local target
+        for r = 4, 24, 4 do
+            for i = 0, 11 do
+                local a = i * math.pi / 6
+                local p = floor_at(origin.x + r * math.cos(a), origin.z + r * math.sin(a))
+                if flat(p) then target = p; break end
+            end
+            if target then break end
+        end
+        if not target then t.fail("no level ground clear of fires") end
+        t.main(function() db.actor:set_actor_position(vector():set(target.x, target.y + 0.3, target.z)) end)
+        t.wait(3)
+        settle()
+        fire, fd = nearest_fire()
+    end
     log("s1 nearest campfire id=%s dist=%.1f", tostring(fire), fd or -1)
     t.check(not fd or fd > 10, "s1 far from campfire", fd)
-    t.check(t.main(trio_pose.toggle) ~= false, "s1 toggle sits")
+    end_key()
     t.check(trio_pose.is_posed(), "s1 posed")
-    t.wait(1)
-    t.check(cam() == CAM_LOOK_AT, "s1 third person", cam())
+    t.wait(0.95)
+    shot("s1-enter")
+    t.check(cam() == CAM_FREE, "s1 third person", cam())
     t.wait(5)
     shot("s1-idle")
     t.check(trio_pose.is_posed(), "s1 still posed after 6 s")
-    t.main(trio_pose.toggle)
+    -- Keep the first frame at the stock angle, then orbit the free camera
+    -- for a side view of the legs after the first idle cycle.
+    local yaw = -device().cam_dir:getH()
+    t.wait(7)
+    if cam() == CAM_FREE then
+        t.main(function() db.actor:set_actor_direction(yaw - math.pi / 2, 0.38) end)
+    end
+    t.wait(1)
+    shot("s1-idle-repeat")
+    t.wait(1.2)
+    end_key()
+    t.wait(1.25)
+    shot("s1-exit")
+    if cam() == CAM_FREE then
+        t.main(function() db.actor:set_actor_direction(yaw, 0) end)
+    end
+    t.wait(3)
     t.check(not trio_pose.is_posed(), "s1 stood up")
-    t.wait(4)
     t.check(cam() == CAM_FIRST, "s1 camera restored", cam())
     t.check(t.main(function() return trio_pose.stop("command") end) == false, "s1 repeated cancel is a no-op")
     shot("s1-after")
@@ -67,23 +133,33 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     else
         t.check(false, "s2 campfire on level")
     end
-    t.main(trio_pose.toggle)
+    end_key()
     t.check(trio_pose.is_posed(), "s2 posed")
     t.wait(6)
     shot("s2-idle")
-    t.main(function() level.press_action(bind_to_dik(key_bindings.kFWD)) end)
-    t.wait(1.5)
-    t.main(function() level.release_action(bind_to_dik(key_bindings.kFWD)) end)
+    t.main(function() level.press_action(bind_to_dik(key_bindings.kBACK)) end)
+    local before = db.actor:position()
+    local until_ms = time_global() + 900
+    repeat
+        t.main(function() level.hold_action(bind_to_dik(key_bindings.kBACK)) end)
+    until time_global() >= until_ms
+    t.main(function() level.release_action(bind_to_dik(key_bindings.kBACK)) end)
     t.wait(2)
+    local moved = t.flat_distance(before, db.actor:position())
+    log("s2 moved %.2f m", moved)
+    t.check(moved > 0.05, "s2 controls move actor", moved)
     t.check(not trio_pose.is_posed(), "s2 movement stood up")
     t.check(cam() == CAM_FIRST, "s2 camera restored", cam())
     settle()
+    shot("s2-after")
 
     -- 3. Seated, then wounded: the pose ends, the camera stays the wounded system's.
-    t.main(trio_pose.toggle)
+    end_key()
     t.check(trio_pose.is_posed(), "s3 posed")
     t.wait(5)
-    t.cmd("xrr_wounded_debug enter")
+    -- Stock controlled health threshold, with debug solo gate; god protection remains on.
+    t.cmd("xrr_wounded_debug on")
+    t.main(function() db.actor.health = 0.1 end)
     t.defer(function() exec_console_cmd("xrr_wounded_debug exit"); exec_console_cmd("xrr_wounded_debug off") end)
     t.wait(2)
     t.check(XrrPlayers():IsLocalWounded(), "s3 wounded")
@@ -91,10 +167,12 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     t.check(cam() == CAM_LOOK_AT, "s3 camera is the wounded one", cam())
     shot("s3-wounded")
     t.check(t.main(trio_pose.toggle) == false, "s3 cannot sit while wounded")
+    t.main(function() db.actor.health = 1 end)
     t.cmd("xrr_wounded_debug exit")
     t.cmd("xrr_wounded_debug off")
     t.wait(3)
     t.check(not XrrPlayers():IsLocalWounded(), "s3 recovered")
     t.check(not trio_pose.is_posed(), "s3 no stuck pose")
+    t.check(cam() == CAM_FIRST, "s3 camera restored after recovery", cam())
     log("s3 cam after recovery=%s", tostring(cam()))
 end }

@@ -21,14 +21,14 @@
   A forced end (movement, hit, wounded...) resends the running clip with duration 0, which
   shortens the avatar's override to 0.2 s.
 
-  Camera. The previous camera is remembered and the third person one (eacLookAt) is used
+  Camera. The previous camera is remembered and the third person one (eacFreeLook) is used
   while posed. It is given back only if nobody took it in the meantime: while wounded the
   camera belongs to xrRazom (C++ sets eacLookAt on going down and eacFirstEye on getting up),
   so a wounded or dead player is never touched.
 ]]
 
 local EDGE_ENTER, EDGE_EXIT = 0, 2
-local CAM_FIRST, CAM_LOOK_AT = 0, 1
+local CAM_FREE_LOOK = 2
 
 -- mcFwd | mcBack | mcLStrafe | mcRStrafe, plus jump / fall / landing / climb / sprint
 local MOVE_MASK   = 0x0F
@@ -127,7 +127,7 @@ local function send_exit(s, forced)
     if s.api == "anim" then
         local c = s.clips
         if forced then
-            peer_clip(s.phase == "enter" and c.enter or c.idle, 0)
+            peer_clip(s.phase == "enter" and c.enter or (s.phase == "exit" and c.exit or c.idle), 0)
             motion_call("reset_local")
         elseif c.exit then
             peer_clip(c.exit, c.exit_sec or DEFAULT_EXIT_S)
@@ -141,23 +141,34 @@ local function send_exit(s, forced)
     end
 end
 
--- Leave the pose. Safe to repeat; the state is dropped before anything else is touched.
+-- Leave the pose. Keep the camera during a normal exit. Interruptions release it immediately.
 -- reason: "command" | "move" | "hit" | "wounded" | "level" | "disconnect" | "death" | "destroy" | ...
 function stop(reason)
     local s = st
     if not s then return false end
-    st = nil
-
     local actor = db.actor
     local alive = actor ~= nil and actor:alive()
     local wounded = alive and is_wounded()
+    -- Keep third person through the visible stand-up, and keep observing higher
+    -- priority interruptions until that clip finishes.
+    if s.api == "anim" and s.phase ~= "exit" and alive and not wounded
+       and (reason == "command" or reason == "hit") and s.clips.exit then
+        local ok, err = pcall(send_exit, s, false)
+        if ok then
+            s.phase, s.t0 = "exit", time_global()
+            return true
+        end
+        log_pose("exit failed: " .. tostring(err))
+    end
+    if s.phase == "exit" and not wounded and (reason == "command" or reason == "hit") then return false end
+    st = nil
 
     -- A dead or gone actor has nothing to release (the avatar drops its pose on death);
     -- a lost session has nobody to tell.
-    if alive and reason ~= "destroy" and reason ~= "death" and reason ~= "disconnect" then
+    if alive and reason ~= "destroy" and reason ~= "death" and reason ~= "disconnect" and reason ~= "complete" then
         -- A hit leaves a still body: only the stand-up clip takes it out of the pose locally.
         -- Movement and the rest replace the clip on their own, so they end it at once.
-        local ok, err = pcall(send_exit, s, reason ~= "command" and reason ~= "hit")
+        local ok, err = pcall(send_exit, s, wounded or (reason ~= "command" and reason ~= "hit"))
         if not ok then log_pose("exit failed: " .. tostring(err)) end
     end
 
@@ -168,7 +179,7 @@ function stop(reason)
     -- The camera goes back only while it is still ours: not wounded, not dead, and not
     -- changed by the player or another system since we set it.
     if s.cam_set and alive and not wounded and reason ~= "destroy"
-       and level.get_active_cam() == CAM_LOOK_AT then
+       and level.get_active_cam() == CAM_FREE_LOOK then
         level.set_active_cam(s.cam_prev)
     end
     log_pose("stand (" .. tostring(reason) .. ")")
@@ -206,9 +217,12 @@ function start()
     local now = time_global()
     st = { api = c.api, base = base, clips = c, cam_prev = prev, cam_set = false,
            phase = c.enter and "enter" or "idle", t0 = now, next_hb = now + HEARTBEAT_MS }
-    -- Third person (look-at or free look) is already enough; leave it as it is.
-    if prev == CAM_FIRST then
-        level.set_active_cam(CAM_LOOK_AT)
+    -- Free-look frames the seated body; remember either first-person or look-at.
+    if prev ~= CAM_FREE_LOOK then
+        level.set_active_cam(CAM_FREE_LOOK)
+        if level.get_active_cam() == CAM_FREE_LOOK then
+            db.actor:set_actor_direction(-device().cam_dir:getH(), 0.48)
+        end
         st.cam_set = true
     end
     log_pose("sit " .. tostring(c.api) .. " " .. tostring(base or c.idle))
@@ -249,6 +263,13 @@ local function on_update()
     if s.api == "anim" then
         local now = time_global()
         local c = s.clips
+        if s.phase == "exit" then
+            motion_call("tick_local", c)
+            if now - s.t0 >= (c.exit_sec or DEFAULT_EXIT_S) * 1000 then
+                return stop("complete")
+            end
+            return
+        end
         motion_call("tick_local", c)
         if s.phase == "enter" and now - s.t0 >= (c.enter_sec or DEFAULT_ENTER_S) * 1000 - PHASE_SLACK_MS then
             s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
