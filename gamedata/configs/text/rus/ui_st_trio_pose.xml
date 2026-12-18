@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="ui_mcm_menu_trio_pose">
+        <text>Сидеть на земле</text>
+    </string>
+    <string id="ui_mcm_trio_pose_keybind">
+        <text>Клавиша сесть / встать</text>
+    </string>
+    <string id="ui_mcm_trio_pose_keybind_desc">
+        <text>Усаживает персонажа на землю; повторное нажатие или движение поднимает. Только в кооперативной сессии.</text>
+    </string>
+    <string id="st_trio_pose_no_session">
+        <text>Сидеть можно только в кооперативной сессии.</text>
+    </string>
+    <string id="st_trio_pose_wounded">
+        <text>В состоянии ранения сесть нельзя.</text>
+    </string>
+    <string id="st_trio_pose_dead">
+        <text>Сейчас сесть нельзя.</text>
+    </string>
+    <string id="st_trio_pose_vehicle">
+        <text>В транспорте сесть нельзя.</text>
+    </string>
+    <string id="st_trio_pose_busy">
+        <text>Сначала закончите разговор.</text>
+    </string>
+    <string id="st_trio_pose_moving">
+        <text>Остановитесь, чтобы сесть.</text>
+    </string>
+    <string id="st_trio_pose_no_motion">
+        <text>Анимация сидения недоступна.</text>
+    </string>
+</string_table>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="ui_mcm_menu_trio_pose">
+        <text>Sit on the ground</text>
+    </string>
+    <string id="ui_mcm_trio_pose_keybind">
+        <text>Sit / stand key</text>
+    </string>
+    <string id="ui_mcm_trio_pose_keybind_desc">
+        <text>Sits the character on the ground; press again or move to stand up. Co-op session only.</text>
+    </string>
+    <string id="st_trio_pose_no_session">
+        <text>Sitting works only in a co-op session.</text>
+    </string>
+    <string id="st_trio_pose_wounded">
+        <text>You cannot sit while wounded.</text>
+    </string>
+    <string id="st_trio_pose_dead">
+        <text>You cannot sit now.</text>
+    </string>
+    <string id="st_trio_pose_vehicle">
+        <text>You cannot sit in a vehicle.</text>
+    </string>
+    <string id="st_trio_pose_busy">
+        <text>Finish the conversation first.</text>
+    </string>
+    <string id="st_trio_pose_moving">
+        <text>Stand still to sit down.</text>
+    </string>
+    <string id="st_trio_pose_no_motion">
+        <text>The sitting animation is unavailable.</text>
+    </string>
+</string_table>

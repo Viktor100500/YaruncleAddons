@@ -1,0 +1,292 @@
+--[[
+  GAMMA Trio: sit on the ground with the NPC clip, on one key.
+
+  One press sits the local player down, the next stands them up. The clip comes from
+  trio_pose_motion (clips() / BASE / available()); this module only drives it.
+
+  Network and phases. With api == "gesture" a single XrrPlayers():SendPeerGesture(base, edge)
+  does everything: it sends the edge to the peers AND plays it on the local body
+  (xrr_player_local_gesture_edge, inside the same C++ call, only while a session is active).
+  So this module never starts the clip locally and sends exactly one call per transition:
+  ENTER (0) on sit, EXIT (2) on stand. XrrPhasedGesture then plays in -> idle -> out itself
+  on both sides and also lets go of the pose by itself on movement (after it is armed),
+  wounded state, a visual swap and, on the avatar, death.
+
+  Chosen clip set (see gamma-plan/notes/07-motion.md): the NPC "sit_ass" clips share no
+  "<base>_in/_idle/_out" base, so api == "anim": exact clip names go out through
+  SendPeerAnim and play locally through trio_pose_motion.play_local. There is no phase
+  machine and no cancel flag from Lua on that path, so this module runs the chain
+  in -> idle -> out with timers and keeps the idle alive with short sets: whatever
+  happens to this machine, the avatar's pose expires on its own within about 1.8 s.
+  A forced end (movement, hit, wounded...) resends the running clip with duration 0, which
+  shortens the avatar's override to 0.2 s.
+
+  Camera. The previous camera is remembered and the third person one (eacLookAt) is used
+  while posed. It is given back only if nobody took it in the meantime: while wounded the
+  camera belongs to xrRazom (C++ sets eacLookAt on going down and eacFirstEye on getting up),
+  so a wounded or dead player is never touched.
+]]
+
+local EDGE_ENTER, EDGE_EXIT = 0, 2
+local CAM_FIRST, CAM_LOOK_AT = 0, 1
+
+-- mcFwd | mcBack | mcLStrafe | mcRStrafe, plus jump / fall / landing / climb / sprint
+local MOVE_MASK   = 0x0F
+local ACTION_MASK = 0x0F + 0x80 + 0x100 + 0x200 + 0x400 + 0x800 + 0x1000
+
+local DEFAULT_KEY_NAME = "DIK_END"
+
+-- api == "anim": the idle is resent in short sets, so it expires by itself on the peers
+local HEARTBEAT_MS, ANIM_LIFE_S = 1000, 1.6
+local PHASE_SLACK_MS = 100
+local DEFAULT_ENTER_S, DEFAULT_EXIT_S = 2.37, 2.37
+
+local st = nil          -- nil when standing; else { api, base, clips, cam_prev, cam_set, next_hb }
+local last_press = 0
+
+-- Helpers
+
+local function log_pose(text)
+    if printf then printf("[trio_pose] %s", text) end
+end
+
+local function in_session()
+    return (XrrIsHosted and XrrIsHosted()) or (XrrIsConnected and XrrIsConnected()) or false
+end
+
+local function is_wounded()
+    local ok, res = pcall(function() return XrrPlayers():IsLocalWounded() end)
+    return ok and res and true or false
+end
+
+local function tip(id)
+    if not (db.actor and news_manager and news_manager.send_tip) then return end
+    pcall(news_manager.send_tip, db.actor, game.translate_string(id), nil, nil, 4000)
+end
+
+local function get_key()
+    local key
+    if ui_mcm and ui_mcm.get then key = ui_mcm.get("trio_pose/keybind") end
+    if key == nil then key = DIK_keys and DIK_keys[DEFAULT_KEY_NAME] end
+    return key
+end
+
+local function read_clips()
+    local ok, res, reason = pcall(function()
+        if not (trio_pose_motion and trio_pose_motion.clips) then return nil, "no motion module" end
+        if trio_pose_motion.available then
+            local avail, why = trio_pose_motion.available()
+            if not avail then return nil, why or "unavailable" end
+        end
+        return trio_pose_motion.clips()
+    end)
+    if not ok then return nil, tostring(res) end
+    if not res then return nil, reason or "no clips" end
+    return res
+end
+
+-- A reason the pose cannot start now (a translation id), or nil
+local function refusal()
+    local actor = db.actor
+    if not actor or not actor:alive() then return "st_trio_pose_dead" end
+    if is_wounded() then return "st_trio_pose_wounded" end
+    if not in_session() then return "st_trio_pose_no_session" end
+    if actor:get_attached_vehicle() then return "st_trio_pose_vehicle" end
+    if actor:is_talking() then return "st_trio_pose_busy" end
+    if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0 then return "st_trio_pose_moving" end
+    return nil
+end
+
+-- Transitions: the only place that calls the network / phase API
+
+-- Peer side of the anim api: one non-phased set. duration 0 shortens a running clip to 0.2 s.
+local function peer_clip(name, seconds)
+    if name then XrrPlayers():SendPeerAnim(name, seconds, "") end
+end
+
+local function motion_call(fn, ...)
+    local f = trio_pose_motion and trio_pose_motion[fn]
+    if f then
+        local ok, err = pcall(f, ...)
+        if not ok then log_pose(fn .. " failed: " .. tostring(err)) end
+    end
+end
+
+local function send_enter(c)
+    if c.api == "anim" then
+        local first = c.enter or c.idle
+        peer_clip(first, c.enter and (c.enter_sec or DEFAULT_ENTER_S) or ANIM_LIFE_S)
+        motion_call("play_local", c)
+    else
+        XrrPlayers():SendPeerGesture(c.base, EDGE_ENTER)
+    end
+end
+
+-- forced: the pose has to go away now (movement, hit, wounded, level...), no stand-up clip
+local function send_exit(s, forced)
+    if s.api == "anim" then
+        local c = s.clips
+        if forced then
+            peer_clip(s.phase == "enter" and c.enter or c.idle, 0)
+            motion_call("reset_local")
+        elseif c.exit then
+            peer_clip(c.exit, c.exit_sec or DEFAULT_EXIT_S)
+            motion_call("stop_local", c)
+        else
+            peer_clip(c.idle, 0)
+            motion_call("reset_local")
+        end
+    else
+        XrrPlayers():SendPeerGesture(s.base, EDGE_EXIT)
+    end
+end
+
+-- Leave the pose. Safe to repeat; the state is dropped before anything else is touched.
+-- reason: "command" | "move" | "hit" | "wounded" | "level" | "disconnect" | "death" | "destroy" | ...
+function stop(reason)
+    local s = st
+    if not s then return false end
+    st = nil
+
+    local actor = db.actor
+    local alive = actor ~= nil and actor:alive()
+    local wounded = alive and is_wounded()
+
+    -- A dead or gone actor has nothing to release (the avatar drops its pose on death);
+    -- a lost session has nobody to tell.
+    if alive and reason ~= "destroy" and reason ~= "death" and reason ~= "disconnect" then
+        -- A hit leaves a still body: only the stand-up clip takes it out of the pose locally.
+        -- Movement and the rest replace the clip on their own, so they end it at once.
+        local ok, err = pcall(send_exit, s, reason ~= "command" and reason ~= "hit")
+        if not ok then log_pose("exit failed: " .. tostring(err)) end
+    end
+
+    if s.api == "anim" and not (alive and reason ~= "destroy" and reason ~= "death" and reason ~= "disconnect") then
+        motion_call("reset_local")
+    end
+
+    -- The camera goes back only while it is still ours: not wounded, not dead, and not
+    -- changed by the player or another system since we set it.
+    if s.cam_set and alive and not wounded and reason ~= "destroy"
+       and level.get_active_cam() == CAM_LOOK_AT then
+        level.set_active_cam(s.cam_prev)
+    end
+    log_pose("stand (" .. tostring(reason) .. ")")
+    return true
+end
+
+function start()
+    if st then return false end
+    local why = refusal()
+    if why then tip(why); return false end
+
+    local c, reason = read_clips()
+    if not c then
+        log_pose("no motion: " .. tostring(reason))
+        tip("st_trio_pose_no_motion")
+        return false
+    end
+    c.api = c.api or "gesture"
+    local base = c.base or (trio_pose_motion and trio_pose_motion.BASE)
+    if c.api == "gesture" and not base then
+        log_pose("no motion: no base")
+        tip("st_trio_pose_no_motion")
+        return false
+    end
+    c.base = base
+
+    local ok, err = pcall(send_enter, c)
+    if not ok then
+        log_pose("enter failed: " .. tostring(err))
+        tip("st_trio_pose_no_motion")
+        return false
+    end
+
+    local prev = level.get_active_cam()
+    local now = time_global()
+    st = { api = c.api, base = base, clips = c, cam_prev = prev, cam_set = false,
+           phase = c.enter and "enter" or "idle", t0 = now, next_hb = now + HEARTBEAT_MS }
+    -- Third person (look-at or free look) is already enough; leave it as it is.
+    if prev == CAM_FIRST then
+        level.set_active_cam(CAM_LOOK_AT)
+        st.cam_set = true
+    end
+    log_pose("sit " .. tostring(c.api) .. " " .. tostring(base or c.idle))
+    return true
+end
+
+function toggle()
+    if st then return stop("command") end
+    return start()
+end
+
+function is_posed()
+    return st ~= nil
+end
+
+-- Callbacks
+
+local function on_key_press(dik)
+    local key = get_key()
+    if not key or key <= 0 or dik ~= key then return end
+    -- the press may arrive twice in a frame (key plus a rebound mouse button)
+    local now = time_global()
+    if now - last_press < 250 then return end
+    last_press = now
+    toggle()
+end
+
+local function on_update()
+    local s = st
+    if not s then return end
+    local actor = db.actor
+    if not actor or not actor:alive() then return stop("death") end
+    if is_wounded() then return stop("wounded") end
+    if not in_session() then return stop("disconnect") end
+    if actor:get_attached_vehicle() then return stop("vehicle") end
+    -- the C++ pose lets go on movement by itself; this keeps the camera and state in step
+    if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0 then return stop("move") end
+    if s.api == "anim" then
+        local now = time_global()
+        local c = s.clips
+        motion_call("tick_local", c)
+        if s.phase == "enter" and now - s.t0 >= (c.enter_sec or DEFAULT_ENTER_S) * 1000 - PHASE_SLACK_MS then
+            s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
+            pcall(peer_clip, c.idle, ANIM_LIFE_S)
+        elseif s.phase == "idle" and now >= s.next_hb then
+            s.next_hb = now + HEARTBEAT_MS
+            pcall(peer_clip, c.idle, ANIM_LIFE_S)
+        end
+    end
+end
+
+local function on_hit(obj, damage)
+    if st and damage and damage > 0 then stop("hit") end
+end
+
+local function on_before_death()
+    stop("death")
+end
+
+local function on_before_level_change()
+    stop("level")
+end
+
+local function on_net_destroy()
+    stop("destroy")
+end
+
+-- A fresh actor (load, new level) never inherits a pose.
+local function on_first_update()
+    st = nil
+end
+
+function on_game_start()
+    RegisterScriptCallback("on_key_press",              on_key_press)
+    RegisterScriptCallback("actor_on_update",           on_update)
+    RegisterScriptCallback("actor_on_hit_callback",     on_hit)
+    RegisterScriptCallback("actor_on_before_death",     on_before_death)
+    RegisterScriptCallback("on_before_level_changing",  on_before_level_change)
+    RegisterScriptCallback("actor_on_net_destroy",      on_net_destroy)
+    RegisterScriptCallback("actor_on_first_update",     on_first_update)
+end

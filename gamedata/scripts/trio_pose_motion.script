@@ -1,0 +1,155 @@
+--[[
+  GAMMA Trio: the NPC clip behind "sit on the ground" (data, checks, local play only).
+
+  Source (traced in the installed GAMMA, not copied anywhere):
+    NPC behaviour : scripts/xr_campfire_point.script, camp action list -> state "sit_ass"
+                    (also the fallback `or "sit_ass"`), state_lib.script: sit_ass.animstate = "sit_ass"
+    animstate     : scripts/state_mgr_animstate_list.script, animations.sit_ass
+                      into = idle_0_to_sit_2, idle = sit_2_idle_0, out = sit_2_to_idle_0
+                      (rnd idles sit_2_idle_1..3 are not used here)
+    clips         : meshes/actors/stalker_scripts_animation.omf, winner in the MO2 profile is
+                    "xrRazom Co-op" (the Anomaly and RemadeAnimations copies hold the same names).
+                    All three clips are full body (bone_or_part 0xFFFF); in/out stop at the end,
+                    idle is 10.03 s (the length is measured from the OMF, 30 fps).
+
+  Why api == "anim" and not "gesture": XrrPlayers():SendPeerGesture(base, edge) looks the clips up as
+  "<base>_in" / "<base>_idle" / "<base>_out". These three names share no base (nothing in any OMF of
+  the install maps onto them), and an alias would need a new clip, which this task forbids. So the
+  clips are played by exact name: XrrPlayers():SendPeerAnim(name, seconds, "") on the observer
+  (ID_Cycle_Safe(name), full body override for seconds + 0.2 s, no loop, no cancel from Lua).
+
+  This module never calls the network. The only local play it does is play_local / tick_local /
+  stop_local (db.actor:play_cycle, the same call the engine uses for scripted cycles), because
+  SendPeerAnim plays nothing on the sender and the phased local player is tied to SendPeerGesture.
+]]
+
+BASE = nil -- no phased base exists for this clip set
+
+local SOURCE = "xr_campfire_point.script:sit_ass -> state_mgr_animstate_list.script:sit_ass"
+local OMF = "actors\\stalker_scripts_animation.omf"
+
+local ENTER, IDLE, EXIT = "idle_0_to_sit_2", "sit_2_idle_0", "sit_2_to_idle_0"
+local ENTER_SEC, IDLE_SEC, EXIT_SEC = 2.37, 10.03, 2.37
+
+local TICK_SLACK_MS = 100
+
+-- local playback state: nil, or { phase, t0 (ms) }
+local loc = nil
+
+local function now_ms()
+    if time_global then return time_global() end
+    return 0
+end
+
+-- The clip table for trio_pose. A fresh copy every call.
+function clips()
+    return {
+        base = nil,
+        enter = ENTER,
+        idle = IDLE,
+        exit = EXIT,
+        enter_sec = ENTER_SEC,
+        idle_sec = IDLE_SEC,
+        exit_sec = EXIT_SEC,
+        omf = OMF,
+        source = SOURCE,
+        api = "anim",
+    }
+end
+
+-- "enter" while the in clip still runs, "idle" afterwards (elapsed seconds since the start).
+function phase_at(elapsed_s)
+    if elapsed_s < ENTER_SEC then return "enter" end
+    return "idle"
+end
+
+-- true, or false + a short reason. Only what Lua can see: the actor, a co-op session, the network
+-- facade and the actor's visual. Whether the visual really carries the clips cannot be asked from
+-- Lua; every actor_visual of GAMMA (201 of 201) lists stalker_scripts_animation in its motion refs
+-- and an avatar takes the sender's visual over the wire.
+function available()
+    local actor = db and db.actor
+    if not actor then return false, "no actor" end
+    if not actor:alive() then return false, "actor dead" end
+
+    local hosted = XrrIsHosted and XrrIsHosted()
+    local connected = XrrIsConnected and XrrIsConnected()
+    if not (hosted or connected or XrrSessionActive) then return false, "no co-op session" end
+
+    if not XrrPlayers then return false, "no XrrPlayers" end
+    local ok, players = pcall(XrrPlayers)
+    if not ok or not players then return false, "no XrrPlayers" end
+    local has_send
+    ok, has_send = pcall(function() return players.SendPeerAnim end)
+    if not (ok and has_send) then return false, "no SendPeerAnim" end
+
+    local vname = actor.get_visual_name and actor:get_visual_name()
+    if not vname or vname == "" then return false, "no actor visual" end
+
+    if getFS then
+        local fs = getFS()
+        if fs and fs.exist and not fs:exist("$game_meshes$", OMF) then
+            return false, "omf missing: " .. OMF
+        end
+    end
+    return true
+end
+
+local function play(name)
+    local actor = db and db.actor
+    if not actor then return false, "no actor" end
+    local ok, err = pcall(function() actor:play_cycle(name, true) end)
+    if not ok then return false, tostring(err) end
+    return true
+end
+
+-- Start a clip on the local body. phase: "enter" | "idle" | "exit"; nil starts at "enter"
+-- (c.enter is optional and falls back to idle). Returns true, or false + reason.
+function play_local(c, phase)
+    c = c or clips()
+    phase = phase or (c.enter and "enter" or "idle")
+    local name = c[phase]
+    if not name then return false, "no clip for " .. tostring(phase) end
+    local ok, err = play(name)
+    if not ok then return false, err end
+    loc = { phase = phase, t0 = now_ms() }
+    return true
+end
+
+-- Call it from a periodic update: enter -> idle after the in clip, idle replayed when it ends
+-- (a stop-at-end clip would freeze on its last frame). Returns the running phase or nil.
+function tick_local(c)
+    local s = loc
+    if not s then return nil end
+    c = c or clips()
+    local age = now_ms() - s.t0
+    if s.phase == "enter" then
+        if age >= (c.enter_sec or ENTER_SEC) * 1000 - TICK_SLACK_MS then play_local(c, "idle") end
+    elseif s.phase == "idle" then
+        if age >= (c.idle_sec or IDLE_SEC) * 1000 - TICK_SLACK_MS then play_local(c, "idle") end
+    elseif s.phase == "exit" then
+        if age >= (c.exit_sec or EXIT_SEC) * 1000 then loc = nil end
+    end
+    return loc and loc.phase or nil
+end
+
+-- Play the out clip on the local body and forget the pose. Safe to repeat.
+function stop_local(c)
+    local s = loc
+    if not s then return false end
+    if s.phase == "exit" then return true end
+    c = c or clips()
+    local ok = true
+    if c.exit then ok = play_local(c, "exit") end
+    if not ok then loc = nil end
+    return ok
+end
+
+-- Forget the local state without playing anything (death, level change).
+function reset_local()
+    loc = nil
+end
+
+function is_playing_local()
+    return loc ~= nil
+end
