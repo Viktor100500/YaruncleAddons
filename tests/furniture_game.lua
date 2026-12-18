@@ -16,7 +16,7 @@ return { save = "trio09_live", timeout = 210, host = function(t)
     end
     local function floor(x, y, z)
         local ray = ray_pick()
-        ray:set_flags(rq_target.rqtStatic)
+        ray:set_flags(2)
         ray:set_position(v(x,y+1,z))
         ray:set_direction(v(0,-1,0))
         ray:set_range(2)
@@ -34,7 +34,7 @@ return { save = "trio09_live", timeout = 210, host = function(t)
             local h = floor(p.x+1.35*x,y,p.z+1.35*z)
             if not h or math.abs(h-y) > .05 then return end
             local ray = ray_pick()
-            ray:set_flags(rq_target.rqtBoth)
+            ray:set_flags(3)
             ray:set_ignore_object(db.actor)
             ray:set_position(v(p.x,y+.65,p.z))
             ray:set_direction(v(x,0,z))
@@ -44,22 +44,18 @@ return { save = "trio09_live", timeout = 210, host = function(t)
         return v(p.x,y,p.z)
     end
     local function stage()
-        local a = db.actor:position()
-        for r = 4,44,2 do
-            for i = 0,23 do
-                local u = i*math.pi/12
-                local q = v(a.x+r*math.cos(u), a.y, a.z+r*math.sin(u))
-                local id = level.vertex_id(q)
-                if id and id ~= 4294967295 then
-                    local p = level.vertex_position(id)
-                    if t.flat_distance(q,p) < 1 and math.abs(a.y-p.y) < 5 then
-                        local place = flat(p)
-                        if place then return place end
-                    end
-                end
-            end
+        -- Horizontal concrete triangles on l07_military (Expanded & Fixed Maps).
+        -- Recheck their surfaces and headroom in the running level before use.
+        if level.name() ~= "l07_military" then t.fail("wrong level for the live fixture") end
+        local pads = {{32.64,-47.42}, {41.54,-47.32}, {21.42,-47.28}, {51.81,-47.13},
+                      {36.81,-50.07}, {61.03,-49.69}, {-6.11,-8.67}, {-6.05,-13.11},
+                      {29.58,1.30}, {44.80,2.97}, {73.82,-12.82}, {-7.88,-37.86}}
+        for _,xz in ipairs(pads) do
+            local q = v(xz[1],-8.87,xz[2])
+            local place = flat(q)
+            if place then return place end
         end
-        t.fail("no clear, level ground around the fixture")
+        t.fail("no unobstructed concrete pad on military")
     end
     local function to_world(p, h, x, y, z)
         local c,s = math.cos(h), math.sin(h)
@@ -114,7 +110,9 @@ return { save = "trio09_live", timeout = 210, host = function(t)
         local opt = m:GetOption("trio_furniture_pose")
         local title = kind == "chair" and "st_trio_furniture_sit" or "st_trio_furniture_lie"
         local i
-        for index,data in ipairs(m.option_data) do if data == opt then i = index end end
+        for index,data in ipairs(m.option_data) do
+            if data.callback_id == "trio_furniture_pose" then i = index end
+        end
         t.check(m:GetOption("opt_pickup") and not m:GetOption("opt_pickup"):IsState(arm.States.DISABLED)
             and m:GetOption("opt_freeze") and m:GetOption("opt_use"), tag.." HF options kept")
         if not t.check(i and opt:GetText().title == game.translate_string(title)
@@ -129,7 +127,8 @@ return { save = "trio09_live", timeout = 210, host = function(t)
         t.wait(.3)
         if tag ~= "chair-turn" then shot(tag.."-menu") end
         log("%s radial option=%d hover=%s",tag,i,tostring(m.hovered_option_i))
-        t.main(function() m:OnButtonClick(i) end)
+        t.check(m.hovered_option_i == i,tag.." HF hovered option",m.hovered_option_i)
+        t.main(function() m:OnButtonClick(m.hovered_option_i) end)
         return true
     end
     local function bones(o, tag, kind)
@@ -154,7 +153,7 @@ return { save = "trio09_live", timeout = 210, host = function(t)
     if not db.actor:alive() or db.actor.health < .5 or not XrrIsHosted() then
         t.fail("need a live protected host")
     end
-    log("level=%s hp=%.3f actor=%s",level.name(),db.actor.health,db.actor:get_visual_name())
+    log("level=%s hp=%.3f actor=%s origin=%s",level.name(),db.actor.health,db.actor:get_visual_name(),xyz(db.actor:position()))
     local start = stage()
     log("stage=%s",xyz(start))
     local sleep_calls = 0
@@ -166,14 +165,34 @@ return { save = "trio09_live", timeout = 210, host = function(t)
         end
     end)
     t.defer(function() ui_sleep_dialog.sleep_bag = normal; exec_console_cmd("g_god off") end)
+    -- Use the same debug threshold as the protected solo test of the shared pose.
+    local function wound(o)
+        if not t.check(t.main(function() return trio_furniture_pose.request(o,"bed") end),
+                "released bed accepts another request") then return end
+        t.wait(4.5)
+        if not t.check(trio_pose.kind()=="furniture" and trio_pose.phase()=="idle",
+                "lying on bed before wound") then return end
+        t.cmd("xrr_wounded_debug on")
+        t.defer(function() exec_console_cmd("xrr_wounded_debug exit"); exec_console_cmd("xrr_wounded_debug off") end)
+        t.main(function() db.actor.health=.1 end)
+        t.wait(2)
+        t.check(XrrPlayers():IsLocalWounded() and level.get_active_cam()==1,"wounded system owns camera")
+        t.check(not trio_pose.is_posed() and not trio_furniture_motion.occupied(o),"wound releases bed")
+        t.main(function() db.actor.health=1 end)
+        t.cmd("xrr_wounded_debug exit")
+        t.cmd("xrr_wounded_debug off")
+        t.wait(3)
+        t.check(not XrrPlayers():IsLocalWounded() and level.get_active_cam()==0,"camera after recovery")
+    end
     local function run(tag,kind,rotation,walk)
         local section = kind == "chair" and "placeable_chair" or "placeable_bed_1"
         t.main(function()
             level.set_active_cam(0)
             db.actor:set_actor_position(v(start.x+1.4,start.y+.08,start.z))
         end)
-        t.wait(1)
+        t.wait(2)
         settle()
+        log("%s fixture position=%s",tag,xyz(db.actor:position()))
         local id = t.main(function()
             return placeable_furniture.create_object(section, v(start.x,start.y+.008,start.z), v(0,rotation,0))
         end)
@@ -194,21 +213,47 @@ return { save = "trio09_live", timeout = 210, host = function(t)
         log("%s approach=%s preflight=%s yaw=%s",tag,xyz(before),plan and xyz(plan.target) or tostring(reason),
             tostring(plan and plan.yaw))
         local factor, when, real = level.get_time_factor(),game.get_game_time(),time_global()
-        local entered = menu_click(o, kind, tag)
+        local body = get_console():get_integer("show_actor_body")
+        local hp = db.actor.health
+        menu_click(o, kind, tag)
         t.wait(.3)
         log("%s after click kind=%s phase=%s root=%s moving=%s",tag,tostring(trio_pose.kind()),
             tostring(trio_pose.phase()),xyz(to_local(o,db.actor:position())),tostring(level.actor_moving_state()))
-        t.wait(3)
-        if t.check(entered and trio_pose.kind()=="furniture" and trio_pose.phase()=="idle"
+        t.wait(4.7)
+        if t.check(trio_pose.kind()=="furniture" and trio_pose.phase()=="idle"
                 and trio_furniture_motion.occupied(o),tag.." occupied and in idle") then
             t.check(not trio_pose.ground_idle(),tag.." ground panel gate closed")
-            t.check(level.get_active_cam()==2,tag.." third person",level.get_active_cam())
+            local hud = rawget(_G, "trio_actions_hud")
+            if hud then
+                t.check(not hud.available() and not hud.HUD and not hud.selecting(),tag.." actions HUD hidden")
+            end
+            local focus = vector():set(db.actor:position())
+            focus.y = focus.y + .82
+            local radius = focus:distance_to(device().cam_pos)
+            log("%s camera pos=%s dir=%s radius=%.2f",tag,xyz(device().cam_pos),xyz(device().cam_dir),radius)
+            -- The shared effector uses mode 0 to render from outside with the full body.
+            t.check(get_console():get_integer("show_actor_body")==1 and math.abs(radius-1.85)<.06,
+                tag.." third person near furniture",radius)
+            local binder = bind_hf_base.get_wrapper(id)
+            t.main(function() binder:set_frozen(false) end)
+            t.check(binder.is_frozen,tag.." cannot unfreeze occupied furniture")
+            t.check(t.main(function() return placeable_furniture.pickup_obj(o) end)==false and level.object_by_id(id),
+                tag.." cannot pick up occupied furniture")
             bones(o,tag,kind)
             shot(tag.."-default")
+            local cam_before = vector():set(device().cam_pos)
             t.main(function()
-                db.actor:set_actor_direction(-h + (kind=="bed" and .13 or -.24), kind=="bed" and .80 or .42)
+                local console = get_console()
+                local scale = console:get_float("mouse_sens") / 50
+                local y = scale * console:get_float("mouse_sens_vertical") * .75
+                if console:get_bool("mouse_invert") then y = -y end
+                local delta = device().cam_dir:getH() - h - (kind=="bed" and .10 or .16)
+                local tilt = device().cam_dir:getP() + (kind=="bed" and .82 or .32)
+                SendScriptCallback("on_before_mouse_move",math.atan2(math.sin(delta), math.cos(delta))/scale,
+                    tilt/y,false,{ret_value=false})
             end)
             t.wait(.85)
+            t.check(cam_before:distance_to(device().cam_pos)>.05,tag.." orbit responds to mouse callback")
             shot(tag.."-side")
             log("%s repeated idle hips=%s",tag,xyz(to_local(o,db.actor:bone_position("bip01_pelvis"))))
             t.check(trio_pose.kind()=="furniture" and not trio_pose.ground_idle(),tag.." idle repeats")
@@ -220,6 +265,7 @@ return { save = "trio09_live", timeout = 210, host = function(t)
                     "lie down never called sleep or opened sleep UI")
                 t.check(level.get_time_factor()==factor and math.abs(elapsed-expected)<factor*1.5,
                     "normal time rate and no skip",elapsed)
+                t.check(db.actor.health==hp, "health unchanged while lying down")
             end
             if walk then
                 local key = bind_to_dik(key_bindings.kBACK)
@@ -233,10 +279,15 @@ return { save = "trio09_live", timeout = 210, host = function(t)
             t.wait(2.7)
             settle()
             t.check(not trio_pose.is_posed() and not trio_furniture_motion.occupied(o),tag.." free after exit")
-            t.check(level.get_active_cam()==0,tag.." first person restored",level.get_active_cam())
+            t.check(level.get_active_cam()==0 and get_console():get_integer("show_actor_body")==body
+                and t.flat_distance(db.actor:position(),device().cam_pos)<.5,tag.." first person restored",level.get_active_cam())
+            local standing = db.actor:bone_position("bip01_pelvis").y - db.actor:position().y
+            log("%s exit standing hip=%.2f at %s",tag,standing,xyz(db.actor:position()))
+            t.check(standing>.8,tag.." standing body after exit",standing)
             local dist = t.flat_distance(before, db.actor:position())
             t.check((walk and dist>.08) or (not walk and dist<.16),tag..(walk and " walked away" or " returned to approach"),dist)
             if tag~="chair-turn" then shot(tag.."-exit") end
+            if kind=="bed" and not trio_pose.is_posed() then wound(o) end
         else
             shot(tag.."-refusal")
             t.main(function()

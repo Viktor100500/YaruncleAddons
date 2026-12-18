@@ -4,7 +4,9 @@ local obj={id=function() return 17 end}
 local t=assert(acquire(obj)); assert(occupied(obj)); assert(not acquire(obj))
 assert(is_held(t)); assert(release(t)); assert(not occupied(obj)); assert(not release(t))
 local t2=assert(acquire(obj)); assert(not release(t)); assert(is_held(t2)); release(t2)
-assert(clips('chair').idle=='animpoint_sit_normal_idle_1'); assert(clips('bed').idle=='sleep_idle_0')
+assert(clips('chair').idle=='loophole_animpoint_sit_normal_visual'); assert(clips('bed').idle=='sleep_idle_0')
+assert(clips('chair').enter=='lead_0_sit_down_0' and clips('chair').exit=='lead_0_stand_up_0')
+assert(clips('bed').enter=='sit_to_sleep_0' and clips('bed').exit=='sit_0_to_idle_0')
 local c=clips('chair'); c.idle='bad'; assert(clips('chair').idle~='bad')
 print('furniture_motion PASS: ownership, cancellation release, stale token, clips')
 local now=0; local vars={}; local handlers={}; local callbacks={}

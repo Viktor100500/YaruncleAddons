@@ -9,9 +9,23 @@ local function networked()
     return client() or (type(XrrIsHosted) == "function" and XrrIsHosted())
 end
 function clips(kind)
-    if kind == "bed" then return {idle="sleep_idle_0", idle_sec=61/30} end
+    -- NPC state 'sleeping': use the recumbent loop and the adjacent lie-down
+    -- and stand-up motions. No call to the sleep system or its time controls.
+    if kind == "bed" then
+        return {
+            enter="sit_to_sleep_0", enter_sec=111/30,
+            idle="sleep_idle_0", idle_sec=61/30,
+            exit="sit_0_to_idle_0", exit_sec=21/30
+        }
+    end
     if kind == "chair" then
-        return {idle="animpoint_sit_normal_idle_1", idle_sec=61/30}
+        -- NPC 'animpoint_sit_normal_idle_1' with the smart-cover root shift
+        -- built into the OMF. The lead chair transitions also keep feet at root.
+        return {
+            enter="lead_0_sit_down_0", enter_sec=81/30,
+            idle="loophole_animpoint_sit_normal_visual", idle_sec=61/30,
+            exit="lead_0_stand_up_0", exit_sec=71/30
+        }
     end
 end
 function occupied(obj)
@@ -30,6 +44,11 @@ local function peer_alive(sender)
         end
     end
     return false
+end
+local function binding(obj)
+    if not obj then return end
+    if bind_hf_base and bind_hf_base.get_wrapper then return bind_hf_base.get_wrapper(obj:id()) end
+    return obj
 end
 local function host_request(id, state, nonce, sender)
     if not sender or sender == 0 or sender == "0" then return end
@@ -53,7 +72,9 @@ local function host_request(id, state, nonce, sender)
         return
     end
     if state == 2 then return end
-    leases[id] = {sender=sender, nonce=nonce, object=obj, updated=time_global()}
+    local wrapper = binding(obj)
+    if not wrapper then return end
+    leases[id] = {sender=sender, nonce=nonce, wrapper=wrapper, updated=time_global()}
     xrr_use_intent.host_bridge(id, KEY, tostring(sender)..":"..nonce)
 end
 function acquire(obj)
@@ -118,14 +139,14 @@ function on_game_start()
     xrr_use_intent.register("trio:furniture", host_request)
     RegisterScriptCallback("actor_on_update", function()
         local current = db.actor and db.actor:id()
-        if current ~= actor_id or db.actor ~= actor_ref then reset() end
+        if current ~= actor_id or not rawequal(db.actor, actor_ref) then reset() end
         if not XrrIsHost() then return end
         for key, stamp in pairs(cancelled) do
             if time_global() - stamp > 60000 then cancelled[key] = nil end
         end
         for id, lease in pairs(leases) do
             local actor = lease.sender == "local" and db.actor or xrr_use_intent.requester_avatar(lease.sender)
-            if level.object_by_id(id) ~= lease.object or not actor or not peer_alive(lease.sender)
+            if not rawequal(binding(level.object_by_id(id)), lease.wrapper) or not actor or not peer_alive(lease.sender)
                 or time_global()-lease.updated > 7000 then
                 leases[id] = nil
                 xrr_use_intent.host_bridge(id, KEY, "")

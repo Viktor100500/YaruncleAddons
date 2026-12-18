@@ -54,13 +54,21 @@ function request(obj, kind)
 end
 
 local function advance(s)
+    if s.active and trio_pose.kind() ~= "furniture" then return finish(s, "cancel") end
+    if s.lost then return end
     local held = trio_furniture_motion.is_held(s.token)
     local valid = trio_furniture.valid(s.placement)
     if s.active then
-        if trio_pose.kind() ~= "furniture" then
-            finish(s, "cancel")
-        elseif not held or not valid then
-            trio_pose.stop("cancel")
+        if not held or not valid then
+            -- A stationary actor needs the actual stand-up clip. A plain stop
+            -- drops the override but leaves its last frame until the next step.
+            -- The shared controller still interrupts immediately on a wound.
+            s.lost = true
+            local target = s.placement.target
+            if db.actor and db.actor:position():distance_to(target) > .50 then
+                s.placed = false -- an external relocation supersedes our return point
+            end
+            trio_pose.stop("command")
         end
         return
     end

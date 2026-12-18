@@ -9,11 +9,13 @@ local target,reason=prepare(obj,'chair',function()return false end)
 assert(not target and reason=='obstacle')
 local count=0
 local placement=assert(prepare(obj,'chair',function()count=count+1 return true end))
-assert(count==2 and placement.id==42)
+assert(count==3 and placement.id==42)
 assert(not clear({x=0,y=0,z=0},{x=0,y=0,z=1}))
 print('PASS: rotated transform, obstacle refusal, approach/exit checks, absent ray API refusal')
 level={object_by_id=function()return obj end}
 local moved,headed
+local spawn=db.actor.position()
+function db.actor:position() return moved or spawn end
 function db.actor:set_actor_position(p) moved=p end
 function db.actor:set_actor_direction(p) headed=p end
 assert(place(placement) and moved==placement.target and headed==placement.yaw)
@@ -27,7 +29,8 @@ end
 function menu:DrawOptions() end
 function menu:RegisterCallback(id,callback) callbacks[id]=callback end
 arm={States={ENABLED=1,DISABLED=0},OptionData=function(id)
- return {callback_id=id,SetText=function(self,text)self.text=text.title end,SetState=function()end}
+ return {callback_id=id,SetText=function(self,text)self.text=text.title end,SetState=function()end,
+  SetTexture=function(self,texture)self.texture=texture end}
 end}
 game={translate_string=function(s)return s end}
 placeable_furniture={create_interact_gui=function()return menu end,get_wrapper_at_crosshair=function()return {object=obj}end,update_radial_gui=function()end,RadialGUI=menu}
@@ -62,10 +65,13 @@ placeable_furniture.update_radial_gui(other)
 assert(#menu.option_data==1 and menu.hovered_option_i==1)
 placeable_furniture.update_radial_gui({object=obj})
 assert(#menu.option_data==2 and menu.trio_furniture_option.text=='st_trio_furniture_sit')
+assert(menu.trio_furniture_option.texture=='ui_efp_prop_chair')
 placeable_furniture.update_radial_gui(other)
 assert(#menu.option_data==1)
-placeable_furniture.update_radial_gui({object={section=function()return 'placeable_bed_1'end}})
+placeable_furniture.update_radial_gui({object={id=function()return 43 end,section=function()return 'placeable_bed_1'end}})
 assert(#menu.option_data==2 and menu.trio_furniture_option.text=='st_trio_furniture_lie')
+assert(menu.trio_furniture_option.texture=='ui_efp_prop_bed1')
+called=false; callbacks.trio_furniture_pose(); assert(not called)
 print('PASS: reused menu other -> chair -> other -> bed, hover reset')
 ray_pick=function()
  return {set_flags=function()end,set_ignore_object=function()end,set_position=function()end,set_direction=function()end,set_range=function()end,query=function()return false end}
@@ -93,3 +99,23 @@ level.object_by_id=function()return obj end
 obj.angle=function()return {x=.2,y=0,z=0}end
 assert(leave(placement) and used_ignore==nil)
 print('PASS: rotated chair yaw, backrest rejection, destroyed/moved prop never ignored on exit')
+
+obj.angle=function() return {x=0,y=0,z=0} end
+moved=nil
+local calls=0
+local crowded,problem=prepare(obj,'chair',function() calls=calls+1;return calls<3 end)
+assert(not crowded and problem=='obstacle')
+local shifted=assert(prepare(obj,'chair',function() return true end))
+local original_move=db.actor.set_actor_position
+function db.actor:set_actor_position(p)
+ if p==shifted.target then moved={x=p.x+.4,y=p.y,z=p.z} else moved=p end
+end
+assert(not place(shifted) and moved==shifted.origin and not shifted.placed)
+db.actor.set_actor_position=original_move
+local stale=assert(prepare(obj,'chair',function() return true end))
+moved={x=2,y=0,z=0}
+assert(not place(stale) and moved.x==2)
+moved=nil
+obj.is_frozen=false
+assert(not prepare(obj,'chair',function()return true end))
+print('PASS: torso obstruction, engine displacement rollback, stale approach and unfrozen prop')
