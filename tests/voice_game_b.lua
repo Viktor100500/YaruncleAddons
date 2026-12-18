@@ -29,7 +29,7 @@ return {
         for name in pairs(_GUIs or {}) do t.fail("перед B открыто постороннее окно: " .. tostring(name)) end
         local O = trio_voice_wheel.get_comments_key()
         if not O then t.fail("действующий бинд комментариев отсутствует") end
-        t.check(ui_mcm.get("trio_voice/voice") == "bandit_1", "MCM после загрузки: bandit_1", ui_mcm.get("trio_voice/voice"))
+        t.check(axr_main.config:r_value("mcm", "trio_voice/voice", 0) == "bandit_1", "MCM после загрузки: bandit_1", axr_main.config:r_value("mcm", "trio_voice/voice", 0))
         t.check(trio_voice_mcm.get_voice() == "bandit_1", "круг берёт bandit_1")
         t.main(function() SendScriptCallback("on_key_press", O) end)
         t.wait(0.5)
@@ -50,7 +50,7 @@ return {
         t.check(#keys == 1 and keys[1]:find("\\bandit_1\\fight\\", 1, true) ~= nil, "Бой звучит голосом bandit_1", keys[1])
         t.wait_until(function() return not trio_voice.is_busy() end, 60, "конец фразы")
 
-        -- Снимок страницы MCM: окно MCM открывается прямо в игре на группе trio_voice.
+        -- Снимок страницы MCM: окно MCM открывается прямо в игре на общей странице YaruncleAddons (id trio_pose).
         local content = trio_voice_mcm.get_content()
         local bandit_index
         for i, row in ipairs(content) do if row[1] == "bandit_1" then bandit_index = i end end
@@ -62,20 +62,20 @@ return {
             dlg = d
             local register = d.Register
             d.Register = function(self, ctrl, id)
-                if type(id) == "string" and id:find("trio_voice/voice/", 1, true) == 1 then voice_ctrl = ctrl end
+                if type(id) == "string" and id:find("trio_pose/voice/", 1, true) == 1 then voice_ctrl = ctrl end
                 return register(self, ctrl, id)
             end
             d.owner = { ShowDialog = function() end, Show = function() end, SetMsg = function() end }
             d:ShowDialog(true)
             for i, g in ipairs(ui_mcm.options) do
-                if g.id == "trio_voice" then
+                if g.id == "trio_pose" then
                     d:Callback_Tree(1, g.id, g, d.bl[1][""], i)
                     return true
                 end
             end
             return false
         end)
-        t.check(found, "страница MCM trio_voice найдена")
+        t.check(found, "общая страница MCM YaruncleAddons найдена")
         -- Register_List uses SetText on load. CurrentID only changes on a user selection.
         local selected = t.main(function() return voice_ctrl and voice_ctrl:GetText() end)
         t.check(bandit_index and selected == content[bandit_index][2],

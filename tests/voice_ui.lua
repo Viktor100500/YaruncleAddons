@@ -13,7 +13,7 @@ local G = setmetatable({}, { __index = _G })
 G._G = G
 local now = 1000
 G.time_global = function() return now end
-G.DIK_keys = { DIK_O = 24, DIK_P = 25, DIK_I = 23, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
+G.DIK_keys = { DIK_END = 207, DIK_O = 24, DIK_P = 25, DIK_I = 23, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
 G.ui_events = { WINDOW_KEY_PRESSED = 1 }
 G.device = function() return { width = 1024, height = 768, frame = math.floor(now / 16) } end
 G.GetARGB = function() return 0 end
@@ -45,7 +45,21 @@ local hints = {}
 G.actor_menu = { set_msg = function(_, text) hints[#hints + 1] = text end }
 
 local mcm_vals = {}
-G.ui_mcm = { get = function(path) return mcm_vals[path] end }
+local mcm_saves = 0
+G.axr_main = { config = {
+    r_value = function(_, section, path, val)
+        assert(section == "mcm" and val == 0)
+        assert(path == "trio_voice/voice", "voice must read its original storage key")
+        return mcm_vals[path]
+    end,
+} }
+G.ui_mcm = {
+    get = function(path)
+        assert(path ~= "trio_voice/voice", "hidden voice path is no longer indexed by MCM")
+        return mcm_vals[path]
+    end,
+    set = function(path, value) mcm_vals[path] = value; mcm_saves = mcm_saves + 1 end,
+}
 
 -- luabind-подобные классы
 local stack = {}
@@ -170,6 +184,7 @@ check("syntax: оба .script компилируются", ok_syntax)
 
 local W = load_script("trio_voice_wheel")
 local M = load_script("trio_voice_mcm")
+local P = load_script("trio_pose_mcm")
 
 -- Худший порядок: наш on_game_start раньше Voiced Actor, затем штатные регистрации
 W.on_game_start()
@@ -272,11 +287,40 @@ check("MCM: существующий id сохраняется", M.get_voice() =
 local c = M.get_content()
 check("MCM: список = Авто + голоса", #c == 3 and c[1][1] == "auto" and c[2][1] == "stalker_1" and c[3][1] == "dolg_2")
 check("MCM: подпись группировка + номер", c[3][2] == "trio_voice_comm_dolg 2" or c[3][2]:match("2$") ~= nil)
-local opt = M.on_mcm_load()
-local voice
-for _, o in ipairs(opt.gr) do if o.id == "voice" then voice = o end end
-check("MCM: страница trio_voice, ключ voice, def auto, no_str", opt.id == "trio_voice" and voice and voice.def == "auto" and voice.no_str == true and voice.type == "list")
-check("MCM: ключи Voiced Actor не затронуты", M.on_mcm_load().id ~= "varefined")
+local saves_before = mcm_saves
+local opt = P.on_mcm_load()
+local voice, keybind
+for _, o in ipairs(opt.gr) do
+    if o.id == "voice" then voice = o end
+    if o.id == "keybind" then keybind = o end
+end
+check("MCM: одна страница YaruncleAddons с внутренним id trio_pose",
+    opt.id == "trio_pose" and opt.text == nil and opt.sh == true and M.on_mcm_load == nil)
+check("MCM: список голоса с прежними вариантами и def auto",
+    voice and voice.def == "auto" and voice.no_str == true and voice.type == "list")
+check("MCM: штатная клавиша End, прежний путь trio_pose/keybind",
+    keybind and keybind.type == "key_bind" and keybind.def == 207 and not keybind.curr)
+check("MCM: регистрация не записывает настройки", mcm_saves == saves_before)
+local function exec(spec, ...)
+    local params = {}
+    for i = 2, #spec do params[#params + 1] = spec[i] end
+    for i = 1, select("#", ...) do params[#params + 1] = select(i, ...) end
+    return spec[1](unpack(params))
+end
+check("MCM: curr читает прежний нестандартный голос", exec(voice.curr) == "dolg_2")
+exec(voice.functor, "stalker_1")
+check("MCM: применение пишет старый ключ, сразу виден потребителю",
+    mcm_vals["trio_voice/voice"] == "stalker_1" and M.get_voice() == "stalker_1")
+-- MCM Reset_opt caches def and On_Accept passes it to functor for rows with curr.
+-- A default UI alias can exist; curr must ignore it even after reopening the page.
+mcm_vals["trio_pose/voice"] = "dolg_2"
+exec(voice.functor, voice.def)
+voice = nil
+for _, o in ipairs(P.on_mcm_load().gr) do if o.id == "voice" then voice = o end end
+check("MCM: сброс и повторная регистрация оставляют auto, alias не восстанавливает старый голос",
+    mcm_vals["trio_voice/voice"] == "auto" and exec(voice.curr) == "auto" and M.get_voice() == "auto")
+check("MCM: посторонние ключи не создаются",
+    mcm_vals["varefined/voice"] == nil and mcm_vals["craft_from_stashes/range"] == nil)
 mcm_vals["trio_voice/voice"] = "stalker_1"; press(24); W.GUI:OnButtonClick(1)
 check("выбранный голос передаётся в play", plays[#plays] and plays[#plays][2] == "stalker_1")
 

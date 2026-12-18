@@ -230,7 +230,7 @@ return {
         check(t, reg ~= nil, "реестр on_key_press найден, наш обработчик в нём")
         check(t, reg and reg[agdd_voiced_actor.interactive_comments_on_button] == nil, "старый обработчик комментариев снят с on_key_press")
         check(t, reg and agdd_voiced_actor.random_shouts and reg[agdd_voiced_actor.random_shouts] ~= nil, "P (random_shouts) остался")
-        local initial = ui_mcm.get("trio_voice/voice")
+        local initial = axr_main.config:r_value("mcm", "trio_voice/voice", 0, "auto")
         t.log("MCM initial raw=" .. tostring(initial) .. " effective=" .. tostring(trio_voice_mcm.get_voice()))
         check(t, initial == "auto", "исходное значение MCM: auto", initial)
         check(t, trio_voice_mcm.get_voice() == "auto", "круг читает исходное значение auto")
@@ -388,7 +388,7 @@ return {
             local d = ui_mcm.UI_MCM()
             d.owner = { ShowDialog = function() end, Show = function() end, SetMsg = function() end }
             for _, group in ipairs(ui_mcm.options) do
-                if group.id == "trio_voice" then
+                if group.id == "trio_pose" then
                     d:ShowDialog(true)
                     d:Reset_opt(group, group.id)
                     for _, opt in ipairs(group.gr) do

@@ -1,5 +1,5 @@
 --[[
-  GAMMA Trio: the NPC clip behind "sit on the ground" (data, checks, local play only).
+  YaruncleAddons: the NPC clip behind "sit on the ground" (data, checks, local play only).
 
   Source (traced in the installed GAMMA, not copied anywhere):
     NPC behaviour : scripts/xr_campfire_point.script, camp action list -> state "sit_ass"

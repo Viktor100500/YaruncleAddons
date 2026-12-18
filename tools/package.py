@@ -38,7 +38,7 @@ def package(version):
         sys.exit("No committed gamedata files, refusing empty release")
     out = root / "dist" / version
     out.mkdir(parents=True, exist_ok=True)
-    archive = out / f"GAMMA-Trio-{version}.zip"
+    archive = out / f"YaruncleAddons-{version}.zip"
     manifest = []
     with ZipFile(archive, "w") as z:
         for name, oid in entries:
