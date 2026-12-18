@@ -1,0 +1,11 @@
+/dist/
+__pycache__/
+*.log
+*.bak
+*.zip
+*.scop
+*.scoc
+/appdata/
+/compat/
+/gamedata/configs/axr_options.ltx
+/gamedata/scripts/modxml_xrr_test.script
