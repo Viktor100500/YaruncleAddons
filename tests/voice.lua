@@ -98,6 +98,7 @@ E.xrr_script_event = {
 }
 local callbacks = {}
 E.RegisterScriptCallback = function(name, fn) callbacks[name] = fn end
+E.xrr_register_cleanup = function(fn) callbacks.session_cleanup = fn end
 
 local chunk = assert(loadfile(root .. "gamedata/scripts/trio_voice.script"))
 setfenv(chunk, E)
@@ -301,6 +302,19 @@ h("1|bandit_1|fight|" .. good, "12345")
 check("чужая фраза при моей: обе звучат", #starts == own + 1 and V.is_busy())
 finish_all()
 check("после конца всех: свободно", V.is_busy() == false)
+
+-- При разрыве сессии xrRazom вызывает очистку ещё до выгрузки мира.
+reset_world()
+V.play("story", "auto")
+h("1|bandit_1|fight|" .. good, "12345")
+check("xrRazom: есть обработчик сброса сессии", type(callbacks.session_cleanup) == "function")
+if callbacks.session_cleanup then callbacks.session_cleanup() end
+check("сброс останавливает оба звука при живом акторе", #starts == 2 and starts[1].stopped
+    and starts[2].stopped and not V.is_busy() and E.db.actor:alive())
+clock = clock + 20000
+V.tick()
+check("после сброса нет продолжения истории, новая реплика разрешена", #starts == 2 and V.play("fight", "auto"))
+finish_all()
 
 print(("%d проверок, провалено %d"):format(total, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -342,7 +342,8 @@ function play(category, id)
         if start_local_part(st) then
             last_pick[memo] = choice
             state = st
-            send_event(vid, category, choice)
+            local sent = send_event(vid, category, choice)
+            log("start local voice=%s category=%s key=%s sent=%s", vid, category, choice, tostring(sent))
             return true
         end
         -- не открылась первая часть: ключ помечен как отсутствующий, выбираем заново
@@ -442,7 +443,12 @@ local function on_event(args, sender)
         return
     end
     local r = { parts = parts, idx = 1, obj_id = obj:id(), key = key }
-    if start_remote_part(r) then remote[sender] = r end
+    if start_remote_part(r) then
+        remote[sender] = r
+        log("start remote voice=%s category=%s key=%s", vid, category, key)
+    else
+        log("drop event: cannot start %s/%s/%s", vid, category, key)
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -452,6 +458,7 @@ end
 local function stop_all()
     cancel_local("reset")
     for sender in pairs(remote) do stop_remote(sender) end
+    next_tick = 0
 end
 
 local function on_update()
@@ -473,6 +480,10 @@ function on_game_start()
     RegisterScriptCallback("actor_on_net_destroy", stop_all)
     RegisterScriptCallback("on_before_level_changing", stop_all)
     RegisterScriptCallback("on_game_load", stop_all)
+    -- xrRazom can end a session while the actor and the current level still exist.
+    if type(_G.xrr_register_cleanup) == "function" then
+        _G.xrr_register_cleanup(stop_all)
+    end
     -- вне xrRazom модуля нет: фраза остаётся локальной
     local ok = pcall(function() xrr_script_event.register(EVT, on_event) end)
     if not ok then log("xrr_script_event unavailable: voice stays local") end

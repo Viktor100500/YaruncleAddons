@@ -15,7 +15,7 @@ local now = 1000
 G.time_global = function() return now end
 G.DIK_keys = { DIK_O = 24, DIK_P = 25, DIK_I = 23, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
 G.ui_events = { WINDOW_KEY_PRESSED = 1 }
-G.device = function() return { width = 1024, height = 768 } end
+G.device = function() return { width = 1024, height = 768, frame = math.floor(now / 16) } end
 G.GetARGB = function() return 0 end
 G.vector2 = function() local v = { x = 0, y = 0 }; function v:set(x, y) self.x, self.y = x, y; return self end; return v end
 G.game = { translate_string = function(id) return id end }
@@ -30,6 +30,8 @@ local function fire(n, ...)
     for _, f in ipairs(list) do f(...) end
 end
 G.SendScriptCallback = fire
+local end_session
+G.xrr_register_cleanup = function(fn) end_session = fn end
 
 G._GUIs = {}
 G.Register_UI = function(name) G._GUIs[name] = true; fire("GUI_on_show", name) end
@@ -203,6 +205,9 @@ check("Esc закрывает без play", W.GUI == nil and #plays == 0)
 press(24); W.GUI:OnKeyboard(G.DIK_keys.MOUSE_2, 1)
 check("правая кнопка мыши отменяет без play", W.GUI == nil and #plays == 0)
 press(24); W.GUI:OnKeyboard(G.DIK_keys.DIK_O, 1)
+check("тот же O доходит до нового окна в кадре открытия и не закрывает его", W.GUI and W.GUI:IsShown() and #plays == 0)
+now = now + 32
+if W.GUI then W.GUI:OnKeyboard(G.DIK_keys.DIK_O, 1) end
 check("повторное нажатие клавиши отменяет без play", W.GUI == nil and #plays == 0)
 
 -- выбор
@@ -232,6 +237,11 @@ press(24)
 check("после переназначения на I старая O не открывает круг", W.GUI == nil)
 press(23)
 check("после переназначения I открывает круг", W.GUI ~= nil and old_calls == 0)
+W.GUI:OnKeyboard(23, 1)
+check("первое I не закрывает открывшийся круг", W.GUI and W.GUI:IsShown())
+now = now + 32
+if W.GUI then W.GUI:OnKeyboard(23, 1) end
+check("повторное I отменяет выбор", W.GUI == nil and #plays == 0)
 
 -- закрытие по событиям
 reset(); press(24); actor.alive_v = false; W.GUI:Update()
@@ -240,6 +250,8 @@ reset(); press(24); fire("actor_on_before_death")
 check("actor_on_before_death закрывает круг", W.GUI == nil)
 reset(); press(24); fire("actor_on_net_destroy")
 check("смена уровня (net_destroy) закрывает круг", W.GUI == nil)
+reset(); press(24); if end_session then end_session() end
+check("окончание сессии xrRazom при живом акторе закрывает круг", W.GUI == nil and #plays == 0)
 reset(); press(24); G.Register_UI("UIInventory")
 check("открытие другого UI закрывает круг", W.GUI == nil)
 reset(); G._GUIs["UIInventory"] = true; press(24)
