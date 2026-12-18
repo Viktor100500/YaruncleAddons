@@ -1,0 +1,177 @@
+-- Read-only nearby inventory snapshot. Transfers must still use native loot paths.
+local function online(id)
+    return type(id) == "number" and level.object_by_id(id) or nil
+end
+local function distance(obj)
+    return obj and distance_between_safe(db.actor, obj) or math.huge
+end
+local function range_setting()
+    local n = ui_mcm and ui_mcm.get("craft_from_stashes/range")
+    return type(n) == "number" and math.max(0,n) or 10
+end
+local function access(box)
+    if not box or box:clsid() ~= clsid.inventory_box_s then return false,"unavailable" end
+    -- These are the engine's normal inventory-box access gates; never set them.
+    if not box.inv_box_closed_status or not box.inv_box_can_take_status then return false,"denied" end
+    if box:inv_box_closed_status() or not box:inv_box_can_take_status() then return false,"denied" end
+    if box:parent() then return false,"denied" end
+    -- A string is a deferred treasure recipe, not the current empty inventory.
+    -- Only the normal physic_object_on_use callback is allowed to spawn it.
+    if treasure_manager and treasure_manager.caches and
+        type(treasure_manager.caches[box:id()])=="string" then return false,"denied" end
+    return true
+end
+local function field(sec,key)
+    if type(sec)=="string" and ini_sys:section_exist(sec) then return ini_sys:r_string_ex(sec,key) end
+end
+local function capacity(sec)
+    -- Match active stash_capacities.script, including its native 60 kg default.
+    if sec == "inv_backpack" or sec == "inventory_box" or
+        field(sec,"placeable_type") == "stash" then
+        return ini_sys:r_float_ex(sec,"capacity") or 60
+    end
+end
+local function hint(id)
+    local f = utils_catspaw_common and utils_catspaw_common.get_stash_hint
+    return f and f(id) or nil
+end
+local function label(box,anchor,state)
+    local name = hint(anchor:id()) or hint(box:id())
+    if name and name ~= "" then return name end
+    local sec = state.player_created_stashes and state.player_created_stashes[box:id()]
+    if type(sec) ~= "string" then
+        sec = field(anchor:section(),"item_section") or anchor:section()
+    end
+    local key = field(sec,"inv_name")
+    if key and key ~= "" then return game.translate_string(key) end
+    if ini_sys:section_exist(anchor:section()) and utils_catspaw_text and utils_catspaw_text.find_best_localization then
+        name=utils_catspaw_text.find_best_localization(anchor)
+        if name and name~="" and name~=anchor:section() then return name end
+    end
+    return game.translate_string("trio_nearby_source")
+end
+
+function scan(stashId)
+    local snap={stashId=stashId,range=range_setting(),sources={},by_id={},owner_by_id={},items={}}
+    if not db.actor then return snap end
+    local state=alife_storage_manager.get_state() or {}
+    local anchors={}
+    local linked,requested={},{}
+    for _,id in pairs(state.workshop_stashes or {}) do linked[id]=true end
+    local function candidate(id,anchor_id)
+        if not anchor_id and (linked[id] or (anomalous_stash and
+            (id==anomalous_stash.hidden_stash or (anomalous_stash.anom_stashes or {})[id]))) then return end
+        local anchor=online(anchor_id or id)
+        local d=distance(anchor)
+        if d > snap.range then return end
+        -- Linked box access must not bypass a locked/held inventory-box marker.
+        if anchor:id()~=id and anchor:clsid()==clsid.inventory_box_s and not access(anchor) then return end
+        local prev=anchors[id]
+        if not prev or d < prev.distance or (d == prev.distance and anchor:id() < prev.obj:id()) then
+            anchors[id]={obj=anchor,distance=d}
+        end
+    end
+    -- The workshop helper supplies the accepted registry-based world candidates.
+    if GetStashesInRange then
+        for _,id in pairs(GetStashesInRange(snap.range)) do requested[id]=true; candidate(id) end
+    end
+    if stashId then requested[stashId]=true; candidate(stashId) end
+    -- Workshop boxes live 50 m below their furniture: test the linked real anchor.
+    for anchor_id,id in pairs(state.workshop_stashes or {}) do
+        local anchor=requested[id] and online(anchor_id)
+        local box=anchor and online(id)
+        local kit=anchor and field(anchor:section(),"item_section")
+        if box and box:section()=="workshop_stash" and not anchor:parent()
+            and field(kit,"placeable_type")=="workshop" and field(kit,"placeable_section")==anchor:section() then
+            candidate(id,anchor_id)
+        end
+    end
+    -- All anomalous markers address a single real hidden box.
+    if anomalous_stash and anomalous_stash.hidden_stash then
+        local id=anomalous_stash.hidden_stash
+        anchors[id]=nil -- hidden-box position is never an access grant
+        for marker in pairs(anomalous_stash.anom_stashes or {}) do
+            local anchor=online(marker)
+            if online(id) and online(id):section()=="hidden_anom_stash" and anchor and anchor:section()=="anom_inv_stash" and anchor:clsid()==clsid.inventory_box_s then candidate(id,marker) end
+        end
+    end
+    local ids={}
+    for id in pairs(anchors) do ids[#ids+1]=id end
+    table.sort(ids)
+    for _,id in ipairs(ids) do
+        local box=online(id)
+        if access(box) then
+            local a=anchors[id]
+            local source={id=id,box=box,section=box:section(),items={},weight=0,
+                limit=capacity(box:section()),distance=a.distance,access_id=a.obj:id()}
+            source.label=label(box,a.obj,state)
+            box:iterate_inventory_box(function(_,item)
+                local parent=item and item:parent()
+                local item_id=item and item:id()
+                if parent and parent:id()==id and not snap.owner_by_id[item_id] then
+                    source.items[#source.items+1]=item
+                    source.weight=source.weight+item:weight()
+                    snap.items[#snap.items+1]=item
+                    snap.owner_by_id[item_id]=id
+                end
+            end,box)
+            snap.sources[#snap.sources+1]=source
+            snap.by_id[id]=source
+        end
+    end
+    local names={}
+    for _,s in ipairs(snap.sources) do names[s.label]=(names[s.label] or 0)+1 end
+    for _,s in ipairs(snap.sources) do
+        if names[s.label]>1 then
+            local unit=game.translate_string("st_m")
+            if unit=="st_m" or unit=="" then unit="m" end
+            s.label=string.format("%s \183 %.1f %s \183 #%d",s.label,s.distance,unit,s.id)
+        end
+    end
+    return snap
+end
+
+function check_source(stashId,boxId,snap)
+    local ok,reason=access(online(boxId))
+    if not ok then return nil,reason end
+    local source=(snap or scan(stashId)).by_id[boxId]
+    if not source then return nil,"unavailable" end
+    return source
+end
+
+-- Pass a fresh snapshot only within a synchronous validation pass. Never keep
+-- the objects across frames for a delayed move.
+function check_item(stashId,boxId,itemId,from_actor,snap)
+    snap=snap or scan(stashId)
+    local source,reason=check_source(stashId,boxId,snap)
+    if not source then return nil,reason end
+    local obj=online(itemId)
+    local parent=obj and obj:parent()
+    if not parent or parent:id()~=(from_actor and db.actor:id() or boxId) then return nil,"stale" end
+    if not from_actor and snap.owner_by_id[itemId]~=boxId then return nil,"stale" end
+    if XrrSessionActive and XrrWorld then
+        local world=XrrWorld()
+        if world and world.IsItemIntentPending and world:IsItemIntentPending(itemId) then return nil,"pending" end
+    end
+    return obj,source
+end
+
+-- Pure local preflight. reservedWeight covers accepted, not-yet-confirmed puts.
+-- items: real object, array of real objects, or numeric weight for UI preview.
+function can_fit(source,items,reservedWeight)
+    if not source then return false,"unavailable" end
+    local added=0
+    if type(items)=="number" then
+        added=items
+    elseif items and items.weight then
+        added=items:weight()
+    else
+        local seen={}
+        for _,item in ipairs(items or {}) do
+            if not seen[item:id()] then added=added+item:weight(); seen[item:id()]=true end
+        end
+    end
+    local total=source.weight+math.max(0,reservedWeight or 0)+math.max(0,added)
+    if source.limit and total>source.limit then return false,"full",total end
+    return true,nil,total
+end

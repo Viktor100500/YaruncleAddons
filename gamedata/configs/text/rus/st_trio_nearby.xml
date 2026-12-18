@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="trio_nearby_entry"><text>Окружение</text></string>
+    <string id="trio_nearby_all"><text>Все хранилища</text></string>
+    <string id="trio_nearby_choose"><text>Чтобы положить предмет, выберите хранилище в списке слева</text></string>
+    <string id="trio_nearby_empty"><text>Нет доступных хранилищ</text></string>
+    <string id="trio_nearby_unavailable"><text>Хранилище больше недоступно</text></string>
+    <string id="trio_nearby_full"><text>В хранилище недостаточно места</text></string>
+    <string id="trio_nearby_pending"><text>Ожидание подтверждения</text></string>
+    <string id="trio_nearby_stale"><text>Предмет больше недоступен</text></string>
+    <string id="trio_nearby_source"><text>Хранилище</text></string>
+    <string id="trio_nearby_denied"><text>Нет доступа к хранилищу</text></string>
+</string_table>
