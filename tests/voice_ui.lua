@@ -1,0 +1,284 @@
+-- Лёгкая проверка интерфейса круга реплик на заглушках. Запуск из корня копии: luajit tests/voice_ui.lua
+local base = (arg and arg[0] or "tests/voice_ui.lua"):gsub("tests/voice_ui%.lua$", "")
+if base == "" then base = "./" end
+
+local fails, total = 0, 0
+local function check(name, cond)
+    total = total + 1
+    if cond then print("PASS " .. name) else fails = fails + 1; print("FAIL " .. name) end
+end
+
+-- ---------------------------------------------------------------- заглушки движка
+local G = setmetatable({}, { __index = _G })
+G._G = G
+local now = 1000
+G.time_global = function() return now end
+G.DIK_keys = { DIK_O = 24, DIK_P = 25, DIK_I = 23, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
+G.ui_events = { WINDOW_KEY_PRESSED = 1 }
+G.device = function() return { width = 1024, height = 768, frame = math.floor(now / 16) } end
+G.GetARGB = function() return 0 end
+G.vector2 = function() local v = { x = 0, y = 0 }; function v:set(x, y) self.x, self.y = x, y; return self end; return v end
+G.game = { translate_string = function(id) return id end }
+G.script_name = function() return "trio_voice_wheel" end
+
+local callbacks = {}
+G.RegisterScriptCallback = function(n, f) callbacks[n] = callbacks[n] or {}; callbacks[n][f] = true end
+G.UnregisterScriptCallback = function(n, f) if callbacks[n] then callbacks[n][f] = nil end end
+local function fire(n, ...)
+    local list = {}
+    for f in pairs(callbacks[n] or {}) do list[#list + 1] = f end
+    for _, f in ipairs(list) do f(...) end
+end
+G.SendScriptCallback = fire
+local end_session
+G.xrr_register_cleanup = function(fn) end_session = fn end
+
+G._GUIs = {}
+G.Register_UI = function(name) G._GUIs[name] = true; fire("GUI_on_show", name) end
+G.Unregister_UI = function(name) G._GUIs[name] = nil; fire("GUI_on_hide", name) end
+
+local actor = { alive_v = true, talking = false }
+function actor:alive() return self.alive_v end
+function actor:is_talking() return self.talking end
+G.db = { actor = actor }
+local hints = {}
+G.actor_menu = { set_msg = function(_, text) hints[#hints + 1] = text end }
+
+local mcm_vals = {}
+G.ui_mcm = { get = function(path) return mcm_vals[path] end }
+
+-- luabind-подобные классы
+local stack = {}
+local function newclass(name, base)
+    local C = { __base = base }
+    C.__index = C
+    setmetatable(C, { __index = base, __call = function(cls, ...)
+        local o = setmetatable({}, cls)
+        stack[#stack + 1] = { o = o, cls = cls }
+        if cls.__init then cls.__init(o, ...) end
+        stack[#stack] = nil
+        return o
+    end })
+    return C
+end
+G.class = function(name)
+    local env = getfenv(2)
+    return function(base) local C = newclass(name, base); env[name] = C; return C end
+end
+G.super = function(...)
+    local top = stack[#stack]
+    local b = top.cls.__base
+    if b and b.__init then
+        stack[#stack + 1] = { o = top.o, cls = b }
+        b.__init(top.o, ...)
+        stack[#stack] = nil
+    end
+end
+
+-- XML и окна
+local function element()
+    local e = { w = 50, h = 50, pos = { x = 0, y = 0 }, shown = true, text = "" }
+    function e:GetWidth() return self.w end
+    function e:GetHeight() return self.h end
+    function e:GetWndPos() return self.pos end
+    function e:SetWndSize(v) self.w, self.h = v.x, v.y end
+    function e:SetWndPos(v) self.pos = { x = v.x, y = v.y } end
+    function e:Show(b) self.shown = b end
+    function e:SetText(t) self.text = t end
+    function e:SetTextColor() end
+    return e
+end
+local xmlobj = {
+    ReadAttribute = function() return "0" end,
+    InitStatic = function() return element() end,
+    InitTextWnd = function() return element() end,
+}
+
+-- Haru: haru_arm + штатный обработчик Z
+local States = { ENABLED = 1, DISABLED = 2, HIGHLIGHTED = 3, TOUCHED = 4 }
+local WheelOption = newclass("WheelOption")
+function WheelOption:__init(xml, parent) self.xml, self.parent, self.state, self.idx = xml, parent, States.ENABLED, 0; self.x, self.y = 0, -160; self.angle = 0 end
+function WheelOption:Draw(x, y) self.container = self.xml:InitStatic("container", self.parent); self.w, self.h = 50, 50 end
+function WheelOption:Update() end
+function WheelOption:OnState() end
+function WheelOption:OnClick() end
+function WheelOption:Destroy() end
+function WheelOption:Click() if self.state == States.DISABLED then return false end; self:OnClick(); return true end
+function WheelOption:CenterElement() end
+function WheelOption:SetState(s) if s ~= self.state then local p = self.state; self.state = s; self:OnState(p, s) end end
+function WheelOption:IsState(s) return self.state == s end
+
+local Menu = newclass("UIAdvancedRadialMenu")
+function Menu:__init(xml) self.xml = xmlobj; self.options = {}; self.hovered_idx = 0; self.shown = false end
+function Menu:AddOption(o) if not o then return false end; self.options[#self.options + 1] = o; o.idx = #self.options; return true end
+function Menu:DrawOptions() for i, o in ipairs(self.options) do o:Draw(0, 0) end end
+function Menu:ShowDialog() self.shown = true end
+function Menu:HideDialog() self.shown = false end
+function Menu:IsShown() return self.shown end
+function Menu:OnButtonClick(i) if self.options[i] then self.options[i]:Click() end end
+function Menu:Update() self:UpdateCallback() end
+function Menu:UpdateCallback() end
+function Menu:OnKeyboardCallback() return false end
+function Menu:OnKeyboard(dik, action)
+    if self:OnKeyboardCallback(dik, action) then return true end
+    if action == 1 then
+        if dik == G.DIK_keys.DIK_ESCAPE then self:Close() elseif dik == G.DIK_keys.MOUSE_1 then self:OnButtonClick(self.hovered_idx) end
+    end
+    return true
+end
+function Menu:Close() self:HideDialog(); G.Unregister_UI("UIAdvancedRadialMenu") end
+G.haru_arm = { WheelOption = WheelOption, UIAdvancedRadialMenu = Menu, States = States }
+
+local haru_z_opens = 0
+local function haru_on_key_press(key) if key == G.DIK_keys.DIK_Z then haru_z_opens = haru_z_opens + 1 end end
+
+-- Voiced Actor: старый обработчик и P
+local old_calls, p_calls = 0, 0
+local function interactive_comments_on_button(key) if key == 24 then old_calls = old_calls + 1 end end
+local function random_shouts(key) if key == 25 then p_calls = p_calls + 1 end end
+G.agdd_voiced_actor = { interactive_comments_on_button = interactive_comments_on_button, random_shouts = random_shouts }
+
+-- trio_voice (второй исполнитель): интерфейс по согласованию
+local plays = {}
+local tv = {
+    CATEGORIES = { "fight", "joke", "story" },
+    busy = false,
+    cats = { fight = true, joke = false, story = true },
+}
+function tv.list_voices()
+    return { { id = "stalker_1", community = "stalker", index = 1, categories = tv.cats },
+             { id = "dolg_2", community = "dolg", index = 2, categories = tv.cats } }
+end
+function tv.has_category(id, c) return tv.cats[c] end
+function tv.is_busy() return tv.busy end
+function tv.play(c, id) plays[#plays + 1] = { c, id }; return true end
+G.trio_voice = tv
+
+-- ---------------------------------------------------------------- загрузка скриптов
+local function load_script(name)
+    local f = assert(loadfile(base .. "gamedata/scripts/" .. name .. ".script"))
+    local env = setmetatable({}, { __index = G })
+    setfenv(f, env)
+    f()
+    G[name] = env
+    return env
+end
+local ok_syntax = pcall(function()
+    for _, n in ipairs({ "trio_voice_wheel", "trio_voice_mcm" }) do assert(loadfile(base .. "gamedata/scripts/" .. n .. ".script")) end
+end)
+check("syntax: оба .script компилируются", ok_syntax)
+
+local W = load_script("trio_voice_wheel")
+local M = load_script("trio_voice_mcm")
+
+-- Худший порядок: наш on_game_start раньше Voiced Actor, затем штатные регистрации
+W.on_game_start()
+G.RegisterScriptCallback("on_key_press", interactive_comments_on_button)
+G.RegisterScriptCallback("on_key_press", random_shouts)
+G.RegisterScriptCallback("on_key_press", haru_on_key_press)
+fire("actor_on_first_update")
+fire("actor_on_first_update") -- повтор безопасен
+
+local function press(key) now = now + 1000; fire("on_key_press", key) end
+local function reset() plays = {}; hints = {}; old_calls = 0; p_calls = 0; haru_z_opens = 0; W.close_wheel(); actor.alive_v = true; actor.talking = false; tv.busy = false; mcm_vals = {}; G._GUIs = {} end
+
+-- ---------------------------------------------------------------- проверки
+local sec = W.build_sectors("auto")
+check("три сектора по порядку fight/joke/story", #sec == 3 and sec[1].category == "fight" and sec[2].category == "joke" and sec[3].category == "story")
+check("сектор без записей помечен неактивным", sec[2].enabled == false and sec[1].enabled == true)
+
+reset()
+press(24)
+check("O: одно открытие круга", W.GUI ~= nil and W.GUI:IsShown())
+check("O: четыре сектора (три + отмена)", W.GUI and #W.GUI.options == 4 and W.GUI.options[4].category == nil)
+check("O: старый обработчик не вызван (нет двойного срабатывания)", old_calls == 0)
+check("O: play не вызван при открытии", #plays == 0)
+check("O: круг зарегистрирован как UI", G._GUIs["UITrioVoiceWheel"] == true)
+press(24)
+check("O при открытом круге не открывает второй", W.GUI ~= nil and old_calls == 0)
+
+-- отмена
+W.GUI:OnButtonClick(4)
+check("клик по Отмене закрывает круг без play", W.GUI == nil and #plays == 0 and not G._GUIs["UITrioVoiceWheel"])
+press(24); W.GUI:OnKeyboard(G.DIK_keys.DIK_ESCAPE, 1)
+check("Esc закрывает без play", W.GUI == nil and #plays == 0)
+press(24); W.GUI:OnKeyboard(G.DIK_keys.MOUSE_2, 1)
+check("правая кнопка мыши отменяет без play", W.GUI == nil and #plays == 0)
+press(24); W.GUI:OnKeyboard(G.DIK_keys.DIK_O, 1)
+check("тот же O доходит до нового окна в кадре открытия и не закрывает его", W.GUI and W.GUI:IsShown() and #plays == 0)
+now = now + 32
+if W.GUI then W.GUI:OnKeyboard(G.DIK_keys.DIK_O, 1) end
+check("повторное нажатие клавиши отменяет без play", W.GUI == nil and #plays == 0)
+
+-- выбор
+press(24); W.GUI.hovered_idx = 1; W.GUI:OnKeyboard(G.DIK_keys.MOUSE_1, 1)
+check("клик по Бою: play('fight','auto') один раз, круг закрыт", #plays == 1 and plays[1][1] == "fight" and plays[1][2] == "auto" and W.GUI == nil)
+press(24); W.GUI:OnButtonClick(2)
+check("пустой сектор Анекдот не проигрывает", #plays == 1 and W.GUI ~= nil)
+W.GUI:OnButtonClick(3)
+check("История: play('story','auto')", #plays == 2 and plays[2][1] == "story" and W.GUI == nil)
+
+-- занятость
+reset(); tv.busy = true
+press(24)
+check("is_busy: круг не открыт, play не вызван, есть подсказка", W.GUI == nil and #plays == 0 and #hints == 1)
+tv.busy = false; press(24)
+check("после окончания реплики круг снова открывается", W.GUI ~= nil)
+
+-- чужие клавиши
+reset()
+press(44); press(25)
+check("Z (Haru) не перехвачена", W.GUI == nil and haru_z_opens == 1)
+check("P (random shouts) не перехвачена, обработчик цел", p_calls == 1 and W.GUI == nil)
+
+-- переназначение
+reset(); mcm_vals["varefined/varefined_main/comments_shouts_key"] = 23
+press(24)
+check("после переназначения на I старая O не открывает круг", W.GUI == nil)
+press(23)
+check("после переназначения I открывает круг", W.GUI ~= nil and old_calls == 0)
+W.GUI:OnKeyboard(23, 1)
+check("первое I не закрывает открывшийся круг", W.GUI and W.GUI:IsShown())
+now = now + 32
+if W.GUI then W.GUI:OnKeyboard(23, 1) end
+check("повторное I отменяет выбор", W.GUI == nil and #plays == 0)
+
+-- закрытие по событиям
+reset(); press(24); actor.alive_v = false; W.GUI:Update()
+check("смерть актёра закрывает круг (тик)", W.GUI == nil)
+reset(); press(24); fire("actor_on_before_death")
+check("actor_on_before_death закрывает круг", W.GUI == nil)
+reset(); press(24); fire("actor_on_net_destroy")
+check("смена уровня (net_destroy) закрывает круг", W.GUI == nil)
+reset(); press(24); if end_session then end_session() end
+check("окончание сессии xrRazom при живом акторе закрывает круг", W.GUI == nil and #plays == 0)
+reset(); press(24); G.Register_UI("UIInventory")
+check("открытие другого UI закрывает круг", W.GUI == nil)
+reset(); G._GUIs["UIInventory"] = true; press(24)
+check("при открытом другом UI круг не открывается", W.GUI == nil)
+reset(); actor.alive_v = false; press(24)
+check("мёртвый актёр: круг не открывается", W.GUI == nil)
+reset(); local saved = G.trio_voice; G.trio_voice = nil; press(24)
+check("нет модуля trio_voice: без ошибки и без круга", W.GUI == nil)
+G.trio_voice = saved
+
+-- MCM
+reset()
+check("MCM: по умолчанию auto", M.get_voice() == "auto")
+mcm_vals["trio_voice/voice"] = "ghost_9"
+check("MCM: неизвестный id -> auto", M.get_voice() == "auto")
+mcm_vals["trio_voice/voice"] = "dolg_2"
+check("MCM: существующий id сохраняется", M.get_voice() == "dolg_2")
+local c = M.get_content()
+check("MCM: список = Авто + голоса", #c == 3 and c[1][1] == "auto" and c[2][1] == "stalker_1" and c[3][1] == "dolg_2")
+check("MCM: подпись группировка + номер", c[3][2] == "trio_voice_comm_dolg 2" or c[3][2]:match("2$") ~= nil)
+local opt = M.on_mcm_load()
+local voice
+for _, o in ipairs(opt.gr) do if o.id == "voice" then voice = o end end
+check("MCM: страница trio_voice, ключ voice, def auto, no_str", opt.id == "trio_voice" and voice and voice.def == "auto" and voice.no_str == true and voice.type == "list")
+check("MCM: ключи Voiced Actor не затронуты", M.on_mcm_load().id ~= "varefined")
+mcm_vals["trio_voice/voice"] = "stalker_1"; press(24); W.GUI:OnButtonClick(1)
+check("выбранный голос передаётся в play", plays[#plays] and plays[#plays][2] == "stalker_1")
+
+print(string.format("%s: %d из %d", fails == 0 and "ИТОГО PASS" or "ИТОГО FAIL", total - fails, total))
+os.exit(fails == 0 and 0 or 1)
