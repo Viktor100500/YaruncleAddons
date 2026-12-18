@@ -56,6 +56,11 @@ for _, n in ipairs({ "play_local", "tick_local", "stop_local", "reset_local" }) 
 end
 trio_pose_motion = motion
 
+local mcm_values = {}
+ui_mcm = { get = function(path)
+    assert(path == "trio_pose/keybind", "pose must keep its original MCM path")
+    return mcm_values[path]
+end }
 dofile("gamedata/scripts/trio_pose.script")
 on_game_start()
 
@@ -235,6 +240,19 @@ check("collision limits radius", math.abs(radius()-0.99)<0.001)
 S.wounded = true; S.cam = 1; cb.actor_on_update(); cb.actor_on_update()
 check("wound removes only our effector once", S.removed == 1 and S.cam == 1 and not ground_idle())
 motion.api = nil
+
+-- The shared page keeps the native key path; the consumer reads changes immediately.
+reset()
+mcm_values["trio_pose/keybind"] = 23
+press()
+check("saved custom key: End ignored", not is_posed() and #calls == 0)
+S.now = S.now + 1000; cb.on_key_press(23)
+check("saved custom key: pose consumer uses I", is_posed())
+stop("cancel")
+mcm_values["trio_pose/keybind"] = 207
+press()
+check("reset key: pose consumer uses End immediately", is_posed())
+stop("cancel")
 
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
 os.exit(fails == 0 and 0 or 1)

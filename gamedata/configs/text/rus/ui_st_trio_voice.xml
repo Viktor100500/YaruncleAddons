@@ -1,17 +1,11 @@
 <?xml version="1.0" encoding="windows-1251"?>
 
 <string_table>
-    <string id="ui_mcm_menu_trio_voice">
-        <text>Круг реплик</text>
-    </string>
-    <string id="ui_mcm_trio_voice_title">
-        <text>Круг реплик</text>
-    </string>
     <string id="ui_mcm_trio_voice_voice">
         <text>Голос</text>
     </string>
     <string id="ui_mcm_trio_voice_voice_desc">
-        <text>Голос круга реплик (клавиша комментариев Voiced Actor Refined). Авто выбирает голос по вашей группировке.</text>
+        <text>Голос боевых реплик, анекдотов и историй. Авто выбирает голос по вашей группировке.</text>
     </string>
     <string id="trio_voice_voice_auto">
         <text>Авто (по группировке)</text>

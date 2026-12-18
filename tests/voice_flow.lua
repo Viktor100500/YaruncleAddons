@@ -64,6 +64,10 @@ local function machine(netid, is_host)
     G.get_actor_true_community = function() return m.community or "bandit" end
     G.actor_menu = { set_msg = function(_, t) m.hints[#m.hints + 1] = t end }
     G.ui_mcm = { get = function(p) return m.mcm[p] end }
+    G.axr_main = { config = { r_value = function(_, section, path, val)
+        assert(section == "mcm" and val == 0)
+        return m.mcm[path]
+    end } }
     G.varefined_mcm = { get_config = function(k) return k == "comments_shouts_key" and 24 or nil end }
 
     G.ini_file = function(path)

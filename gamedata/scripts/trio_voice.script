@@ -1,5 +1,5 @@
 --[[
-  GAMMA-Trio: круг голосовых реплик (клавиша O). Каталог, выбор, звук, блокировка, сеть.
+  YaruncleAddons: круг голосовых реплик (клавиша O). Каталог, выбор, звук, блокировка, сеть.
 
   Интерфейс для UI (trio_voice_wheel / trio_voice_mcm только вызывают):
     CATEGORIES, list_voices(), resolve_voice(id), has_category(id, cat), is_busy(), play(cat, id)

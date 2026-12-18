@@ -1,10 +1,13 @@
--- GAMMA Trio: the single option of trio_pose (the key). Same default for everyone.
+-- YaruncleAddons: one visible page for voice and sitting controls.
+-- Keep this root for trio_pose/keybind and native MCM key conflict handling.
 function on_mcm_load()
     return {
         id = "trio_pose",
         sh = true,
         gr = {
-            { id = "title",   type = "slide",    link = "ui_options_slider_player", text = "ui_mcm_menu_trio_pose", size = { 512, 50 }, spacing = 20 },
+            { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_menu_trio_pose", size = { 512, 50 }, spacing = 20 },
+            { id = "voice_desc", type = "desc", text = "ui_mcm_trio_voice_voice_desc" },
+            trio_voice_mcm.get_option(),
             { id = "keybind", type = "key_bind", val = 2, def = DIK_keys.DIK_END },
         }
     }

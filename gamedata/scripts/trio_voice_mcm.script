@@ -1,5 +1,5 @@
 --[[
-    GAMMA-Trio: страница MCM для выбора голоса круга реплик (клавиша комментариев Voiced Actor Refined).
+    YaruncleAddons: настройка голоса на общей странице MCM.
     Значение хранится в ui_mcm под ключом "trio_voice/voice": "auto" (по группировке) или id голоса.
     Ключи MCM Voiced Actor Refined (varefined/...) не затрагиваются.
 ]]
@@ -56,42 +56,32 @@ function normalize(id)
     return AUTO
 end
 
--- Выбранный голос для trio_voice.play / has_category.
+-- The stored voice stays at its original key. The shared page uses curr/functor,
+-- so its display path (trio_pose/voice) is never a source of the selected voice.
+-- Do not call ui_mcm.get here: trio_voice no longer registers a separate tree.
 function get_voice()
     local raw
-    if ui_mcm and ui_mcm.get then
-        local ok, v = pcall(ui_mcm.get, MCM_KEY)
-        if ok then raw = v end
+    if axr_main and axr_main.config then
+        raw = axr_main.config:r_value("mcm", MCM_KEY, 0, AUTO)
     end
     return normalize(raw)
 end
 
-function on_mcm_load()
+-- MCM runs this only on Apply (including Apply after Restore defaults).
+function set_voice(value)
+    ui_mcm.set(MCM_KEY, normalize(value))
+end
+
+function get_option()
     return {
-        id = "trio_voice",
-        sh = true,
-        gr = {
-            {
-                id = "title",
-                type = "slide",
-                link = "ui_options_slider_player",
-                text = "ui_mcm_trio_voice_title",
-                size = { 512, 50 },
-                spacing = 20
-            },
-            {
-                id = "voice_desc",
-                type = "desc",
-                text = "ui_mcm_trio_voice_voice_desc"
-            },
-            {
-                id = "voice",
-                type = "list",
-                val = 0,
-                def = AUTO,
-                no_str = true,
-                content = { get_content }
-            }
-        }
+        id = "voice",
+        type = "list",
+        val = 0,
+        def = AUTO,
+        hint = "trio_voice_voice",
+        no_str = true,
+        content = { get_content },
+        curr = { get_voice },
+        functor = { set_voice }
     }
 end

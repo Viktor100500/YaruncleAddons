@@ -1,17 +1,11 @@
 <?xml version="1.0" encoding="windows-1251"?>
 
 <string_table>
-    <string id="ui_mcm_menu_trio_voice">
-        <text>Voice wheel</text>
-    </string>
-    <string id="ui_mcm_trio_voice_title">
-        <text>Voice wheel</text>
-    </string>
     <string id="ui_mcm_trio_voice_voice">
         <text>Voice</text>
     </string>
     <string id="ui_mcm_trio_voice_voice_desc">
-        <text>Voice used by the comment wheel (Voiced Actor Refined comment key). Auto picks a voice by your faction.</text>
+        <text>Voice for combat lines, jokes and stories. Auto picks a voice by your faction.</text>
     </string>
     <string id="trio_voice_voice_auto">
         <text>Auto (by faction)</text>

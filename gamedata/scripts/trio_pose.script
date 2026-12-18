@@ -1,5 +1,5 @@
 --[[
-  GAMMA Trio: shared ground and furniture pose lifecycle.
+  YaruncleAddons: shared ground and furniture pose lifecycle.
 
   End sits on the ground or ends the current pose. A furniture interaction supplies
   its own NPC clip names and releases its reservation in on_end(reason).
