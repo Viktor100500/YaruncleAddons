@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="trio_nearby_entry"><text>Nearby storage</text></string>
+    <string id="trio_nearby_all"><text>All storage</text></string>
+    <string id="trio_nearby_choose"><text>To store an item, select storage in the list on the left</text></string>
+    <string id="trio_nearby_empty"><text>No storage available</text></string>
+    <string id="trio_nearby_unavailable"><text>Storage is no longer available</text></string>
+    <string id="trio_nearby_full"><text>Not enough space in this storage</text></string>
+    <string id="trio_nearby_pending"><text>Waiting for confirmation</text></string>
+    <string id="trio_nearby_stale"><text>Item is no longer available</text></string>
+    <string id="trio_nearby_source"><text>Storage</text></string>
+    <string id="trio_nearby_denied"><text>Storage access denied</text></string>
+</string_table>

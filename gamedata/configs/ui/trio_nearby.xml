@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<w>
+    <nav x="581" y="20" width="92" height="26">
+        <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">trio_nearby_entry</text>
+        <texture>ui_button_ordinary</texture>
+    </nav>
+    <!-- Local to the native left header; the existing 04 search row starts y119. -->
+    <sources x="17" y="19" width="235" height="20" stretch="1" list_length="4" always_show_scroll="0">
+        <list_font r="215" g="215" b="215" font="letterica16"/>
+        <text_color><e r="200" g="200" b="200"/><d r="70" g="70" b="70"/></text_color>
+    </sources>
+    <measure x="0" y="0" width="235" height="20">
+        <text font="letterica16"/>
+    </measure>
+    <message x="17" y="44" width="235" height="40">
+        <text font="letterica16" color="ui_6" complex_mode="1"/>
+    </message>
+    <empty x="10" y="55" width="326" height="48">
+        <text font="letterica16" color="ui_3" align="c" complex_mode="1">trio_nearby_empty</text>
+    </empty>
+</w>

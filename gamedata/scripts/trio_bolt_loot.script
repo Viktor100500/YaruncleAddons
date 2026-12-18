@@ -1,0 +1,85 @@
+-- The loot grid can reuse the same cell after a stack shrinks.
+local key_state = key_state
+local held_source, held_index
+
+local function is_bolt(section)
+    return section == "bolt" or section == "bolt_bullet"
+end
+
+local function released()
+    held_source, held_index = nil, nil
+end
+
+-- Both double click and Shift pass through Cond_Move. A cell can outlive
+-- the ownership change, and an NPC's live bolt need not have an ALife row.
+local function check_owner(flags, source, item, mode, bag)
+    if mode == "loot" and bag == EDDListType.iDeadBodyBag and item and is_bolt(item:section()) then
+        local owner = item:parent()
+        if not owner or owner:id() ~= source then
+            flags.ret_value = false
+        end
+    end
+end
+
+local function take_stack(inv, cell)
+    local source, section = inv.npc_id, cell.section
+    local ids = {}
+    for id in pairs(cell.childs or {}) do
+        if id ~= cell.ID then ids[#ids + 1] = id end
+    end
+    ids[#ids + 1] = cell.ID
+
+    -- Keep Fast Transfer's batch size and child-first order. Check each
+    -- live ID separately, including xrRazom's pending-intent veto.
+    local next_id = 1
+    local function move_batch()
+        if not inv:IsShown() or inv.mode ~= "loot" or inv.npc_id ~= source then return true end
+        for i = next_id, math.min(next_id + 9, #ids) do
+            local item = level.object_by_id(ids[i])
+            if item and item:section() == section and inv:Cond_Move(item, "npc_bag") then
+                inv:Action_Move(item, "npc_bag")
+            end
+            next_id = i + 1
+        end
+        return next_id > #ids
+    end
+    if #ids == 1 then
+        move_batch()
+    else
+        CreateTimeEvent("trio_bolt_loot", tostring(cell.ID), 0, move_batch)
+    end
+end
+
+function on_game_start()
+    local fast = ish_fast_transfer
+    local original = fast.Ishy_On_Hover
+    local function hover(cc, idx)
+        if cc.ID ~= "npc_bag" then return original(cc, idx) end
+        local inv = ui_inventory.GUI
+        if idx and inv and inv.mode == "loot" and inv.CC.npc_bag == cc
+            and (key_state(DIK_keys.DIK_LSHIFT) ~= 0 or key_state(DIK_keys.DIK_RSHIFT) ~= 0) then
+            if held_source == inv.npc_id and held_index == idx then return end
+            local cell = cc.cell[idx]
+            if cell and cell.ID and is_bolt(cell.section) then
+                local src = inv:GetPartner()
+                if src and (inv.npc_is_box or (IsStalker(src) and not src:alive())) then
+                    held_source, held_index = inv.npc_id, idx
+                    return take_stack(inv, cell)
+                end
+            end
+        end
+        released()
+        return original(cc, idx)
+    end
+
+    -- Fast Transfer restores the method from its module after every move.
+    -- It may install its hook before or after this on_game_start.
+    fast.Ishy_On_Hover = hover
+    if utils_ui.UICellContainer.On_Hover == original then
+        utils_ui.UICellContainer.On_Hover = hover
+    end
+    RegisterScriptCallback("ActorMenu_on_item_before_move", check_owner)
+    RegisterScriptCallback("GUI_on_hide", function(name)
+        if name == "UIInventory" then released() end
+    end)
+end

@@ -1,0 +1,210 @@
+-- Presentation for the existing UIInventory loot dialog. Integration owns bags,
+-- transfers, source validation and confirmation. No world scan in Update.
+local ALL = -1
+local hidden = {"npc_name","npc_community","npc_rank","npc_rank_icon",
+    "npc_icon","npc_money","npc_community_icon"}
+local function tr(key) return game.translate_string("trio_nearby_" .. key) end
+local function state(inv) return inv and inv._trio_nearby_ui end
+local function mass(value)
+    local text = string.format("%.1f", tonumber(value) or 0):gsub("%.0$", "")
+    if game.translate_string("st_kg") == string.char(234,227) then text=text:gsub("%.",",") end
+    return text
+end
+
+-- Native text uses CP1251: shortening is byte-safe. Reserve the weight suffix
+-- before shortening names, including custom names with no natural word break.
+function source_label(source,measure)
+    local suffix = " " .. string.char(183) .. " " .. mass(source.weight)
+    if source.limit ~= nil then suffix = suffix .. " / " .. mass(source.limit) end
+    suffix = suffix .. " " .. game.translate_string("st_kg")
+    local label = tostring(source.label or source.id)
+    local budget = math.max(8, 39 - #suffix)
+    while true do
+        local shown = label
+        if #label > budget then
+            local tail = math.min(12,budget-5)
+            shown = label:sub(1,budget-tail-3) .. "..." .. label:sub(-tail)
+        end
+        local result = shown .. suffix
+        if not measure or budget <= 8 then return result end
+        measure:SetText(result)
+        measure:AdjustWidthToText()
+        if measure:GetWidth() <= 205 then return result end
+        budget = math.min(budget,#label)-1
+    end
+end
+
+function source_hint(inv, item_id)
+    local s = state(inv)
+    if not s or not s.enabled then return nil end
+    local id = s.snap.owner_by_id and s.snap.owner_by_id[item_id]
+    local source = id and s.snap.by_id[id]
+    -- Exactly the selector's label (including its stable disambiguation), never
+    -- a section name or the currently selected container's name.
+    return source and s.labels[id] or nil
+end
+
+local function info_hook(inv)
+    local info = inv.item_info
+    if not info then return end
+    local original = info.Update
+    info.Update = function(self,obj,sec,flags)
+        if not state(inv).enabled then return original(self,obj,sec,flags) end
+        local note = obj and source_hint(inv,obj:id())
+        local combined = note
+        if note and flags and flags.note_str then combined = flags.note_str .. "\n" .. note end
+        if self._trio_nearby_note ~= combined then
+            -- Stock caches by object ID; reflow when the source name changes or
+            -- the same object is moved into the actor's bag.
+            self.id = nil
+            self._trio_nearby_note = combined
+        end
+        if combined then
+            local copy = {}
+            for k,v in pairs(flags or {}) do copy[k] = v end
+            copy.note_str = combined
+            flags = copy
+        end
+        return original(self,obj,sec,flags)
+    end
+end
+
+function init(inv,on_select)
+    local s = state(inv)
+    if s then s.on_select=on_select; return end
+    local xml = CScriptXmlInit()
+    xml:ParseFile("trio_nearby.xml")
+    s = {enabled=false,on_select=on_select,snap={sources={},by_id={},owner_by_id={}}}
+    inv._trio_nearby_ui = s
+    s.combo = xml:InitComboBox("sources",inv.npc_dialog)
+    s.measure = xml:InitTextWnd("measure",inv.npc_dialog)
+    s.measure:Show(false)
+    s.message = xml:InitTextWnd("message",inv.npc_dialog)
+    s.empty = xml:InitTextWnd("empty",inv.CC.npc_bag.prof)
+    s.message:Enable(false)
+    s.empty:Enable(false)
+    inv:Register(s.combo,"trio_nearby_sources")
+    inv:AddCallback("trio_nearby_sources",ui_events.LIST_ITEM_SELECT,function()
+        if not s.enabled or s.painting then return end
+        local id = s.combo:CurrentID()
+        if id == ALL then id = nil
+        elseif not s.snap.by_id[id] then return end
+        if id ~= s.selected then s.on_select(id) end
+    end,inv)
+    info_hook(inv)
+    s.combo:Show(false); s.message:Show(false); s.empty:Show(false)
+end
+
+local function paint(inv)
+    local s = state(inv)
+    if not s or not s.enabled then return end
+    for _,name in ipairs(hidden) do
+        if inv[name] then inv[name]:Show(false) end
+    end
+    local source = s.selected and s.snap.by_id[s.selected]
+    local all = not source
+    inv.player_putall:Enable(not all and not s.pending)
+    -- "All storage" is not a physical container and has no bulk-empty action.
+    inv.npc_takeall:Enable(not all and not s.pending)
+    inv.npc_takeall:Show(not all)
+    inv.npc_weight_cap:Show(not all)
+    inv.npc_weight:Show(not all)
+    inv.npc_weight_max:Show(not all and source.limit ~= nil)
+    if source then
+        inv.npc_weight:SetText(mass(source.weight) .. " " .. game.translate_string("st_kg"))
+        if source.limit ~= nil then
+            inv.npc_weight_max:SetText("(max " .. mass(source.limit) .. " " .. game.translate_string("st_kg") .. ")")
+        end
+    end
+    local reason = s.reason and time_global() < s.reason_until and s.reason
+    local message = reason or (s.pending and "pending")
+    s.message:SetText(message and tr(message) or "")
+    s.message:Show(message ~= nil and message ~= false and s.combo:GetHeight() <= 20)
+    s.empty:Show(#s.snap.sources == 0)
+end
+
+function refresh(inv,snap,selected_id,pending,reason)
+    local s = state(inv)
+    if not s then return end
+    s.snap = snap or {sources={},by_id={},owner_by_id={}}
+    if selected_id and not s.snap.by_id[selected_id] then
+        selected_id,reason = nil,reason or "unavailable"
+    end
+    s.selected,s.pending = selected_id,pending == true
+    s.reason,s.reason_until = reason,reason and time_global()+4500 or 0
+    local labels, signature = {}, {tostring(selected_id)}
+    s.labels = {}
+    for i,source in ipairs(s.snap.sources) do
+        labels[i] = source_label(source,s.measure)
+        s.labels[source.id] = labels[i]
+        signature[#signature+1] = tostring(source.id) .. ":" .. labels[i]
+    end
+    signature=table.concat(signature,"\0")
+    -- Refusals and pending changes must not release an expanded native list's
+    -- capture when its contents and selection have not changed.
+    if signature == s.signature then paint(inv); return end
+    s.signature=signature
+    s.painting = true
+    s.combo:ClearList()
+    s.combo:AddItem(tr("all"),ALL)
+    local selected_text,index = tr("all"),0
+    for i,source in ipairs(s.snap.sources) do
+        local label = labels[i]
+        s.combo:AddItem(label,source.id)
+        if source.id == selected_id then selected_text,index=label,i end
+    end
+    s.combo:SetCurrentIdx(index)
+    s.combo:SetText(selected_text)
+    s.painting = false
+    paint(inv)
+end
+
+function open(inv,snap,selected_id)
+    local s = state(inv)
+    assert(s,"trio_nearby_ui.init must precede open")
+    s.enabled,s.reason,s.reason_until = true,nil,0
+    s.saved = {}
+    for _,name in ipairs(hidden) do
+        if inv[name] then s.saved[name] = inv[name]:IsShown() end
+    end
+    s.saved.player_putall = inv.player_putall:IsEnabled()
+    s.saved.npc_takeall = inv.npc_takeall:IsShown()
+    s.bounds = Frect():set(0,0,0,0)
+    inv.player_putall:GetAbsoluteRect(s.bounds)
+    s.combo:Show(true)
+    refresh(inv,snap,selected_id,false)
+end
+
+function update(inv)
+    local s = state(inv)
+    if not s or not s.enabled then return end
+    paint(inv)
+    -- A disabled CUI3tButton receives no cursor focus. Its real rectangle
+    -- remains valid in both aspect ratios.
+    local pos,b = GetCursorPosition(),s.bounds
+    if not s.selected and pos.x>=b.x1 and pos.x<=b.x2 and pos.y>=b.y1 and pos.y<=b.y2 then
+        -- Native Update clears its hint timer every frame with no hovered cell.
+        -- Called after it, use its own hint window for the disabled button.
+        inv.tg_hint = time_global() - (inv.tg_hint_step or 0)
+        inv:SetHint(tr("choose"))
+    end
+end
+
+function close(inv)
+    local s = state(inv)
+    if not s or not s.enabled then return end
+    s.enabled = false
+    s.combo:ClearList()
+    s.signature=nil
+    s.combo:Show(false); s.message:Show(false); s.empty:Show(false)
+    for _,name in ipairs(hidden) do
+        if inv[name] then inv[name]:Show(s.saved[name]) end
+    end
+    inv.player_putall:Enable(s.saved.player_putall)
+    inv.npc_takeall:Enable(true)
+    inv.npc_takeall:Show(s.saved.npc_takeall)
+    inv.npc_weight_cap:Show(true); inv.npc_weight:Show(true); inv.npc_weight_max:Show(true)
+    inv:SetHint(false)
+    if inv.item_info then inv.item_info:Reset(); inv.item_info:Update() end
+    s.snap={sources={},by_id={},owner_by_id={}}
+end

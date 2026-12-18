@@ -1,0 +1,278 @@
+-- UIInventory owns the transfer. A client PUT in xrRazom 1.5 predicts the
+-- ownership change and does not get the sender's ITEM_MOVE. Ask the host for
+-- space first, using the same use-intent / fixture API as Hideout Furniture.
+local verb = "trio:nearby_space"
+local claims, serial = {}, 0
+local active
+
+local function role()
+    if XrrPeerWorldOrphaned then return nil end
+    if XrrIsConnected() and not XrrIsHost() then return "peer" end
+    if XrrIsHosted() then return "host" end
+    if not XrrSessionActive then return "solo" end
+end
+
+local function key(id)
+    return "trio_nearby_" .. id
+end
+
+local function owns(id,sec,owner)
+    local obj = level.object_by_id(id)
+    local parent = obj and obj:section() == sec and obj:parent()
+    if not parent or parent:id() ~= owner then return false end
+    -- A client-side parent can lag the server entity by a frame.
+    local se = alife_object(id)
+    return not se or se.parent_id == owner
+end
+
+-- Count a grant once, including during the frame before the host's box
+-- iterator sees a local move. No reserved mass is shown in either weight.
+function reserved(snap,box,except)
+    local extra = 0
+    for id,c in pairs(claims) do
+        if c.box == box and c.mass and id ~= except and snap.owner_by_id[id] ~= box then
+            extra = extra + c.mass
+        end
+    end
+    return extra
+end
+
+local function bridge(id,c,status)
+    xrr_use_intent.host_bridge(c.box,key(id),status and c.token .. ":" .. status or nil)
+end
+
+local function release(id,c,result,now)
+    c.mass = nil
+    if c.token then
+        bridge(id,c,result)
+        c.expires = now + 12000
+    else
+        claims[id] = nil
+    end
+end
+
+local function collect(now)
+    for id,c in pairs(claims) do
+        if not level.object_by_id(c.box) then
+            claims[id] = nil
+        elseif c.mass then
+            if owns(id,c.sec,c.box) then release(id,c,"done",now)
+            elseif now >= c.expires then release(id,c,"stale",now) end
+        elseif now >= c.expires then
+            bridge(id,c,nil)
+            claims[id] = nil
+        end
+    end
+end
+
+local function admit(box,id,sec,mass)
+    local storage = trio_nearby_storage
+    -- Never trust a caller-supplied direct stash. Only the host's actual
+    -- workshop mapping may confer underground access via its furniture.
+    local direct
+    local data = alife_storage_manager.get_state()
+    for _,linked in pairs(data.workshop_stashes or {}) do
+        if box == linked then direct = box; break end
+    end
+    local snap = storage.scan(direct)
+    local obj,source = storage.check_item(direct,box,id,true,snap)
+    if not obj then return source end
+    if not owns(id,sec,db.actor:id()) then return "stale" end
+    mass = math.max(mass,obj:weight())
+    if not storage.can_fit(source,mass,reserved(snap,box)) then return "full" end
+    local flags = {ret_value=true}
+    SendScriptCallback("ActorMenu_on_item_before_move",flags,box,obj,"loot",EDDListType.iActorBag)
+    if not flags.ret_value then return "denied" end
+    return mass
+end
+
+local function host_space(box,_,args,sender)
+    if not XrrIsHosted() or box < 1 or box >= 65535 then return end
+    local avatar = xrr_use_intent.requester_avatar(sender)
+    local dest = level.object_by_id(box)
+    if not avatar or not avatar:alive() or not dest or dest:clsid() ~= clsid.inventory_box_s then return end
+    local token,id,sec,mass = string.match(args or "","^(%d+%-%d+):(%d+):([%w_%-%.]+):([%d%.]+)$")
+    id,mass = tonumber(id),tonumber(mass)
+    if not mass or not id or id < 1 or id >= 65535 or #token > 32 then return end
+    local old = claims[id]
+    if old and (old.mass or old.token == token) then return end
+    if not owns(id,sec,avatar:id()) then return end
+    local result = XrrPlayerIdentityCall(avatar,admit,box,id,sec,mass)
+    if old then bridge(id,old,nil) end
+    local c = {box=box,token=token,sec=sec,expires=time_continual()+15000}
+    claims[id] = c
+    if type(result) == "number" then
+        c.mass = result
+        bridge(id,c,"ready")
+    else
+        release(id,c,result,time_continual())
+    end
+end
+
+local function status(row)
+    local reply = se_load_var(row.box,nil,key(row.id))
+    local prefix = row.token .. ":"
+    if type(reply) == "string" and reply:sub(1,#prefix) == prefix then return reply:sub(#prefix+1) end
+end
+
+function request_contents(snap,selected)
+    if role() ~= "peer" then return end
+    for _,src in ipairs(snap.sources) do
+        if not selected or src.id == selected then XrrWorld():RequestContainerContents(src.id,0) end
+    end
+end
+
+local function in_ruck()
+    local ids = {}
+    db.actor:iterate_ruck(function(_,obj) ids[obj:id()]=true end,nil)
+    return ids
+end
+
+local function reject(tx,reason)
+    if not tx.reason or reason == "full" then tx.reason = reason end
+end
+
+-- Dispatch a bounded group. Each member is pinned to the original section,
+-- real owner and accessor. A peer repeats the checks when its grant arrives.
+local function dispatch(tx,rows,now)
+    local storage = trio_nearby_storage
+    local snap = storage.scan(tx.stash)
+    local ruck = tx.put and in_ruck()
+    local extra = tx.put and reserved(snap,tx.box) or 0
+    for _,r in ipairs(rows) do
+        local obj,src = storage.check_item(tx.stash,r.box,r.id,tx.put,snap)
+        if not obj then
+            reject(tx,src)
+        elseif obj:section() ~= r.sec or src.section ~= tx.section or src.access_id ~= tx.access
+            or (ruck and not ruck[r.id]) or not owns(r.id,r.sec,tx.put and tx.actor or r.box) then
+            reject(tx,"stale")
+        elseif tx.put and (not storage.can_fit(src,obj,extra) or (r.mass and obj:weight() > r.mass)) then
+            reject(tx,"full")
+        elseif not tx.allowed(tx.inv,obj,tx.bag,r.box) then
+            reject(tx,"denied")
+        elseif tx.put and tx.role == "peer" and not r.token then
+            serial = serial + 1
+            r.token,r.mass,r.expires = now .. "-" .. serial,obj:weight(),now+6500
+            extra = extra + r.mass
+            tx.waiting[r.id] = r
+            xrr_use_intent.request{verb=verb,obj_id=r.box,state=1,
+                args=string.format("%s:%d:%s:%.9f",r.token,r.id,r.sec,r.mass)}
+        else
+            if tx.put then
+                extra = extra + obj:weight()
+                if tx.role == "host" then
+                    local old = claims[r.id]
+                    if old and old.token then bridge(r.id,old,nil) end
+                    claims[r.id]={box=r.box,sec=r.sec,mass=obj:weight(),expires=now+15000}
+                end
+            end
+            r.sent,r.expires = true,now+8000
+            tx.waiting[r.id] = r
+            local from,to = db.actor,src.box
+            if not tx.put then from,to = to,from end
+            -- Stock Action_Move's loot branch. Delay after_move and the two
+            -- box callbacks until the destination actually holds this ID.
+            tx.inv:On_Item_Exchange(from,to,obj)
+        end
+    end
+end
+
+local function confirmed(tx,r)
+    local obj,box = level.object_by_id(r.id),level.object_by_id(r.box)
+    if not obj or not box then return end
+    SendScriptCallback("ActorMenu_on_item_after_move",r.box,obj,"loot",tx.bag_id)
+    local s = tx.inv and tx.inv._trio_nearby
+    -- item_backpack automatically reclaims an empty bag. Preserve that
+    -- callback and its xrRazom veto, but keep the workshop browser open.
+    if s and not tx.put and tx.section == "inv_backpack" and box:is_inv_box_empty() then
+        s.reclaiming = true
+        tx.reason = "unavailable"
+    end
+    SendScriptCallback(tx.put and "actor_on_item_put_in_box" or "actor_on_item_take_from_box",box,obj)
+    if s then s.reclaiming = nil end
+end
+
+local function advance(tx,now)
+    if not db.actor or not db.actor:alive() or db.actor:id() ~= tx.actor or role() ~= tx.role
+        or tx.level ~= level.name() then
+        active = nil
+        return
+    end
+    local ready = {}
+    for id,r in pairs(tx.waiting) do
+        local answer = r.token and status(r)
+        if now >= r.expires or not level.object_by_id(r.box) then
+            tx.waiting[id] = nil
+            reject(tx,"stale")
+        elseif answer and answer ~= "ready" and answer ~= "done" then
+            tx.waiting[id] = nil
+            reject(tx,answer)
+        elseif not r.sent then
+            if not tx.inv then tx.waiting[id] = nil
+            elseif answer == "ready" then
+                tx.waiting[id] = nil
+                ready[#ready+1] = r
+            end
+        elseif (not r.token or answer == "done") and owns(id,r.sec,tx.put and r.box or tx.actor)
+            and (tx.role ~= "peer" or not XrrWorld():IsItemIntentPending(id)) then
+            tx.waiting[id] = nil
+            confirmed(tx,r)
+        elseif not tx.put then
+            local item = level.object_by_id(id)
+            local owner = item and item:parent()
+            if owner and owner:id() ~= r.box and owner:id() ~= tx.actor then
+                tx.waiting[id] = nil
+                reject(tx,"stale")
+            end
+        end
+    end
+    if #ready > 0 then dispatch(tx,ready,now) end
+    if next(tx.waiting) then return end
+    if tx.inv and tx.index <= #tx.rows then
+        local batch = {}
+        while tx.index <= #tx.rows and #batch < 24 do
+            -- Dispatch the final backpack TAKE separately. Only that callback
+            -- may see an empty box and request the return of the backpack.
+            if not tx.put and tx.section == "inv_backpack" and #batch > 0 and tx.index == #tx.rows then break end
+            batch[#batch+1] = tx.rows[tx.index]
+            tx.index = tx.index+1
+        end
+        dispatch(tx,batch,now)
+        if next(tx.waiting) or tx.index <= #tx.rows then return end
+    end
+    active = nil
+    if tx.inv then tx.finish(tx.inv,tx.reason) end
+end
+
+function busy() return active ~= nil end
+function detach(inv)
+    if active and rawequal(active.inv,inv) then active.inv = nil end
+end
+
+function start(inv,source,bag,rows,allowed,finish,reason)
+    if active then return "pending" end
+    local side = role()
+    if not source or not side or not db.actor then return "unavailable" end
+    local s = inv._trio_nearby
+    if bag == "actor_bag" and s.selected ~= source.id then return "choose" end
+    active = {inv=inv,box=source.id,section=source.section,access=source.access_id,stash=s.stash,
+        actor=db.actor:id(),level=level.name(),role=side,put=bag=="actor_bag",bag=bag,bag_id=inv.bag_id[bag],
+        rows=rows,index=1,waiting={},allowed=allowed,finish=finish,reason=reason}
+    advance(active,time_continual())
+end
+
+local next_poll = 0
+function poll()
+    if not active and not next(claims) then return end
+    local now = time_continual()
+    if now < next_poll then return end
+    next_poll = now + 55
+    if next(claims) then collect(now) end
+    if active then advance(active,now) end
+end
+
+function on_game_start()
+    xrr_use_intent.register(verb,host_space)
+    RegisterScriptCallback("actor_on_update",poll)
+    xrr_register_cleanup(function() active,claims,next_poll = nil,{},0 end)
+end

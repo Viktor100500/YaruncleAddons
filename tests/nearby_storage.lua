@@ -1,0 +1,140 @@
+-- Read-only storage preflight tests; native transfers and host arbitration need game acceptance.
+-- luajit tests/nearby_storage.lua [path/to/trio_nearby_storage.script]
+local path=arg[1] or "gamedata/scripts/trio_nearby_storage.script"
+local world,state,settings={},{workshop_stashes={}},{}
+local range=10
+local candidates={}
+local pending={}
+clsid={inventory_box_s=1}
+db={}
+local function object(id,sec,x,kind)
+    settings[sec]=settings[sec] or {}
+    local o={key=id,sec=sec,x=x or 0,kind=kind or 1,content={},mass=0}
+    function o:id() return self.key end
+    function o:section() return self.sec end
+    function o:clsid() return self.kind end
+    function o:parent() return world[self.owner] end
+    function o:weight() return self.mass end
+    function o:inv_box_closed_status() return self.closed or false end
+    function o:inv_box_can_take_status() return not self.no_take end
+    function o:iterate_inventory_box(f) for _,item in ipairs(self.content) do f(self,item) end end
+    world[id]=o; return o
+end
+local actor=object(0,"actor",0,9); db.actor=actor
+local function item(id,owner,mass)
+    local o=object(id,"medkit",0,8); o.owner=owner; o.mass=mass
+    world[owner].content[#world[owner].content+1]=o
+    return o
+end
+level={object_by_id=function(id) assert(id~=nil); return world[id] end}
+alife_storage_manager={get_state=function() return state end}
+ui_mcm={get=function(key) assert(key=="craft_from_stashes/range"); return range end}
+function distance_between_safe(a,b) return math.abs(a.x-b.x) end
+function GetStashesInRange(r) assert(r==range); return candidates end
+ini_sys={section_exist=function(_,s) return settings[s]~=nil end,
+    r_string_ex=function(_,s,k) assert(settings[s],"unknown section read: "..tostring(s)); return settings[s][k] end,
+    r_float_ex=function(_,s,k) return settings[s] and settings[s][k] end}
+game={translate_string=function(s) return ({stash_name="Crate",trio_nearby_source="Storage"})[s] or s end}
+ui_item={get_obj_name=function(o) return o:section() end}
+utils_catspaw_common={get_stash_hint=function(id) return world[id] and world[id].hint end}
+XrrSessionActive=true
+function XrrWorld() return {IsItemIntentPending=function(_,id) return pending[id] end} end
+local storage={}; setmetatable(storage,{__index=_G})
+local chunk=assert(loadfile(path)); setfenv(chunk,storage); chunk()
+local count=0
+local function check(name,ok) assert(ok,name); count=count+1; print("PASS "..name) end
+local a=object(10,"inventory_box",2)
+local b=object(11,"small",3); settings.small={placeable_type="stash",capacity=5,inv_name="stash_name"}
+local empty=object(12,"other",10)
+local outside=object(13,"inventory_box",10.01)
+local closed=object(14,"inventory_box",1); closed.closed=true
+local denied=object(15,"inventory_box",1); denied.no_take=true
+local corpse=object(16,"corpse",1,4)
+local held=object(17,"inventory_box",1); held.owner=0
+local i=item(100,10,4)
+local j=item(101,11,3)
+local k=item(102,0,2)
+a.content[#a.content+1]=i -- duplicate callback must not duplicate ID or weight
+a.content[#a.content+1]=j -- stale iterator entry belongs to another box
+a.hint="Same"; b.hint="Same"
+candidates={10,11,12,13,14,15,16,17,10}
+local snap=storage.scan(10)
+check("three sources including empty boundary",#snap.sources==3 and snap.by_id[12]~=nil)
+check("outside, closed, denied, corpses and actor-owned excluded",not snap.by_id[13] and not snap.by_id[14] and not snap.by_id[15] and not snap.by_id[16] and not snap.by_id[17])
+check("deduplicated real IDs and verified parent",#snap.items==2 and snap.owner_by_id[100]==10 and snap.owner_by_id[101]==11 and not snap.owner_by_id[102])
+check("full weights and native capacity",snap.by_id[10].weight==4 and snap.by_id[10].limit==60 and snap.by_id[11].limit==5 and snap.by_id[12].limit==nil)
+check("same labels distinct by stable ID",snap.by_id[10].label~=snap.by_id[11].label and snap.by_id[10].label:find("#10",1,true))
+local ok,reason,total=storage.can_fit(snap.by_id[11],{k,k})
+check("stack IDs count once and exact capacity accepted",ok and total==5)
+ok,reason,total=storage.can_fit(snap.by_id[11],{k},.01)
+check("pending put weight rejects overflow",not ok and reason=="full" and total>5)
+check("unlimited remains no invented cap",storage.can_fit(snap.by_id[12],100000))
+check("single item accepted",storage.can_fit(snap.by_id[11],k))
+check("fresh actor ownership resolves",storage.check_item(10,11,102,true)==k)
+local obj,s=storage.check_item(10,10,100,false)
+check("source item resolves",obj==i and s.id==10)
+i.owner=11
+obj,reason=storage.check_item(10,10,100,false)
+check("changed parent rejects stale ID",not obj and reason=="stale")
+i.owner=10; pending[100]=true
+obj,reason=storage.check_item(10,10,100,false)
+check("inflight request blocked",not obj and reason=="pending")
+pending[100]=nil
+world[10]=nil
+obj,reason=storage.check_source(10,10)
+check("disappeared source unavailable",not obj and reason=="unavailable")
+world[10]=a; a.closed=true
+obj,reason=storage.check_source(10,10)
+check("newly closed source denied",not obj and reason=="denied")
+a.closed=false; a.x=12
+check("direct stash does not bypass range",not storage.scan(10).by_id[10])
+range=15
+check("MCM range read on each scan",storage.scan(10).by_id[10]~=nil)
+range=10; a.x=2
+local bench=object(20,"workbench",5,7)
+settings.workbench.item_section="workshop_item"
+settings.workshop_item={placeable_type="workshop",placeable_section="workbench"}
+local underground=object(21,"workshop_stash",55)
+state.workshop_stashes[20]=21
+check("underground workshop uses real furniture anchor",storage.scan(21).by_id[21].access_id==20)
+check("other underground workbenches are not direct sources",not storage.scan(10).by_id[21])
+bench.x=11
+check("workshop anchor outside range excluded",not storage.scan(21).by_id[21])
+bench.x=5; bench.sec="actor"; underground.x=1; candidates[#candidates+1]=21
+check("recycled workshop anchor never grants box access",not storage.scan(21).by_id[21])
+bench.sec="workbench"; bench.owner=0
+check("actor-held workshop anchor denied",not storage.scan(21).by_id[21])
+bench.owner=nil
+local m1=object(30,"anom_inv_stash",4)
+local m2=object(31,"anom_inv_stash",6)
+local hidden=object(32,"hidden_anom_stash",60)
+anomalous_stash={hidden_stash=32,anom_stashes={[30]=true,[31]=true}}
+candidates[#candidates+1]=30; candidates[#candidates+1]=31
+local h=item(103,32,1)
+snap=storage.scan(10)
+check("shared hidden stash single source and item",snap.by_id[32].access_id==30 and #snap.by_id[32].items==1 and snap.owner_by_id[103]==32)
+check("anomalous physical markers never become sources",not snap.by_id[30] and not snap.by_id[31])
+m1.closed=true; m2.no_take=true
+check("locked markers do not grant hidden access",not storage.scan(32).by_id[32])
+m1.closed=false; m2.no_take=false
+world[30]=nil; world[31]=nil; hidden.x=1
+check("hidden box itself never grants access",not storage.scan(32).by_id[32])
+local recycled=object(30,"corpse",3,4)
+check("recycled anomalous marker denied",not storage.scan(32).by_id[32])
+b.hint=nil; state.player_created_stashes={[11]="small"}
+check("HF localized fallback name",storage.scan(10).by_id[11].label=="Crate")
+local ordinary=object(40,"inventory_box",2); candidates[#candidates+1]=40
+check("plain box uses localized generic name",storage.scan(10).by_id[40].label:find("Storage",1,true)~=nil)
+ordinary.sec="unregistered_section"
+check("unknown section not read via ini",storage.scan(10).by_id[40]~=nil)
+treasure_manager={caches={[40]="medkit,bandage"}}
+check("unspawned treasure excluded",not storage.scan(10).by_id[40])
+treasure_manager.caches[40]=true
+check("opened treasure still accessible",storage.scan(10).by_id[40]~=nil)
+treasure_manager.caches[40]=false
+check("emptied treasure available for putting",storage.scan(10).by_id[40]~=nil)
+local missing=item(104,10,1); table.remove(a.content)
+obj,reason=storage.check_item(10,10,104,false)
+check("parent without actual inventory membership rejected",not obj and reason=="stale")
+check("read-only scan has no transfer API",a.use==nil and a.transfer_item==nil)
+print(string.format("%d storage checks passed",count))

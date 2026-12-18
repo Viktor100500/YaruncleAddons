@@ -1,0 +1,12 @@
+--- a/launch.sh
++++ b/launch.sh
+@@ -51,6 +51,9 @@
+             break
+         fi
+     done
++elif [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* && -n "${DISPLAY:-}" ]]; then
++    # Use KDE's XKB group, including layout switches while an edit box has focus.
++    display_mode=direct
+ fi
+ if [[ "$mode" == --check ]]; then
+     command -v gamescope >/dev/null
