@@ -1,0 +1,245 @@
+-- Stage 04: display-only inventory projection. Integration owns UIInventory hooks.
+-- before_native -> original Refresh/TakeAll/PutAll -> after_native.
+-- ResetInventories needs after_native only. Never wrap On_Sort as well.
+local states = setmetatable({}, {__mode = "k"})
+local modes = {native=true, unit_asc=true, unit_desc=true, stack_asc=true, stack_desc=true}
+local function supported(inv)
+    return inv and (inv.mode == "inventory" or inv.mode == "loot")
+end
+local function hundredths(n)
+    return math.floor(n * 100 + .5)
+end
+
+-- Translation XML and native edit boxes use Windows-1251. Byte folding is
+-- deliberate: CP1251 D0 B8 (two letters) must never be guessed as UTF-8.
+function fold(s)
+    return (tostring(s or ""):gsub(".",function(c)
+        local b=c:byte()
+        if (b>=65 and b<=90) or (b>=192 and b<=223) then return string.char(b+32) end
+        if b==168 then return string.char(184) end
+        return c
+    end))
+end
+function parse_bound(text)
+    local s=tostring(text or ""):match("^%s*(.-)%s*$"):gsub(",", ".")
+    if s=="" then return nil, false end
+    if not (s:match("^%d+%.?%d*$") or s:match("^%.%d+$")) then return nil, true end
+    local n=tonumber(s)
+    if not n or n~=n or n==math.huge or n<0 or n*100==math.huge then return nil, true end
+    return hundredths(n), false, n
+end
+function make_filter(query, min_text, max_text, sort)
+    local lo, bad_lo, raw_lo=parse_bound(min_text)
+    local hi, bad_hi, raw_hi=parse_bound(max_text)
+    if raw_lo and raw_hi and raw_lo>raw_hi then bad_lo, bad_hi=true, true end
+    if bad_lo or bad_hi then return nil, bad_lo, bad_hi end
+    sort=modes[sort] and sort or "native"
+    query=fold(query)
+    return {query=query, minimum=lo, maximum=hi, sort=sort,
+        active=query~="" or lo~=nil or hi~=nil or sort~="native"}, false, false
+end
+-- Reusable predicate for a future caller; filter comes from make_filter.
+function predicate(name, weight, filter)
+    if filter.query~="" and not fold(tostring(name or ""):gsub("%%c%[[^%]]*%]", "")):find(filter.query,1,true) then return false end
+    local w=hundredths(weight)
+    return (not filter.minimum or w>=filter.minimum) and (not filter.maximum or w<=filter.maximum)
+end
+local function object(id)
+    return id and level.object_by_id(id)
+end
+local function capture(cc)
+    local rows, seen = {}, {}
+    for i=1,(cc.idxer or #cc.cell) do
+        local ci=cc.cell[i]
+        if ci and ci.ID and cc.indx_id[ci.ID]==i then
+            local ids={ci.ID}
+            local children={}
+            for id in pairs(ci.childs or {}) do
+                if id~=ci.ID and cc.indx_id[id]==i then children[#children+1]=id end
+            end
+            table.sort(children)
+            for _,id in ipairs(children) do ids[#ids+1]=id end
+            local row={ids={}, order=#rows+1}
+            for _,id in ipairs(ids) do
+                if not seen[id] then row.ids[#row.ids+1], seen[id]=id, true end
+            end
+            if #row.ids>0 then rows[#rows+1]=row end
+        end
+    end
+    return rows
+end
+local function rebuild(cc, rows, weighted)
+    local method=cc.sort_method
+    -- Weight order must not start a new category row (SortingPlus uses this too).
+    if weighted then cc.sort_method="sizekind" end
+    local old_add=cc.disable_callback.On_CC_Add
+    cc.disable_callback.On_CC_Add=true
+    local room=cc.IsFreeRoom
+    local last_row,last_col=0,0
+    if weighted then
+        cc.IsFreeRoom=function(self,r,c,w,h)
+            if r<last_row or (r==last_row and c<last_col) then return false end
+            return room(self,r,c,w,h)
+        end
+    end
+    -- Antifreeze queues AddItem while deferred; projection is only entered once
+    -- its native sorter has finished, and must add synchronously thereafter.
+    cc.deferred=false
+    cc:Reset()
+    cc.ignore_scroll=true
+    for _,row in ipairs(rows) do
+        for _,id in ipairs(row.ids) do
+            local obj=object(id)
+            if obj then
+                local idx=cc:AddItem(obj)
+                local ci=idx and cc.cell[idx]
+                if weighted and ci and ci.area and (ci.area.y>last_row or (ci.area.y==last_row and ci.area.x>last_col)) then
+                    last_row,last_col=ci.area.y,ci.area.x
+                end
+            end
+        end
+    end
+    cc.ignore_scroll=false
+    cc.sort_method=method
+    cc.IsFreeRoom=room
+    cc.disable_callback.On_CC_Add=old_add
+    cc:Scroll_Reinit()
+end
+local function each_bag(inv, fn)
+    fn("actor_bag", inv.CC.actor_bag)
+    if inv.mode=="loot" then fn("npc_bag", inv.CC.npc_bag) end
+end
+local function remember(inv, state)
+    state.full={}
+    each_bag(inv,function(bag,cc) state.full[bag]=capture(cc) end)
+end
+local function project(inv, state)
+    local filter=state.filter
+    if not filter.active then state.projected=false; return end
+    if inv.Picker_Toggle then inv:Picker_Toggle() end
+    each_bag(inv,function(bag,cc)
+        local rows={}
+        for _,row in ipairs(state.full[bag] or {}) do
+            local selected={ids={}, order=row.order}
+            for _,id in ipairs(row.ids) do
+                local obj=object(id)
+                if obj then
+                    local weight=obj:weight()
+                    if predicate(filter.query~="" and ui_item.get_obj_name(obj) or "",weight,filter) then
+                        selected.ids[#selected.ids+1]=id
+                    end
+                end
+            end
+            if #selected.ids>0 then rows[#rows+1]=selected end
+        end
+        local sort=filter.sort
+        if sort~="native" then
+            -- Let native AddChild choose the displayed parent first (condition /
+            -- meat expiry); unit sorting must use that parent's actual mass.
+            rebuild(cc,rows,false)
+            rows=capture(cc)
+            for _,r in ipairs(rows) do
+                r.mass=0
+                for _,id in ipairs(r.ids) do
+                    local obj=object(id)
+                    if obj then r.mass=r.mass+obj:weight() end
+                end
+                r.unit=object(r.ids[1]):weight()
+            end
+            local stack=sort:sub(1,5)=="stack"
+            local ascending=sort:sub(-3)=="asc"
+            for _,r in ipairs(rows) do r.key=hundredths(stack and r.mass or r.unit) end
+            table.sort(rows,function(a,b)
+                if a.key==b.key then return a.order<b.order end
+                if ascending then return a.key<b.key end
+                return a.key>b.key
+            end)
+        end
+        rebuild(cc,rows,sort~="native")
+    end)
+    state.projected=true
+end
+function before_native(inv)
+    local state=states[inv]
+    if not supported(inv) or not state or not state.projected then return false end
+    each_bag(inv,function(bag,cc) rebuild(cc,state.full[bag] or {},false) end)
+    state.projected=false
+    return true
+end
+local function loading(inv)
+    local busy=false
+    each_bag(inv,function(_,cc) if cc.deferred or cc.sorter then busy=true end end)
+    return busy
+end
+function pending(inv)
+    local state=states[inv]
+    return supported(inv) and (loading(inv) or (state and state.waiting)) or false
+end
+function settle(inv)
+    local state=states[inv]
+    if not supported(inv) or not state or not state.waiting or loading(inv) then return false end
+    state.waiting=false
+    remember(inv,state)
+    project(inv,state)
+    return true
+end
+function after_native(inv)
+    local state=states[inv]
+    if not supported(inv) or not state then return end
+    state.projected=false
+    state.waiting=loading(inv)
+    if state.waiting then return end
+    remember(inv,state)
+    project(inv,state)
+end
+function change(inv,query,min_text,max_text,sort)
+    if not supported(inv) then return true end
+    local filter,bad_lo,bad_hi=make_filter(query,min_text,max_text,sort)
+    if not filter then return false,bad_lo,bad_hi end
+    local state=states[inv]
+    if not state then state={}; states[inv]=state end
+    if loading(inv) then
+        state.filter, state.waiting=filter,true
+        return true,false,false
+    end
+    if not state.full or state.waiting then remember(inv,state) end
+    -- Active-to-active edits project directly from the saved full category.
+    -- Only cancellation needs to restore the native display first.
+    if not filter.active then before_native(inv) end
+    state.filter, state.waiting=filter,false
+    project(inv,state)
+    return true,false,false
+end
+function reset(inv)
+    before_native(inv)
+    states[inv]=nil
+end
+-- Explicit data/category refresh only. Native movement hooks should use the pair
+-- above so their real delta callbacks still observe the previous complete set.
+function refresh(inv)
+    if not supported(inv) then return end
+    before_native(inv)
+    local actor=inv:ParseInventory(db.actor)
+    inv.CC.actor_bag:Reinit(actor)
+    if inv.mode=="loot" then
+        local npc=inv:GetPartner()
+        local all=npc and not IsInvbox(npc) and not npc:alive()
+        local list=inv.npc_is_companion and inv:ParseInventory_Companion(npc) or inv:ParseInventory(npc,all)
+        inv.CC.npc_bag:Reinit(list)
+    end
+    after_native(inv)
+end
+function counts(inv)
+    if not supported(inv) then return 0,0,false,false end
+    local function count(cc)
+        local n=0
+        for _,ci in pairs(cc.cell) do
+            if ci.ID and cc.indx_id[ci.ID]==ci.indx then n=n+1 end
+        end
+        return n
+    end
+    local state=states[inv]
+    return count(inv.CC.actor_bag), inv.mode=="loot" and count(inv.CC.npc_bag) or 0,
+        state and state.filter.active or false,
+        state and (state.filter.query~="" or state.filter.minimum~=nil or state.filter.maximum~=nil) or false
+end

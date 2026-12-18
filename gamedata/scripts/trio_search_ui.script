@@ -1,0 +1,279 @@
+-- Inventory search controls. Integration owns UIInventory and global callback guards.
+-- keyboard() is a PRE-hook: it dispatches CUIScriptWnd.OnKeyboard itself only
+-- when consuming an event. Never call the native inventory handler afterwards.
+local function state(inv) return inv and inv._trio_search_ui end
+local function press(action) return action == ui_events.WINDOW_KEY_PRESSED end
+local function release(action) return action == ui_events.WINDOW_KEY_RELEASED end
+local function mouse(dik)
+    return dik == DIK_keys.MOUSE_1 or dik == DIK_keys.MOUSE_2 or dik == DIK_keys.MOUSE_3
+end
+local function text(key) return game.translate_string("trio_search_" .. key) end
+local fields = { "search", "min", "max" }
+local modes = { "native", "unit_asc", "unit_desc", "stack_asc", "stack_desc" }
+local layouts = { "input_native", "input_rus", "input_eng" }
+-- Physical QWERTY positions, CP1251 lower-case Russian bytes. The native edit
+-- still performs insertion/deletion/selection; only the inserted byte changes.
+local letters = {}
+local rows = {
+    {"Q",233,"q"}, {"W",246,"w"}, {"E",243,"e"}, {"R",234,"r"},
+    {"T",229,"t"}, {"Y",237,"y"}, {"U",227,"u"}, {"I",248,"i"},
+    {"O",249,"o"}, {"P",231,"p"}, {"LBRACKET",245,"[","{"}, {"RBRACKET",250,"]","}"},
+    {"A",244,"a"}, {"S",251,"s"}, {"D",226,"d"}, {"F",224,"f"},
+    {"G",239,"g"}, {"H",240,"h"}, {"J",238,"j"}, {"K",235,"k"},
+    {"L",228,"l"}, {"SEMICOLON",230,";",":"}, {"APOSTROPHE",253,"'",'"'},
+    {"Z",255,"z"}, {"X",247,"x"}, {"C",241,"c"}, {"V",236,"v"},
+    {"B",232,"b"}, {"N",242,"n"}, {"M",252,"m"},
+    {"COMMA",225,",","<"}, {"PERIOD",254,".",">"}, {"GRAVE",184,"`","~"}
+}
+for _, row in ipairs(rows) do
+    local dik = DIK_keys["DIK_" .. row[1]]
+    if dik then letters[dik] = row end
+end
+local function down(s, name)
+    local dik = DIK_keys["DIK_" .. name]
+    return dik and (s.keys[dik] or (key_state and key_state(dik) ~= 0)) or false
+end
+local function remap(inv, s, dik, action)
+    local row = letters[dik]
+    if s.focus ~= "search" or (s.layout or 1) == 1 or not row or not press(action)
+        or down(s,"LCONTROL") or down(s,"RCONTROL") or down(s,"LMENU") or down(s,"RMENU") then
+        return false
+    end
+    local before = s.search:GetText()
+    -- Native GRAVE is bound to CUICustomEdit::nothing(). Q is an insertion
+    -- surrogate only for this event, so Yo can use native selection handling.
+    local native_dik = dik == DIK_keys.DIK_GRAVE and DIK_keys.DIK_Q or dik
+    CUIScriptWnd.OnKeyboard(inv, native_dik, action)
+    CUIScriptWnd.OnKeyboard(inv, native_dik, ui_events.WINDOW_KEY_RELEASED)
+    local after = s.search:GetText()
+    local first, last_before, last_after = 1, #before, #after
+    while first <= last_before and first <= last_after and before:byte(first) == after:byte(first) do first = first + 1 end
+    while last_before >= first and last_after >= first and before:byte(last_before) == after:byte(last_after) do
+        last_before, last_after = last_before - 1, last_after - 1
+    end
+    if before ~= after and last_after ~= first then return true end -- never rewrite multiple-byte changes
+    local byte = after:byte(first)
+    local upper = down(s,"LSHIFT") or down(s,"RSHIFT")
+    if byte and ((byte >= 65 and byte <= 90) or (byte >= 192 and byte <= 223) or byte == 168) then upper = true
+    elseif byte and ((byte >= 97 and byte <= 122) or byte >= 224 or byte == 184) then upper = false end
+    local replacement
+    if s.layout == 2 then
+        replacement = string.char(upper and (row[2] == 184 and 168 or row[2]-32) or row[2])
+    else
+        replacement = upper and (row[4] or row[3]:upper()) or row[3]
+    end
+    if before == after or (#after == #before+1 and before:byte(first-1) == byte) then
+        -- Identical adjacent native bytes hide the actual insertion position.
+        -- Append rather than risk replacing a byte that was already present.
+        if #before < 128 then s.search:SetText(before .. replacement) end
+    elseif replacement ~= after:sub(first,first) then
+        -- No caret getter/setter is exposed. SetText can move it to the end;
+        -- native cursor commands, Backspace and clipboard shortcuts stay native.
+        s.search:SetText(after:sub(1,first-1) .. replacement .. after:sub(last_after+1))
+    end
+    return true
+end
+
+function focused(inv)
+    local s = state(inv)
+    return s and s.enabled and s.focus ~= nil or false
+end
+
+local function submit(inv)
+    local s = state(inv)
+    local q, lo, hi = s.search:GetText(), s.min:GetText(), s.max:GetText()
+    local mode = modes[s.sort]
+    if q == s.q and lo == s.lo and hi == s.hi and mode == s.mode then return end
+    s.q, s.lo, s.hi, s.mode = q, lo, hi, mode
+    local ok, bad_min, bad_max = s.on_change(inv, q, lo, hi, mode)
+    s.min_label:SetTextColor(GetARGB(255, bad_min and 235 or 170, bad_min and 90 or 170, bad_min and 70 or 170))
+    s.max_label:SetTextColor(GetARGB(255, bad_max and 235 or 170, bad_max and 90 or 170, bad_max and 70 or 170))
+    if ok == false then
+        s.sort = s.valid_sort or 1
+        s.mode = modes[s.sort]
+    else
+        s.valid_sort = s.sort
+    end
+    s.sort_button:TextControl():SetText(text(modes[s.sort]))
+    s.error:Show(ok == false)
+end
+
+local function blur(inv)
+    local s = state(inv)
+    if not s or not s.focus then return end
+    -- CaptureFocus(false) alone leaves CUIWindow's keyboard capturer dangling.
+    -- Native Enter runs press_commit(), clearing the entire capture chain.
+    CUIScriptWnd.OnKeyboard(inv, DIK_keys.DIK_RETURN, ui_events.WINDOW_KEY_PRESSED)
+    s.focus = nil
+    inv.holding_shift, inv.holding_ctrl = false, false
+end
+
+local function mouse_focus(inv, dik, action)
+    local s = state(inv)
+    if not s or not s.enabled or not press(action) or not mouse(dik) then return end
+    local target
+    if dik == DIK_keys.MOUSE_1 then
+        for _, name in ipairs(fields) do
+            if s[name]:IsCursorOverWindow() then target = name; break end
+        end
+    end
+    if target ~= s.focus then
+        blur(inv)
+        if target then
+            s.focus = target
+            s[target]:CaptureFocus(true)
+            inv.holding_shift, inv.holding_ctrl = false, false
+        end
+    end
+end
+
+-- Guard ONLY Lua hotkey callbacks, not delivery of input to the native UI.
+-- Invoke with ui_events.WINDOW_KEY_* before global on_key_* callbacks.
+function block_key(inv, dik, action)
+    local s = state(inv)
+    if not s or not s.enabled then return false end
+    local was = focused(inv)
+    mouse_focus(inv, dik, action)
+    local blocked = was or focused(inv) or s.blocked[dik] == true
+    if release(action) then s.blocked[dik] = nil
+    elseif blocked and press(action) then s.blocked[dik] = true end
+    return blocked
+end
+
+function keyboard(inv, dik, action)
+    local s = state(inv)
+    if not s or not s.enabled then return false end
+    mouse_focus(inv, dik, action)
+    local active = focused(inv)
+    local swallowed = s.keys[dik]
+    if release(action) then s.keys[dik] = nil
+    elseif active then s.keys[dik] = true end
+    if not active then return swallowed == true end
+    if press(action) and dik == DIK_keys.DIK_TAB then
+        local next_field
+        for i, name in ipairs(fields) do
+            if name == s.focus then next_field = fields[i % #fields + 1]; break end
+        end
+        blur(inv)
+        s.focus = next_field
+        if next_field then s[next_field]:CaptureFocus(true) end
+    elseif press(action) and dik == DIK_keys.DIK_ESCAPE then
+        blur(inv) -- preserve the typed query; native Esc would erase it
+    elseif not remap(inv, s, dik, action) then
+        CUIScriptWnd.OnKeyboard(inv, dik, action)
+    end
+    return true
+end
+
+function update(inv)
+    local s = state(inv)
+    if s and s.enabled then submit(inv) end
+end
+
+function close(inv)
+    local s = state(inv)
+    if not s then return end
+    s.enabled = false -- native commit on close must not reapply old filters
+    blur(inv)
+    s.focus = nil
+    s.keys, s.blocked = {}, {}
+    s.panel:Show(false)
+    if s.error then s.error:Show(false) end
+    if s.scope then s.scope:Show(false) end
+    if s.geometry then s.geometry(false) end
+    s.empty_actor:Show(false)
+    s.empty_npc:Show(false)
+end
+
+local function clear(inv)
+    local s = state(inv)
+    blur(inv)
+    for _, name in ipairs(fields) do s[name]:SetText("") end
+    s.sort, s.valid_sort = 1, 1
+    s.sort_button:TextControl():SetText(text("native"))
+    submit(inv)
+end
+
+function init(inv, on_change)
+    if state(inv) then return end
+    local xml = CScriptXmlInit()
+    xml:ParseFile("ui_trio_search.xml")
+    local s = { xml=xml, on_change=on_change, enabled=false, sort=1, keys={}, blocked={} }
+    inv._trio_search_ui = s
+    s.panel = xml:InitStatic("panel", inv.player_dialog)
+    s.search_label = xml:InitTextWnd("panel:search_label", s.panel)
+    s.min_label = xml:InitTextWnd("panel:min_label", s.panel)
+    s.max_label = xml:InitTextWnd("panel:max_label", s.panel)
+    s.error = xml:InitTextWnd("error", inv.player_dialog)
+    s.scope = xml:InitTextWnd("scope", inv.npc_dialog)
+    s.empty_actor = xml:InitTextWnd("empty", inv.CC.actor_bag.prof)
+    s.empty_npc = xml:InitTextWnd("empty", inv.CC.npc_bag.prof)
+    for _, name in ipairs(fields) do
+        local field = name -- preserve per-control identity in Lua 5.1 closures
+        s[field] = xml:InitEditBox("panel:" .. field, s.panel)
+        local id = "trio_search_" .. field
+        inv:Register(s[field], id)
+        local committed = function()
+            if s.focus == field then s.focus = nil end
+            if s.enabled then submit(inv) end
+        end
+        inv:AddCallback(id, ui_events.EDIT_TEXT_COMMIT, committed, inv)
+    end
+    s.clear_button = xml:Init3tButton("panel:clear", s.panel)
+    s.sort_button = xml:Init3tButton("panel:sort", s.panel)
+    s.layout_button = xml:Init3tButton("panel:layout", s.panel)
+    s.layout = 1
+    inv:Register(s.layout_button, "trio_search_layout")
+    inv:AddCallback("trio_search_layout", ui_events.BUTTON_CLICKED, function()
+        blur(inv)
+        s.layout = s.layout % #layouts + 1
+        s.layout_button:TextControl():SetText(text(layouts[s.layout]))
+    end, inv)
+    inv:Register(s.clear_button, "trio_search_clear")
+    inv:Register(s.sort_button, "trio_search_sort")
+    inv:AddCallback("trio_search_clear", ui_events.BUTTON_CLICKED, function() clear(inv) end, inv)
+    inv:AddCallback("trio_search_sort", ui_events.BUTTON_CLICKED, function()
+        blur(inv)
+        s.sort = s.sort % #modes + 1
+        s.sort_button:TextControl():SetText(text(modes[s.sort]))
+        submit(inv)
+    end, inv)
+    local cc = inv.CC.actor_bag
+    local pos, down = cc.prof:GetWndPos(), cc.drag_down:GetWndPos()
+    local original = {x=pos.x, y=pos.y, w=cc.prof:GetWidth(), h=cc.prof:GetHeight(),
+        down_x=down.x, down_y=down.y, pad_w=cc.pad:GetWidth(), pad_h=cc.pad:GetHeight()}
+    s.geometry = function(enabled)
+        local offset = enabled and 58 or 0
+        cc:AdjustWnd(original.x, original.y + offset, original.w, original.h - offset)
+        cc.drag_down:SetWndPos(vector2():set(original.down_x, original.down_y - offset))
+        cc.pad:SetWndSize(vector2():set(original.pad_w, original.pad_h - offset))
+    end
+    close(inv)
+end
+
+-- Call after the native Reset. The integration resets its list predicate first.
+function reset(inv, enabled)
+    local s = state(inv)
+    if not s then return end
+    close(inv)
+    s.enabled = enabled == true
+    s.panel:Show(s.enabled)
+    s.geometry(s.enabled)
+    for _, name in ipairs(fields) do s[name]:SetText("") end
+    s.sort, s.valid_sort = 1, 1
+    s.sort_button:TextControl():SetText(text("native"))
+    s.layout = 1
+    s.layout_button:TextControl():SetText(text(layouts[s.layout]))
+    s.q, s.lo, s.hi, s.mode = "", "", "", "native"
+    s.min_label:SetTextColor(GetARGB(255,170,170,170))
+    s.max_label:SetTextColor(GetARGB(255,170,170,170))
+end
+
+function counts(inv, actor_count, npc_count, active, scope)
+    local s = state(inv)
+    if not s then return end
+    local enabled = s.enabled and active == true
+    s.empty_actor:Show(enabled and actor_count == 0)
+    s.empty_npc:Show(enabled and inv.mode == "loot" and npc_count == 0)
+    s.scope:Show(s.enabled and scope == true and inv.mode == "loot")
+end
