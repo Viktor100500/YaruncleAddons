@@ -1,8 +1,8 @@
 --[[
-  GAMMA Trio: sit on the ground with the NPC clip, on one key.
+  GAMMA Trio: shared ground and furniture pose lifecycle.
 
-  One press sits the local player down, the next stands them up. The clip comes from
-  trio_pose_motion (clips() / BASE / available()); this module only drives it.
+  End sits on the ground or ends the current pose. A furniture interaction supplies
+  its own NPC clip names and releases its reservation in on_end(reason).
 
   Network and phases. With api == "gesture" a single XrrPlayers():SendPeerGesture(base, edge)
   does everything: it sends the edge to the peers AND plays it on the local body
@@ -31,7 +31,6 @@ local EDGE_ENTER, EDGE_EXIT = 0, 2
 local CAM_FREE_LOOK = 2
 
 -- mcFwd | mcBack | mcLStrafe | mcRStrafe, plus jump / fall / landing / climb / sprint
-local MOVE_MASK   = 0x0F
 local ACTION_MASK = 0x0F + 0x80 + 0x100 + 0x200 + 0x400 + 0x800 + 0x1000
 
 local DEFAULT_KEY_NAME = "DIK_END"
@@ -71,14 +70,29 @@ local function get_key()
     return key
 end
 
-local function read_clips()
+-- Only direct NPC clips can be supplied by furniture. Snapshot them before starting.
+local function furniture_clips(src)
+    if type(src) ~= "table" or not src.idle then return nil end
+    local c = { api = "anim" }
+    for _, phase in ipairs({"enter", "idle", "exit"}) do
+        local name, sec = src[phase], src[phase .. "_sec"]
+        if name ~= nil then
+            if type(name) ~= "string" or name == "" or type(sec) ~= "number"
+               or not (sec > 0 and sec < math.huge) then return nil end
+            c[phase], c[phase .. "_sec"] = name, sec
+        end
+    end
+    return c
+end
+
+local function read_clips(custom)
     local ok, res, reason = pcall(function()
         if not (trio_pose_motion and trio_pose_motion.clips) then return nil, "no motion module" end
         if trio_pose_motion.available then
             local avail, why = trio_pose_motion.available()
             if not avail then return nil, why or "unavailable" end
         end
-        return trio_pose_motion.clips()
+        return custom or trio_pose_motion.clips()
     end)
     if not ok then return nil, tostring(res) end
     if not res then return nil, reason or "no clips" end
@@ -97,6 +111,65 @@ local function refusal()
     return nil
 end
 
+-- Camera 2 renders the whole body. Its normal pivot is at standing eye height
+-- and its zoom is persistent. A pose-only effector moves both pivot and eye
+-- without changing the zoom limits, the user's view settings or camera 1.
+local function release_orbit(s)
+    if not s.orbit then return end
+    s.orbit = nil
+    if db.actor and db.actor:alive() then level.remove_cam_custom_position_direction() end
+end
+
+local function update_orbit(s, now)
+    local v = s.orbit
+    if not v then return end
+    if level.get_active_cam() ~= CAM_FREE_LOOK then return release_orbit(s) end
+
+    local standing = 0
+    if s.phase == "enter" then
+        standing = 1 - math.min(1, (now - s.t0) / ((s.clips.enter_sec or DEFAULT_ENTER_S) * 1000))
+    elseif s.phase == "exit" then
+        standing = math.min(1, (now - s.t0) / ((s.clips.exit_sec or DEFAULT_EXIT_S) * 1000))
+    end
+    local seat = s.kind == "ground" and 0.62 or 0.82
+    local focus = db.actor:position()
+    focus.y = focus.y + seat + (0.98 - seat) * standing
+    local distance = 1.70 + 0.55 * standing
+    local back = vector():setHP(v.h, v.p):mul(-1)
+    v.ray:set_position(focus)
+    v.ray:set_direction(back)
+    v.ray:set_range(distance + 0.16)
+    if v.ray:query() then
+        distance = math.max(0.05, v.ray:get_distance() - 0.16)
+    end
+    local eye = focus:add(back:mul(distance))
+    level.set_cam_custom_position_direction(eye, vector():set(v.h, v.p, 0), 1, true, false)
+end
+
+local function begin_orbit(s)
+    if not level.set_cam_custom_position_direction or level.get_active_cam() ~= CAM_FREE_LOOK then return end
+    local console = get_console()
+    local scale = console:get_float("mouse_sens") / 50
+    local vertical = console:get_float("mouse_sens_vertical") * 0.75
+    local dir = device().cam_dir
+    -- Start on the open side of the hands. Preserve an existing free look.
+    local v = { h = dir:getH() + (s.cam_set and 2.14 or 0),
+                p = s.cam_set and -0.30 or math.min(0.20, dir:getP()),
+                dx = scale, dy = scale * vertical * (console:get_bool("mouse_invert") and -1 or 1),
+                ray = ray_pick() }
+    v.ray:set_flags(3) -- static geometry and objects
+    v.ray:set_ignore_object(db.actor)
+    s.orbit = v
+    update_orbit(s, s.t0)
+end
+
+local function on_mouse_move(dx, dy, disabled, flags)
+    local v = st and st.orbit
+    if not v or disabled or flags.ret_value or level.is_input_captured() then return end
+    v.h = v.h - dx * v.dx
+    v.p = math.max(-1.48, math.min(0.20, v.p - dy * v.dy))
+end
+
 -- Transitions: the only place that calls the network / phase API
 
 -- Peer side of the anim api: one non-phased set. duration 0 shortens a running clip to 0.2 s.
@@ -107,19 +180,25 @@ end
 local function motion_call(fn, ...)
     local f = trio_pose_motion and trio_pose_motion[fn]
     if f then
-        local ok, err = pcall(f, ...)
-        if not ok then log_pose(fn .. " failed: " .. tostring(err)) end
+        local ok, result = pcall(f, ...)
+        if not ok then log_pose(fn .. " failed: " .. tostring(result)); return false end
+        return result ~= false
     end
+    return false
 end
 
 local function send_enter(c)
     if c.api == "anim" then
         local first = c.enter or c.idle
         peer_clip(first, c.enter and (c.enter_sec or DEFAULT_ENTER_S) or ANIM_LIFE_S)
-        motion_call("play_local", c)
+        if not motion_call("play_local", c) then
+            peer_clip(first, 0)
+            return false
+        end
     else
         XrrPlayers():SendPeerGesture(c.base, EDGE_ENTER)
     end
+    return true
 end
 
 -- forced: the pose has to go away now (movement, hit, wounded, level...), no stand-up clip
@@ -155,43 +234,58 @@ function stop(reason)
        and (reason == "command" or reason == "hit") and s.clips.exit then
         local ok, err = pcall(send_exit, s, false)
         if ok then
-            s.phase, s.t0 = "exit", time_global()
+            s.phase, s.t0, s.exit_reason = "exit", time_global(), reason
             return true
         end
         log_pose("exit failed: " .. tostring(err))
     end
     if s.phase == "exit" and not wounded and (reason == "command" or reason == "hit") then return false end
     st = nil
+    release_orbit(s)
 
     -- A dead or gone actor has nothing to release (the avatar drops its pose on death);
     -- a lost session has nobody to tell.
-    if alive and reason ~= "destroy" and reason ~= "death" and reason ~= "disconnect" and reason ~= "complete" then
+    if alive and reason ~= "destroy" and reason ~= "death" and reason ~= "disconnect" and reason ~= "load" and reason ~= "complete" then
         -- A hit leaves a still body: only the stand-up clip takes it out of the pose locally.
         -- Movement and the rest replace the clip on their own, so they end it at once.
         local ok, err = pcall(send_exit, s, wounded or (reason ~= "command" and reason ~= "hit"))
         if not ok then log_pose("exit failed: " .. tostring(err)) end
     end
 
-    if s.api == "anim" and not (alive and reason ~= "destroy" and reason ~= "death" and reason ~= "disconnect") then
+    if s.api == "anim" and (not alive or reason == "destroy" or reason == "death"
+       or reason == "disconnect" or reason == "load") then
         motion_call("reset_local")
     end
 
     -- The camera goes back only while it is still ours: not wounded, not dead, and not
     -- changed by the player or another system since we set it.
-    if s.cam_set and alive and not wounded and reason ~= "destroy"
+    if s.cam_set and alive and not wounded and reason ~= "destroy" and reason ~= "load"
        and level.get_active_cam() == CAM_FREE_LOOK then
         level.set_active_cam(s.cam_prev)
+    end
+    if reason == "complete" then reason = s.exit_reason end
+    if s.on_end then
+        local ok, err = pcall(s.on_end, reason)
+        if not ok then log_pose("on_end failed: " .. tostring(err)) end
     end
     log_pose("stand (" .. tostring(reason) .. ")")
     return true
 end
 
-function start()
-    if st then return false end
+function start(pose_kind, clips, on_end)
+    if st or (on_end ~= nil and type(on_end) ~= "function") then return false end
+    pose_kind = pose_kind or "ground"
+    local custom
+    if pose_kind == "furniture" then
+        custom = furniture_clips(clips)
+        if not custom then return false end
+    elseif pose_kind ~= "ground" or clips ~= nil then
+        return false
+    end
     local why = refusal()
     if why then tip(why); return false end
 
-    local c, reason = read_clips()
+    local c, reason = read_clips(custom)
     if not c then
         log_pose("no motion: " .. tostring(reason))
         tip("st_trio_pose_no_motion")
@@ -206,25 +300,27 @@ function start()
     end
     c.base = base
 
-    local ok, err = pcall(send_enter, c)
-    if not ok then
-        log_pose("enter failed: " .. tostring(err))
+    local ok, started = pcall(send_enter, c)
+    if not ok or not started then
+        if c.api == "anim" then motion_call("reset_local") end
+        log_pose("enter failed: " .. tostring(started))
         tip("st_trio_pose_no_motion")
         return false
     end
 
     local prev = level.get_active_cam()
     local now = time_global()
-    st = { api = c.api, base = base, clips = c, cam_prev = prev, cam_set = false,
+    st = { kind = pose_kind, on_end = on_end, api = c.api, base = base, clips = c, cam_prev = prev, cam_set = false,
            phase = c.enter and "enter" or "idle", t0 = now, next_hb = now + HEARTBEAT_MS }
     -- Free-look frames the seated body; remember either first-person or look-at.
     if prev ~= CAM_FREE_LOOK then
         level.set_active_cam(CAM_FREE_LOOK)
-        if level.get_active_cam() == CAM_FREE_LOOK then
+        if not level.set_cam_custom_position_direction and level.get_active_cam() == CAM_FREE_LOOK then
             db.actor:set_actor_direction(-device().cam_dir:getH(), 0.48)
         end
         st.cam_set = true
     end
+    begin_orbit(st)
     log_pose("sit " .. tostring(c.api) .. " " .. tostring(base or c.idle))
     return true
 end
@@ -236,6 +332,18 @@ end
 
 function is_posed()
     return st ~= nil
+end
+
+function kind()
+    return st and st.kind
+end
+
+function phase()
+    return st and st.phase
+end
+
+function ground_idle()
+    return kind() == "ground" and phase() == "idle"
 end
 
 -- Callbacks
@@ -260,8 +368,9 @@ local function on_update()
     if actor:get_attached_vehicle() then return stop("vehicle") end
     -- the C++ pose lets go on movement by itself; this keeps the camera and state in step
     if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0 then return stop("move") end
+    local now = time_global()
+    update_orbit(s, now)
     if s.api == "anim" then
-        local now = time_global()
         local c = s.clips
         if s.phase == "exit" then
             motion_call("tick_local", c)
@@ -299,10 +408,11 @@ end
 
 -- A fresh actor (load, new level) never inherits a pose.
 local function on_first_update()
-    st = nil
+    stop("load")
 end
 
 function on_game_start()
+    RegisterScriptCallback("on_before_mouse_move",      on_mouse_move)
     RegisterScriptCallback("on_key_press",              on_key_press)
     RegisterScriptCallback("actor_on_update",           on_update)
     RegisterScriptCallback("actor_on_hit_callback",     on_hit)
