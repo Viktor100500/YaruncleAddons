@@ -36,6 +36,28 @@ local function usable(row) return row.uses == nil or row.uses > 0 end
 local kits = {pistol={"cleaning_kit_p","toolkit_p"}, shotgun={"cleaning_kit_s","toolkit_s"},
     rifle_5={"cleaning_kit_r5","toolkit_r5"}, rifle_7={"cleaning_kit_r7","toolkit_r7"}}
 local function is_wpo(inv,row) return inv.wpo and inv.wpo[row.id] end
+local function field(sec,key)
+    return cached("string",sec,key,function() return ini_sys:r_string_ex(sec,key) end) or ""
+end
+local armor_parts={fabrics=true,ballistic=true,retardants=true,outfit_exoskeleton=true}
+local function category(inv,row)
+    local sec,typ=row.sec,repair_type(row.sec)
+    local kind,cls=field(sec,"kind"),field(sec,"class")
+    if IsItem("artefact",sec) or cls=="ARTEFACT" or cls=="SCRPTART" or kind=="i_arty" or kind=="i_arty_junk" then return "artifacts" end
+    if IsItem("part",sec) then
+        return (sec:match("^prt_o_") or armor_parts[typ]) and "armor_parts" or "weapon_parts"
+    end
+    if IsItem("outfit",sec) or IsItem("helmet",sec) or IsItem("backpack",sec) or
+        cls=="E_STLK" or cls=="EQU_STLK" or cls=="E_HLMET" or cls=="EQ_BAKPK" or
+        kind:match("^o_") or typ:match("^outfit") or typ:match("^helmet") then return "armor" end
+    -- Remaining native repair targets include knives and weapon attachments.
+    return "weapon"
+end
+local function ordinary_tool(sec)
+    -- This repair_tool opens grok_artefacts_melter, with its own donor formula,
+    -- 98% cap, charge gate and artefact state. It is not an item_repair recipe.
+    return sec~="itm_artefactskit" and IsItem("repair",sec)
+end
 
 function scan(stashId)
     local inv = {items={},parts={},wpo={},actor=db.actor:id(),stashId=stashId}
@@ -85,7 +107,7 @@ local function cost(row,tool)
     return {id=row.id,before=1,after=0,unit="pcs",removed=true}
 end
 local function ordinary(target,tool)
-    if target.id == tool.id or not IsItem("repair",tool.sec) or not list(tool.sec,"repair_only")[repair_type(target.sec)] then
+    if target.id == tool.id or not ordinary_tool(tool.sec) or not list(tool.sec,"repair_only")[repair_type(target.sec)] then
         return false,"incompatible"
     end
     if not usable(tool) then return false,"exhausted" end
@@ -132,21 +154,27 @@ end
 function view(inv,sel)
     cache={}
     sel=sel or {}
-    local v={targets={},tools={},bonuses={},parts={},ok=false,reason="target_required",base=0,bonus=0,cost={}}
+    local v={targets={},tools={},bonuses={},parts={},ok=false,reason="target_required",base=0,bonus=0,cost={},artifact_recipe=false}
     local catalog=GetItemList("repair") or {}
     local target_types,tools_by_type,tools_by_sec={},{},{}
     cleaners={}
     local wpo_sections={}
     for _,map in pairs(kits) do for _,sec in ipairs(map) do wpo_sections[sec]=true end end
     for sec in pairs(catalog) do
-        for typ in pairs(list(sec,"repair_only")) do target_types[typ]=true end
+        if ordinary_tool(sec) then
+            for typ in pairs(list(sec,"repair_only")) do target_types[typ]=true end
+        end
+    end
+    -- Recipe support is independent of current backpack/stash contents.
+    for sec in pairs(GetItemList("artefact") or {}) do
+        if target_types[repair_type(sec)] then v.artifact_recipe=true; break end
     end
     for _,r in pairs(inv.items) do
         if wpo_sections[r.sec] then
             tools_by_sec[r.sec]=tools_by_sec[r.sec] or {}; table.insert(tools_by_sec[r.sec],r)
             if usable(r) then cleaners[r.sec]=true end
         end
-        if catalog[r.sec] then
+        if catalog[r.sec] and ordinary_tool(r.sec) then
             for typ in pairs(list(r.sec,"repair_only")) do
                 tools_by_type[typ]=tools_by_type[typ] or {}; table.insert(tools_by_type[typ],r)
             end
@@ -162,8 +190,11 @@ function view(inv,sel)
         return result
     end
     for _,r in pairs(inv.items) do
-        if is_wpo(inv,r) or target_types[repair_type(r.sec)] then
+        local cat=category(inv,r)
+        if cat=="artifacts" and target_types[repair_type(r.sec)] then v.artifact_recipe=true end
+        if is_wpo(inv,r) or target_types[repair_type(r.sec)] or cat=="artifacts" then
             local available,reason,lo,hi=false,"no_tool"
+            if cat=="artifacts" and not target_types[repair_type(r.sec)] then reason="artifact_unavailable" end
             for _,tool in ipairs(candidates(r)) do
                 if is_wpo(inv,r) then
                     for part in pairs(inv.parts[r.id] or {}) do
@@ -174,6 +205,7 @@ function view(inv,sel)
                 if available then break end
             end
             local candidate=row_with(r,available,reason,lo,hi)
+            candidate.category=cat
             candidate.display=is_wpo(inv,r) and r.cond*100 or math.ceil(r.cond*100)
             v.targets[#v.targets+1]=candidate
         end
@@ -182,6 +214,9 @@ function view(inv,sel)
     local target=inv.items[sel.target]
     if not target then return v end
     v.before=math.ceil(target.cond*100); v.after=v.before
+    if category(inv,target)=="artifacts" and not target_types[repair_type(target.sec)] then
+        v.reason="artifact_unavailable"; return v
+    end
     local wpo=is_wpo(inv,target)
     if wpo then
         for sec,c in pairs(inv.parts[target.id] or {}) do
@@ -197,7 +232,7 @@ function view(inv,sel)
     for _,tool in ipairs(candidates(target)) do
         local map=kits[wanted]
         local fits = wpo and map and (tool.sec==map[1] or tool.sec==map[2]) or
-            (not wpo and IsItem("repair",tool.sec) and list(tool.sec,"repair_only")[wanted])
+            (not wpo and ordinary_tool(tool.sec) and list(tool.sec,"repair_only")[wanted])
         if fits and tool.id~=target.id then
             local ok,reason,lo,hi=compatible(inv,target,sel.part,tool)
             local row=row_with(tool,ok,reason,lo,hi)

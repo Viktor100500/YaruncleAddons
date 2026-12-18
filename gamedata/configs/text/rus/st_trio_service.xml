@@ -141,4 +141,34 @@
   <string id="st_trio_service_nearby">
     <text>Тайники до %g м</text>
   </string>
+  <string id="st_trio_service_category_armor">
+    <text>Броня</text>
+  </string>
+  <string id="st_trio_service_category_weapon">
+    <text>Оружие</text>
+  </string>
+  <string id="st_trio_service_category_weapon_parts">
+    <text>Оружейные запчасти</text>
+  </string>
+  <string id="st_trio_service_category_armor_parts">
+    <text>Костюмные запчасти</text>
+  </string>
+  <string id="st_trio_service_category_artifacts">
+    <text>Артефакты</text>
+  </string>
+  <string id="st_trio_service_hide_unavailable">
+    <text>Скрыть недоступные</text>
+  </string>
+  <string id="st_trio_service_empty_available">
+    <text>Нет доступных целей. Снимите галочку, чтобы увидеть остальные предметы.</text>
+  </string>
+  <string id="st_trio_service_empty_category">
+    <text>В этой категории нет предметов рядом.</text>
+  </string>
+  <string id="st_trio_service_artifact_unavailable">
+    <text>На верстаке нет рецепта ремонта артефактов.</text>
+  </string>
+  <string id="st_trio_service_artifact_melter">
+    <text>Для укрепления используйте плавильщик в инвентаре.</text>
+  </string>
 </string_table>

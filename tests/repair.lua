@@ -10,7 +10,12 @@ local settings={
         repair_add_condition=.4,max_uses=5},
     toolkit_r5={repair_tool=true,repair_only="bolt",repair_min_condition=.01,repair_max_condition=.99,
         repair_add_condition=1,max_uses=3},
-    novice_outfit={repair_type="outfit_novice"},wpn_ak74={repair_type="rifle_5"},prt_w_bolt_6={repair_type="bolt"},
+    novice_outfit={class="E_STLK",repair_type="outfit_novice"},wpn_ak74={class="WP_AK74",repair_type="rifle_5"},prt_w_bolt_6={kind="i_part",repair_type="bolt"},
+    helm_test={class="E_HLMET",repair_type="helmet"},wpn_knife={class="WP_KNIFE",kind="w_melee",repair_type="knife"},
+    prt_o_fabrics_1={kind="i_part",repair_type="fabrics"},af_medusa={class="SCRPTART",kind="i_arty"},
+    af_container={kind="i_arty_cont"},
+    itm_artefactskit={repair_tool=true,repair_only="af_medusa",repair_use_parts=true,
+        repair_min_condition=0,repair_max_condition=.99,repair_add_condition=0,max_uses=10},
     condition_tool={repair_tool=true,repair_only="outfit_novice",repair_min_condition=.1,repair_max_condition=.99,repair_add_condition=.1}
 }
 ini_sys={r_float_ex=function(_,s,k) return settings[s] and settings[s][k] end,
@@ -24,9 +29,14 @@ function IsItem(kind,sec,obj)
     sec=sec or obj:section()
     if kind=="repair" then return settings[sec] and settings[sec].repair_tool end
     if kind=="multiuse" then return settings[sec] and settings[sec].max_uses end
-    if kind=="part" then return sec:find("prt_w_",1,true) end
+    if kind=="part" then return settings[sec] and settings[sec].kind=="i_part" end
+    if kind=="artefact" then return settings[sec] and settings[sec].class=="SCRPTART" end
 end
-function GetItemList() return {glue_e={},cleaning_kit_r5={},toolkit_r5={},condition_tool={}} end
+function GetItemList(kind)
+    local result={}
+    for sec in pairs(settings) do if IsItem(kind,sec) then result[sec]={} end end
+    return result
+end
 local world,parts={},{}
 local actor={id=function() return 0 end}
 function actor:iterate_inventory(f) for _,o in pairs(world) do if o.owner==0 and o.sec then f(self,o) end end end
@@ -201,6 +211,74 @@ pass("missing installed part follows native repair-kit path, no donor",function(
     assert(service.commit(service.scan(90),v.plan)); assert(parts[10].prt_w_bolt_6==99 and world[12].uses==2)
 end)
 
+local function target_row(v,id)
+    for _,row in ipairs(v.targets) do if row.id==id then return row end end
+    error("missing target "..id)
+end
+pass("five target categories, helmet and knife, installed parts stay in parent",function()
+    reset(); object(10,"wpn_ak74",.83,90); parts[10]={prt_w_bolt_6=72}
+    object(11,"prt_w_bolt_6",.6,91); object(12,"prt_o_fabrics_1",.6,90)
+    object(13,"helm_test",.8,0); object(14,"wpn_knife",.8,0); object(15,"af_medusa",.4,91)
+    object(16,"af_container",1,0) -- a container is not an artifact target
+    local old=settings.condition_tool.repair_only
+    settings.condition_tool.repair_only=old..",helmet,knife,fabrics"
+    local v=preview({})
+    local expected={[1]="armor",[10]="weapon",[11]="weapon_parts",[12]="armor_parts",[13]="armor",[14]="weapon",[15]="artifacts"}
+    local seen={}
+    for _,row in ipairs(v.targets) do
+        assert(not seen[row.id] and expected[row.id]==row.category and type(row.available)=="boolean")
+        seen[row.id]=true
+    end
+    assert(#v.targets==7 and target_row(v,1).available and not target_row(v,10).available)
+    for id in pairs(expected) do assert(seen[id]) end
+    settings.condition_tool.repair_only=old
+end)
+pass("ordinary UIRepair path accepts no optional bonus and preserves valid bonus",function()
+    reset(); local v=preview({target=1,tool=2})
+    assert(v.ok and v.bonus==0 and v.after==87 and #v.cost==1 and target_row(v,1).available)
+    local b=preview(); assert(b.ok and b.after==90 and #b.cost==2)
+    world[4]=nil; v=preview({target=1,tool=2}); assert(v.ok and target_row(v,1).available)
+    move(v.plan); assert(service.commit(service.scan(90),v.plan)); near(world[1].c,.87)
+end)
+pass("availability disappears after final matching tool, target remains listed",function()
+    reset(nil,1); world[3]=nil
+    local v=preview({target=1,tool=2}); assert(v.ok and target_row(v,1).available)
+    move(v.plan); assert(service.commit(service.scan(90),v.plan)); assert(not world[2])
+    v=preview({target=1}); assert(#v.targets==1 and not target_row(v,1).available and v.reason=="no_tool")
+end)
+pass("native melter is not ordinary repair; artifacts remain unavailable",function()
+    reset(); object(20,"itm_artefactskit",1,90,10); object(21,"af_medusa",.4,91)
+    local v=preview({target=21,tool=20})
+    assert(not v.artifact_recipe and not v.ok and v.reason=="artifact_unavailable")
+    assert(target_row(v,21).category=="artifacts" and not target_row(v,21).available and #v.tools==0)
+    settings.itm_artefactskit.repair_only="af_medusa,outfit_novice"
+    assert(preview({target=1,tool=20}).reason=="incompatible")
+    settings.itm_artefactskit.repair_only="af_medusa"
+    assert(world[20].uses==10 and #debits==0); near(world[21].c,.4)
+end)
+pass("compatible ordinary artifact recipe support does not require held tool",function()
+    reset(); object(21,"af_medusa",.4,91)
+    -- Fixture only: the active GAMMA profile has no such ordinary recipe.
+    settings.artifact_test_tool={repair_tool=true,repair_only="af_medusa",repair_min_condition=0,
+        repair_max_condition=.99,repair_add_condition=.1,max_uses=2}
+    local v=preview({target=21})
+    assert(v.artifact_recipe and not target_row(v,21).available and v.reason=="no_tool")
+    object(22,"artifact_test_tool",1,90,2)
+    v=preview({target=21,tool=22}); assert(v.artifact_recipe and v.ok and v.after==50 and target_row(v,21).available)
+    settings.artifact_test_tool=nil
+end)
+pass("WPO rejects bonus without debit, keeps 99 and +10 cap rules",function()
+    reset(); object(10,"wpn_ak74",.95,0); object(11,"cleaning_kit_r5",1,0,5)
+    parts[10]={prt_w_bolt_6=72}
+    local v=preview({target=10,tool=11,part="prt_w_bolt_6",bonus=4})
+    assert(not v.ok and v.reason=="invalid_bonus" and not v.plan and #debits==0)
+    assert(target_row(v,10).available and parts[10].prt_w_bolt_6==72 and world[11].uses==5)
+    v=preview({target=10,tool=11,part="prt_w_bolt_6"})
+    assert(v.ok and v.part_after==99); near(v.after,99.9)
+    assert(service.commit(service.scan(90),v.plan)); assert(parts[10].prt_w_bolt_6==99 and world[11].uses==4 and world[4])
+    near(world[10].c,.999)
+end)
+
 -- Exercise the real dialog's pending TAKE path with a local, delayed owner change.
 -- No peer, network transport or alternative implementation of service rules.
 local function pending_take()
@@ -259,4 +337,4 @@ pass("closing a pending dialog cancels even if TAKE later arrives",function()
     assert(w.trio_tx==nil and not result.reason and #requests==1)
     assert(world[2].uses==2 and world[4] and #debits==0);near(world[1].c,.82)
 end)
-print("20 service tests passed; engine/UI/network require separate acceptance")
+print("26 service tests passed; engine/UI/network require separate acceptance")

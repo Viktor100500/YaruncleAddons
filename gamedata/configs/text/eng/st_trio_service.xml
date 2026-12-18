@@ -141,4 +141,34 @@
   <string id="st_trio_service_nearby">
     <text>Stashes within %g m</text>
   </string>
+  <string id="st_trio_service_category_armor">
+    <text>Armor</text>
+  </string>
+  <string id="st_trio_service_category_weapon">
+    <text>Weapons</text>
+  </string>
+  <string id="st_trio_service_category_weapon_parts">
+    <text>Weapon parts</text>
+  </string>
+  <string id="st_trio_service_category_armor_parts">
+    <text>Armor parts</text>
+  </string>
+  <string id="st_trio_service_category_artifacts">
+    <text>Artifacts</text>
+  </string>
+  <string id="st_trio_service_hide_unavailable">
+    <text>Hide unavailable</text>
+  </string>
+  <string id="st_trio_service_empty_available">
+    <text>No targets are available. Clear the checkbox to see the other items.</text>
+  </string>
+  <string id="st_trio_service_empty_category">
+    <text>No nearby items in this category.</text>
+  </string>
+  <string id="st_trio_service_artifact_unavailable">
+    <text>No artifact repair recipe is available at this workbench.</text>
+  </string>
+  <string id="st_trio_service_artifact_melter">
+    <text>To empower artifacts, use the melter in your inventory.</text>
+  </string>
 </string_table>

@@ -50,6 +50,8 @@ local function fingerprint(inv)
     return table.concat(list, "|")
 end
 
+local categories = {"armor", "weapon", "weapon_parts", "armor_parts", "artifacts"}
+
 class "TrioServicePanel" (CUIScriptWnd)
 function TrioServicePanel:__init(owner, back_fn) super()
     self.owner, self.back_fn = owner, back_fn
@@ -59,6 +61,20 @@ function TrioServicePanel:__init(owner, back_fn) super()
     self.sel, self.CC, self.details, self.headings, self.wells = {}, {}, {}, {}, {}
     self.focus, self.cursor, self.epoch = 1, {}, 0
     local xml = self.xml
+    self.category, self.category_buttons, self.hide_unavailable = "armor", {}, false
+    for i,category in ipairs(categories) do
+        local button = xml:Init3tButton("categories:" .. category, self)
+        self.category_buttons[category] = button
+        self:Register(button,"trio_category_" .. category)
+        local value = category
+        self:AddCallback("trio_category_" .. category, ui_events.BUTTON_CLICKED, function() self:set_category(value) end, self)
+    end
+    self.filter_check = xml:InitCheck("filter:check",self)
+    self.filter_label = xml:Init3tButton("filter:label",self)
+    self:Register(self.filter_check,"trio_filter")
+    self:Register(self.filter_label,"trio_filter_label")
+    self:AddCallback("trio_filter",ui_events.BUTTON_CLICKED,function() self:set_filter(self.filter_check:GetCheck()) end,self)
+    self:AddCallback("trio_filter_label",ui_events.BUTTON_CLICKED,function() self:set_filter(not self.hide_unavailable) end,self)
     for _, kind in ipairs({"target", "tool", "bonus"}) do
         self.wells[kind] = xml:InitStatic(kind .. ":well", self)
         xml:InitStatic(kind .. ":grid_bg", self)
@@ -66,7 +82,7 @@ function TrioServicePanel:__init(owner, back_fn) super()
         self.headings[kind] = xml:InitTextWnd(kind .. ":heading", self)
         local cc = utils_ui.UICellContainer("trio_" .. kind, self, nil, kind .. ":grid", self)
         cc.can_select, cc.disable_drag, cc.disable_stack = true, true, true
-        cc.disable_info = true -- detail includes exact owner and ID; no stale info pointer
+        cc.disable_info = false -- reuse the workshop's complete GAMMA item info
         cc.deferred = false -- opt out of Antifreeze's deferred C++ object queue for this panel
         cc:SetGridSpecs(35, 2)
         self.CC[kind] = cc
@@ -79,6 +95,7 @@ function TrioServicePanel:__init(owner, back_fn) super()
         d.temp:Show(false)
         self.details[kind] = d
     end
+    self.empty_text = xml:InitTextWnd("target:empty",self)
     self.parts_bg = xml:InitStatic("parts:well", self)
     self.headings.part = xml:InitTextWnd("parts:heading", self)
     self.parts = {}
@@ -106,7 +123,7 @@ function TrioServicePanel:__init(owner, back_fn) super()
     self:Register(self.confirm_button, "trio_confirm")
     self:Register(self.back_button, "trio_back")
     self:AddCallback("trio_confirm", ui_events.BUTTON_CLICKED, self.confirm, self)
-    self:AddCallback("trio_back", ui_events.BUTTON_CLICKED, function() self.back_fn() end, self)
+    self:AddCallback("trio_back", ui_events.BUTTON_CLICKED, function() self:hide_info(); self.back_fn() end, self)
     owner.dialog:AttachChild(self)
     self:Show(false)
 end
@@ -115,21 +132,56 @@ function TrioServicePanel:open()
     self.active, self.pending, self.receipt = true, false, nil
     self.sel, self.cursor, self.focus, self.shift = {}, {}, 1, false
     self.keyboard_active, self.ctrl = false, false
+    self.category, self.hide_unavailable = "armor", false
+    self.filter_check:SetCheck(false)
+    self:hide_info()
     self:Show(true)
     self:refresh(false)
 end
 function TrioServicePanel:close()
+    self:hide_info()
     self.epoch = self.epoch + 1
     self.active, self.pending, self.receipt = false, false, nil
     self.sel, self.inv, self.v = {}, nil, nil
     for _, cc in pairs(self.CC) do cc:Reset(); cc:Show(false) end
     self:Show(false)
 end
+function TrioServicePanel:hide_info()
+    if self.owner.item_info then self.owner.item_info:Update() end
+end
+function TrioServicePanel:target_rows(v)
+    local rows = {}
+    for _,row in ipairs(v.targets or {}) do
+        if row.category == self.category and (not self.hide_unavailable or row.available) then rows[#rows+1] = row end
+    end
+    return rows
+end
+function TrioServicePanel:set_category(category)
+    if self.pending or not self.active or self.category == category then return end
+    self:hide_info()
+    self.category, self.sel, self.cursor, self.receipt = category, {}, {}, nil
+    self.CC.target.scroll_pos = 0
+    self:refresh(false)
+end
+function TrioServicePanel:set_filter(value)
+    if self.pending or not self.active then self.filter_check:SetCheck(self.hide_unavailable); return end
+    self:hide_info()
+    self.hide_unavailable, self.receipt = value, nil
+    self.filter_check:SetCheck(value)
+    self.CC.target.scroll_pos = 0
+    self:refresh(false)
+end
 function TrioServicePanel:refresh(auto, inv)
+    self:hide_info()
     self.inv = inv or trio_service_logic.scan(self.owner.stashId)
     local s = self.sel
     if not self.inv.items[s.target] then self.sel = {}; s = self.sel end
     local v = trio_service_logic.view(self.inv,s)
+    self.visible_targets = self:target_rows(v)
+    if s.target and not find(self.visible_targets,s.target) then
+        self.sel = {}; s = self.sel
+        v = trio_service_logic.view(self.inv,s)
+    end
     local changed = false
     if s.part and not find(v.parts,s.part,true) then s.part, s.tool, s.bonus, changed = nil,nil,nil,true end
     if s.tool and not find(v.tools,s.tool) then s.tool, s.bonus, changed = nil,nil,true end
@@ -148,8 +200,9 @@ function TrioServicePanel:refresh(auto, inv)
         end
     end
     self.v = v
+    self.visible_targets = self:target_rows(v)
     for _,kind in ipairs({"target","tool","bonus","part"}) do
-        local rows = kind == "target" and self.v.targets or kind == "tool" and self.v.tools or kind == "part" and self.v.parts or self.v.bonuses
+        local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or kind == "part" and self.v.parts or self.v.bonuses
         self.cursor[kind] = math.max(1,math.min(self.cursor[kind] or 1,#rows))
     end
     self.signature = fingerprint(self.inv)
@@ -220,6 +273,7 @@ function TrioServicePanel:summary(v,completed)
     end
     local note = self.pending and tr("pending") or (v.ok and tr("move_notice") or tr(v.reason or "error"))
     if not v.ok and v.min and v.max then note = note .. "  " .. pct(v.min) .. " - " .. pct(v.max) end
+    if self.category == "artifacts" and not v.artifact_recipe then note = tr("artifact_unavailable") .. "\n" .. tr("artifact_melter") end
     lines[#lines+1] = completed and tr("stored") or note
     return table.concat(lines,"\n")
 end
@@ -244,10 +298,20 @@ local function part_label(row,selected,focused)
     return color .. mark .. label .. "  " .. state(row.cond*100)
 end
 function TrioServicePanel:render()
+    self:hide_info()
     local v = self.v
     self.drawn = {}
+    for _,category in ipairs(categories) do
+        local button = self.category_buttons[category]
+        button:Enable(not self.pending)
+    end
+    self.filter_check:Enable(not self.pending)
+    self.filter_label:Enable(not self.pending)
+    self.filter_check:SetCheck(self.hide_unavailable)
+    self.empty_text:Show(#self.visible_targets == 0)
+    self.empty_text:SetText(self.category == "artifacts" and not v.artifact_recipe and (tr("artifact_unavailable") .. "\\n" .. tr("artifact_melter")) or tr(self.hide_unavailable and "empty_available" or "empty_category"))
     self.range:SetText(tr("actor") .. " | " .. tr("workshop") .. " | " .. string.format(tr("nearby"), self.inv.range))
-    self:fill("target",v.targets)
+    self:fill("target",self.visible_targets)
     self:fill("tool",v.tools)
     local has_parts = #(v.parts or {}) > 0
     self:fill("bonus",has_parts and {} or v.bonuses)
@@ -271,7 +335,7 @@ function TrioServicePanel:render()
         end
     end
     for _,kind in ipairs({"target","tool","bonus"}) do
-        local rows = kind == "target" and v.targets or kind == "tool" and v.tools or v.bonuses
+        local rows = kind == "target" and self.visible_targets or kind == "tool" and v.tools or v.bonuses
         self:detail(kind,find(rows,self.sel[kind]))
     end
     if has_parts then self.details.bonus.icon:Show(false) end
@@ -306,10 +370,9 @@ function TrioServicePanel:On_CC_Mouse1(id,idx)
     if ci then self:pick(kind,ci.ID) end
 end
 function TrioServicePanel:On_CC_Hover(id,idx)
-    if self.pending then return end
     local kind = string.sub(id,6)
     local ci = self.CC[kind] and self.CC[kind].cell[idx]
-    local rows = kind == "target" and self.v.targets or kind == "tool" and self.v.tools or self.v.bonuses
+    local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or self.v.bonuses
     local row = find(rows,ci and ci.ID or self.sel[kind])
     self:detail(kind,row)
     if row and row.reason and row.reason ~= "ok" then self.hint:SetText(tr(row.reason)) end
@@ -347,7 +410,7 @@ function TrioServicePanel:confirm()
     end)
 end
 function TrioServicePanel:zones()
-    return {"target","tool",#(self.v.parts or {}) > 0 and "part" or "bonus","confirm","back"}
+    return {"target","tool",#(self.v.parts or {}) > 0 and "part" or "bonus","confirm","back","category","filter"}
 end
 function TrioServicePanel:update_focus()
     local zones = self:zones()
@@ -356,6 +419,13 @@ function TrioServicePanel:update_focus()
     end
     self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr(self.receipt and "continue" or "confirm"))
     self.back_button:TextControl():SetText((self.keyboard_active and self.focus == 5 and "> " or "") .. tr("back"))
+    for _,category in ipairs(categories) do
+        local mark = self.category == category and "* " or ""
+        if self.keyboard_active and self.focus == 6 and self.category == category then mark = "> " end
+        self.category_buttons[category]:TextControl():SetText(mark .. tr("category_" .. category))
+        self.category_buttons[category]:TextControl():SetTextColor(self.category == category and GetARGB(255,100,190,220) or GetARGB(255,190,190,190))
+    end
+    self.filter_label:TextControl():SetText((self.keyboard_active and self.focus == 7 and "> " or "") .. tr("hide_unavailable"))
     self.hint:SetText(tr("keys"))
 end
 function TrioServicePanel:key(dik,action)
@@ -370,13 +440,20 @@ function TrioServicePanel:key(dik,action)
     if dik == DIK_keys.DIK_RETURN and self.ctrl then self:confirm();return true end
     if dik == DIK_keys.DIK_TAB then
         self.keyboard_active = true
-        self.focus = ((self.focus-1 + (self.shift and -1 or 1)) % 5)+1
+        self.focus = ((self.focus-1 + (self.shift and -1 or 1)) % #self:zones())+1
         self:update_focus()
         return true
     end
     local kind = self:zones()[self.focus]
-    local rows = kind == "target" and self.v.targets or kind == "tool" and self.v.tools or kind == "bonus" and self.v.bonuses or kind == "part" and self.v.parts or {}
+    local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or kind == "bonus" and self.v.bonuses or kind == "part" and self.v.parts or {}
     local delta = (dik == DIK_keys.DIK_LEFT or dik == DIK_keys.DIK_UP) and -1 or (dik == DIK_keys.DIK_RIGHT or dik == DIK_keys.DIK_DOWN) and 1
+    if kind == "category" and delta then
+        self.keyboard_active = true
+        local index = 1
+        for i,category in ipairs(categories) do if category == self.category then index = i end end
+        self:set_category(categories[(index-1+delta) % #categories+1])
+        return true
+    end
     if delta and #rows > 0 then
         self.keyboard_active = true
         self.cursor[kind] = ((self.cursor[kind] or 1)-1+delta) % #rows+1
@@ -395,7 +472,8 @@ function TrioServicePanel:key(dik,action)
     end
     if dik == DIK_keys.DIK_RETURN or dik == DIK_keys.DIK_SPACE then
         if kind == "confirm" then self:confirm()
-        elseif kind == "back" then self.back_fn()
+        elseif kind == "back" then self:hide_info(); self.back_fn()
+        elseif kind == "filter" then self:set_filter(not self.hide_unavailable)
         elseif #rows > 0 then
             local n = self.cursor[kind] or 1
             if kind == "part" then self:pick_part(n) else self:pick(kind,rows[n].id) end
@@ -417,18 +495,20 @@ function TrioServicePanel:Update()
             self:refresh(false,inv)
         else self.next_scan = time_global()+1000 end
     end
+    local info_hover = false
     for kind,cc in pairs(self.CC) do
         if cc:IsShown() then
-            local hovering = cc:Update(nil,true)
+            local hovering = cc:Update(self.owner.item_info)
+            info_hover = info_hover or hovering
             if not hovering then
-                local rows = kind == "target" and self.v.targets or kind == "tool" and self.v.tools or self.v.bonuses
+                local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or self.v.bonuses
                 self:detail(kind,find(rows,self.sel[kind]))
             end
         end
     end
     if self.keyboard_active then
         local kind = self:zones()[self.focus]
-        local rows = kind == "target" and self.v.targets or kind == "tool" and self.v.tools or kind == "bonus" and self.v.bonuses or {}
+        local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or kind == "bonus" and self.v.bonuses or {}
         if self.details[kind] then
             local row = rows[self.cursor[kind] or 1]
             self:detail(kind,row)
@@ -447,8 +527,11 @@ function TrioServicePanel:Update()
         if r.button:IsShown() and r.button:IsCursorOverWindow() and self.v.parts[i] then
             local p = self.v.parts[i]
             self.hint:SetText(name(p) .. " " .. pct(p.cond*100) .. " " .. tr(p.reason or "ok"))
+            if self.owner.item_info then self.owner.item_info:Update(nil,p.sec) end
+            info_hover = true
         end
     end
+    if not info_hover then self:hide_info() end
 end
 function create(owner,back_fn)
     return TrioServicePanel(owner,back_fn)
