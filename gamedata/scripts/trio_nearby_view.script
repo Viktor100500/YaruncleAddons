@@ -1,6 +1,17 @@
 -- Bounded, main-thread presentation. Queue only IDs, resolve before every use.
 local function object(id) return level.object_by_id(id) end
 local function now() return time_continual() end
+-- profile_timer measures elapsed timestamp-counter microseconds inside a frame.
+-- time_continual is a frame snapshot; it cannot enforce a sub-frame budget.
+local function budget_start()
+    if not profile_timer then return nil end -- count ceilings remain the fallback
+    local timer=profile_timer();timer:start();return timer
+end
+local function budget_expired(timer)
+    if not timer then return false end
+    timer:stop();local elapsed=timer:time();timer:start()
+    return elapsed>=3000
+end
 local project, install_search
 function category(obj,kind,ignore)
     -- Active FDDA ParseInventory excludes this animation-only placeholder.
@@ -108,13 +119,13 @@ function step(inv)
     local job=s and s.build
     if not job then return end
     if job.generation~=s.generation then cc.deferred=false;s.build=nil;return end
-    local started=now()
+    local budget=budget_start()
     if job.sort then
         for i=1,192 do
             local ok,value=coroutine.resume(job.sort)
             if not ok then error(value) end
             if coroutine.status(job.sort)=="dead" then job.ids=value;job.sort=nil;break end
-            if now()-started>=3 then return end
+            if budget_expired(budget) then return end
         end
         if job.sort then return end
     end
@@ -165,7 +176,7 @@ function step(inv)
             if job.weighted and cell and cell.area then job.last_y,job.last_x=cell.area.y,cell.area.x end
             cc.deferred=true
         end
-        if now()-started>=3 then break end
+        if budget_expired(budget) then break end
     end
     cc.IsFreeRoom,cc.sort_method=room,method
     cc.ignore_scroll=false
