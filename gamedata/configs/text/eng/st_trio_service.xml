@@ -178,4 +178,7 @@
   <string id="st_trio_service_donor_required"><text>Choose a donor artifact.</text></string>
   <string id="st_trio_service_donor_heading"><text>Donor artifact</text></string>
   <string id="st_trio_service_partial_error"><text>Failed. Some materials were already consumed.</text></string>
+  <string id="st_trio_service_charge"><text>Charge</text></string>
+  <string id="st_trio_service_charging"><text>Charging</text></string>
+  <string id="st_trio_service_recovery"><text>Restoration</text></string>
 </string_table>

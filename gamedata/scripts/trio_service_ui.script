@@ -4,6 +4,7 @@ local function tr(key)
 end
 local function pct(n)
     if n == nil then return "-" end
+    n=trio_service_logic.display_percent(n/100)
     return string.format(math.abs(n-math.floor(n+0.5)) < 0.005 and "%.0f%%" or "%.1f%%", n)
 end
 local function state(n)
@@ -24,7 +25,7 @@ local function stock(row,kind)
     end
     if kind == "bonus" and not IsItem("part",row.sec) then return "1 " .. tr("pcs") end
     local condition = row.display or (row.cond or 0) * 100
-    return tr("condition") .. " " .. state(condition)
+    return tr((row.category=="devices" or (item_device and row.sec==item_device.device_battery)) and "charge" or "condition") .. " " .. state(condition)
 end
 local function find(rows, id, part)
     for _, row in ipairs(rows or {}) do
@@ -227,7 +228,10 @@ function TrioServicePanel:fill(kind, rows)
         local obj = get_object_by_id(row.id)
         if obj then
             local idx = cc:AddItem(obj,nil,kind=="bonus" and row.gain or nil)
-            if idx and cc.cell[idx] then cc.cell[idx]._trio_gain=nil; cc.cell[idx]:Add_CustomText(nil) end
+            if idx and cc.cell[idx] then
+                local cell=cc.cell[idx];cell._trio_gain=nil
+                if cell._trio_bonus_text then cell._trio_bonus_text:Show(false);cell._trio_bonus_bg:Show(false) end
+            end
             if idx and not row.available and cc.cell[idx] then
                 cc.cell[idx].ico:SetTextureColor(GetARGB(120,160,150,140))
             end
@@ -241,13 +245,37 @@ function TrioServicePanel:fill(kind, rows)
     if kind=="bonus" then self:bonus_labels() end
 end
 function TrioServicePanel:bonus_labels()
-    local cc=self.CC.bonus
-    for _,ci in pairs(cc.cell) do
-        if ci:IsShown() and ci.flags.info~=nil then
+    for _,ci in pairs(self.CC.bonus.cell) do
+        local visible=ci.ID and ci:IsShown() and ci.flags.info~=nil
+        if visible then
+            if not ci._trio_bonus_text then
+                ci._trio_bonus_bg=self.xml:InitStatic("bonus_badge:bg",ci.cell)
+                ci._trio_bonus_text=self.xml:InitTextWnd("bonus_badge:text",ci.cell)
+            end
             local gain=ci.flags.info
-            if ci._trio_gain~=gain or not ci.ctxt or not ci.ctxt:IsShown() then
-                ci:Add_CustomText("+" .. tostring(gain),nil,nil,utils_xml.get_color("pda_blue",true),GetFontSmall())
+            if ci._trio_gain~=gain or not ci._trio_bonus_text:IsShown() then
+                ci._trio_bonus_text:SetText("+" .. tostring(gain))
+                ci._trio_bonus_text:AdjustWidthToText()
+                ci._trio_bonus_bg:SetWndSize(vector2():set(ci._trio_bonus_text:GetWidth()+4,18))
+                ci._trio_bonus_bg:Show(true);ci._trio_bonus_text:Show(true)
                 ci._trio_gain=gain
+            end
+        elseif ci._trio_bonus_text then
+            ci._trio_bonus_text:Show(false);ci._trio_bonus_bg:Show(false)
+        end
+    end
+end
+function TrioServicePanel:grid_percentages()
+    -- Touch only the condition text of cells owned by this service panel.
+    -- Preserve native condition bars, dots, charge counters and other overlays.
+    for _,cc in pairs(self.CC) do
+        for _,ci in pairs(cc.cell) do
+            if ci.ID and ci:IsShown() and ci.cond_text and ci.cond_text:IsShown() then
+                local row=self.inv.items[ci.ID]
+                if row and row.uses==nil then
+                    local text=pct(trio_service_logic.display_percent(row.cond))
+                    if ci.cond_text:GetText()~=text then ci.cond_text:SetText(text) end
+                end
             end
         end
     end
@@ -260,7 +288,11 @@ function TrioServicePanel:detail(kind, row)
     d.source:SetText(source(row))
     d.stock:SetText(stock(row,kind))
     local effect = ""
-    if row and kind == "tool" and row.available then effect = tr("gain") .. " +" .. pct(row.gain) end
+    if row and kind == "tool" and row.available then
+        if self.v.operation=="battery" or (item_device and row.sec==item_device.device_battery) then effect=tr("charging") .. " +" .. pct(row.gain)
+        elseif row.sec=="itm_artefactskit" then effect=tr("recovery")
+        else effect=tr("gain") .. " +" .. pct(row.gain) end
+    end
     if row and kind == "bonus" and row.gain then effect = utils_xml.get_color("pda_blue") .. tr("bonus_gain") .. " +" .. pct(row.gain) end
     d.effect:SetText(effect)
     local reason = row and row.reason and row.reason ~= "ok" and tr(row.reason) or ""
@@ -279,8 +311,12 @@ end
 function TrioServicePanel:summary(v,completed)
     local lines = {}
     if v.before then
-        local result = tr("condition") .. " " .. state(v.before) .. " > " .. state(v.after)
+        local before=v.display_before or v.before
+        local after=v.ok and v.after or before
+        local device=v.operation=="battery" or self.category=="devices"
+        local result = tr(device and "charge" or "condition") .. " " .. state(before) .. " > " .. state(after)
         if v.part_before then result = result .. " | " .. tr("part") .. " " .. state(v.part_before) .. " > " .. state(v.part_after)
+        elseif v.operation=="melter" then result=result .. " | " .. tr("recovery")
         elseif v.bonus>0 then result = result .. "   +" .. pct(v.base) .. "  " .. utils_xml.get_color("pda_blue") .. tr("bonus_gain") .. " +" .. pct(v.bonus) end
         lines[#lines+1] = result
     end
@@ -361,6 +397,7 @@ function TrioServicePanel:render()
         self:detail(kind,find(rows,self.sel[kind]))
     end
     if has_parts then self.details.bonus.icon:Show(false) end
+    self:grid_percentages()
     self.confirm_button:Enable((v.ok or self.receipt ~= nil) and not self.pending)
     self:show_summary(self.receipt or self:summary(v))
     self:update_focus()
@@ -529,6 +566,7 @@ function TrioServicePanel:Update()
             end
         end
     end
+    self:grid_percentages()
     if self.keyboard_active then
         local kind = self:zones()[self.focus]
         local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or kind == "bonus" and self.v.bonuses or {}

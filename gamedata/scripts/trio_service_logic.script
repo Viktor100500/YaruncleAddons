@@ -13,6 +13,13 @@ local function eq(a,b)
 end
 local function limit(x,a,b) return math.max(a,math.min(b,x)) end
 -- Per-view cache: ini is read once per section/key, not once per inventory pair.
+-- Display only: collapse float32 noise near a whole percent. Native ceil,
+-- floor, thresholds and repair/melter arithmetic below remain untouched.
+function display_percent(condition)
+    local percent=condition*100
+    local whole=math.floor(percent+0.5)
+    return math.abs(percent-whole)<0.00001 and whole or percent
+end
 local cache={}
 local function cached(kind,sec,key,read)
     cache[kind]=cache[kind] or {}; cache[kind][sec]=cache[kind][sec] or {}
@@ -234,7 +241,7 @@ function view(inv,sel)
             end
             local candidate=row_with(r,available,reason,lo,hi)
             candidate.category=cat
-            candidate.display=is_wpo(inv,r) and r.cond*100 or math.ceil(r.cond*100)
+            candidate.display=display_percent(r.cond)
             v.targets[#v.targets+1]=candidate
         end
     end
@@ -242,6 +249,7 @@ function view(inv,sel)
     local target=inv.items[sel.target]
     if not target then return v end
     v.before=math.ceil(target.cond*100); v.after=v.before
+    v.display_before=display_percent(target.cond)
     if category(inv,target)=="artifacts" and not target_types[repair_type(target.sec)] then
         v.reason="artifact_unavailable"; return v
     end

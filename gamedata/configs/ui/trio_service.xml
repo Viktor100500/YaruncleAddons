@@ -171,4 +171,8 @@
     <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c">st_trio_service_back</text>
     <texture>ui_button_ordinary</texture>
   </back>
+  <bonus_badge>
+    <bg x="1" y="1" width="30" height="18" stretch="1"><texture a="235">ui_item_count_back</texture></bg>
+    <text x="3" y="1" width="28" height="18"><text font="letterica16" align="l" vert_align="c" r="255" g="240" b="170" /></text>
+  </bonus_badge>
 </w>

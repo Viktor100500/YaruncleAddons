@@ -517,4 +517,65 @@ end)
 pass("throwable bolt is not a service context target",function()
     assert(not service.supports("bolt"));assert(service.supports("prt_w_bolt_6"))
 end)
+pass("display float32 noise is normalized without changing native melter arithmetic",function()
+    near(service.display_percent(.98000001907349),98)
+    near(service.display_percent(.10000000149012),10)
+    near(service.display_percent(.20000000298023),20)
+    near(service.display_percent(.821),82.1)
+    reset();object(10,"af_medusa",.20000000298023,0)
+    object(11,"itm_artefactskit",1,0,4);object(12,"af_medusa",.6700000166893,0)
+    local v=preview({target=10,tool=11,bonus=12})
+    assert(v.ok and v.before==21 and v.display_before==20 and v.after==88)
+    assert(service.commit(service.scan(90),v.plan));near(world[10].c,.88)
+end)
+local function panel_env()
+    local env=setmetatable({CUIScriptWnd={},trio_service_logic=service,
+        utils_xml={get_color_con=function() return "" end,get_color=function() return "" end},
+        vector2=function() return {set=function(self,x,y) self.x=x;self.y=y;return self end} end,
+        game={translate_string=function(k) return k end}},{__index=_G})
+    env.class=function(name) return function() env[name]={} end end
+    local path=script:gsub("trio_service_logic%.script$","trio_service_ui.script")
+    setfenv(assert(loadfile(path)),env)()
+    return env
+end
+pass("service summary distinguishes charge and native artifact restoration",function()
+    local env=panel_env()
+    local p=setmetatable({inv={items={}},category="devices"},{__index=env.TrioServicePanel})
+    local text=p:summary({before=10.000000149012,display_before=10,after=89.999997615814,operation="battery",bonus=0,cost={},ok=true})
+    assert(text:find("st_trio_service_charge 10%% > 90%%") and not text:find("st_trio_service_condition"))
+    text=p:summary({before=11,display_before=10,after=11,bonus=0,cost={},ok=false,reason="no_tool"})
+    assert(text:find("st_trio_service_charge 10%% > 10%%") and not text:find("> 11%%"))
+    p.category="artifacts"
+    text=p:summary({before=21,display_before=20,after=88,operation="melter",base=0,bonus=67,cost={},ok=true,artifact_recipe=true})
+    assert(text:find("20%% > 88%%") and text:find("st_trio_service_recovery") and not text:find("+0%%"))
+end)
+pass("service badge owns separate controls and preserves native overlays",function()
+    local env=panel_env()
+    local function control()
+        return {shown=false,Show=function(self,b) self.shown=b end,SetText=function(self,t) self.text=t end,
+            IsShown=function(self) return self.shown end,AdjustWidthToText=function(self) self.width=#self.text*7 end,
+            GetWidth=function(self) return self.width end,SetWndSize=function(self,v) self.width=v.x;self.height=v.y end}
+    end
+    local ci={ID=4,flags={info=8},cell={},ctxt=control(),cond_text=control(),IsShown=function() return true end}
+    ci.ctxt.text="native other icon";ci.cond_text.text="70%"
+    local p=setmetatable({CC={bonus={cell={ci}}},xml={
+        InitStatic=function(_,path) assert(path=="bonus_badge:bg");return control() end,
+        InitTextWnd=function(_,path) assert(path=="bonus_badge:text");return control() end}},{__index=env.TrioServicePanel})
+    p:bonus_labels()
+    assert(ci._trio_bonus_text.text=="+8" and ci._trio_bonus_text.shown and ci._trio_bonus_bg.width==18)
+    assert(ci.ctxt.text=="native other icon" and ci.cond_text.text=="70%")
+    ci.flags.info=.5;p:bonus_labels();assert(ci._trio_bonus_text.text=="+0.5")
+    ci.flags.info=nil;p:bonus_labels();assert(not ci._trio_bonus_text.shown and not ci._trio_bonus_bg.shown)
+end)
+pass("service grid normalizes visible snapshot text without world reads or charge overwrite",function()
+    local env=panel_env();env.get_object_by_id=function() error("unexpected world lookup") end
+    local writes=0
+    local function text(value) return {value=value,IsShown=function() return true end,
+        GetText=function(self) return self.value end,SetText=function(self,v) self.value=v;writes=writes+1 end} end
+    local cell={ID=1,IsShown=function() return true end,cond_text=text("99%")}
+    local charge={ID=2,IsShown=function() return true end,cond_text=text("4 charges")}
+    local p=setmetatable({CC={target={cell={cell,charge}}},inv={items={[1]={cond=.98000001907349},[2]={uses=4,cond=1}}}},{__index=env.TrioServicePanel})
+    p:grid_percentages();assert(cell.cond_text.value=="98%" and charge.cond_text.value=="4 charges" and writes==1)
+    p:grid_percentages();assert(writes==1)
+end)
 print("Service logic and dialog checks passed; engine/UI/network require separate acceptance")

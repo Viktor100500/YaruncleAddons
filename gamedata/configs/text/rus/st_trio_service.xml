@@ -178,4 +178,7 @@
   <string id="st_trio_service_donor_required"><text>Выберите артефакт-донор.</text></string>
   <string id="st_trio_service_donor_heading"><text>Артефакт-донор</text></string>
   <string id="st_trio_service_partial_error"><text>Сбой. Часть материалов уже израсходована.</text></string>
+  <string id="st_trio_service_charge"><text>Заряд</text></string>
+  <string id="st_trio_service_charging"><text>Зарядка</text></string>
+  <string id="st_trio_service_recovery"><text>Восстановление</text></string>
 </string_table>
