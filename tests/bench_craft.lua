@@ -54,7 +54,7 @@ function alife_create_item(sec,owner,data) outputs[#outputs+1]={sec=sec,owner=ow
 game={translate_string=function(s) return s end}
 zz_item_artefact={arti_min_eff=20,arti_max_eff=90}
 ui_mcm={get=function() return true end}
-ui_workshop={UIWorkshopCraft={InitControls=noop,On_CC_Mouse1=noop,Reset=noop,ListItems=noop,Update=noop,OnKeyboard=noop,Close=noop},UIWorkshopRepair={},UIWorkshopUpgrade={}}
+ui_workshop={workshop_toolkits={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'},UIWorkshopCraft={InitControls=noop,On_CC_Mouse1=noop,Reset=noop,ListItems=noop,Update=noop,OnKeyboard=noop,Close=noop},UIWorkshopRepair={},UIWorkshopUpgrade={}}
 CreateTimeEvent=noop; random_number=function() return 1 end
 game_statistics={increment_statistic=noop}; game_achievements={has_achievement=function() return false end}
 actor_effects={play_item_fx=noop}; news_manager={send_tip=noop}
@@ -388,4 +388,63 @@ pass('highlight candidate preview is distinct and cannot mutate confirmed pins',
  assert(text:find('candidate_plan',1,true) and text:find('67%',1,true),text)
  assert(p.cost[1].item.id==1 and next(w._bench_pins)==nil)
 end)
-print('30 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')
+local real_sections={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'}
+local file=assert(io.open(root..'/GAMMA/mods/471- Craft From Stashes - tetrider/gamedata/scripts/zzzzzz_ui_workshop_nearby_stashes.script'))
+local source=file:read('*a');file:close()
+local update=assert(source:match('(function ui_workshop.UIWorkshopCraft:UpdateItem.-)%-%- Monkey patch UIWorkshopUpgrade'))
+local warning
+local gate_env=setmetatable({ui_workshop={UIWorkshopCraft={}},SetTip=function(_,key) warning=key end},{__index=_G})
+setfenv(assert(loadstring(update)),gate_env)()
+local function native_window()
+ ui_workshop.workshop_toolkits=real_sections;native_env.workshop_toolkits=real_sections
+ utils_obj={play_sound=noop};utils_xml={set_icon=noop};GetARGB=function() return 0 end
+ local function widget()
+  return {Show=noop,SetText=noop,SetTextColor=noop,Enable=function(s,v) s.enabled=v end}
+ end
+ local r={sec='ammo_out',tool=5,rsp='ammo_recipe'}
+ local w=setmetatable({owner={stashId=90,toolkits_state={[5]=false}},toolkits_workshop={},toolkits_state={[5]=false},
+  recipes={[1]={[1]=r}},recipes_items={ammo_recipe=true},last_type=1,last_idx=1,_bench_ui={open=false},_bench_pins={},
+  CC={list={cell={{flags={info=1}}},scroll_pos=17,Scroll_SetPos=function(s,p) s.scroll_pos=p end}},
+  UpdateItem=gate_env.ui_workshop.UIWorkshopCraft.UpdateItem,btn_craft=widget(),IsShown=function() return true end}, {__index=ui_workshop.UIWorkshopCraft})
+ for _,k in ipairs({'itm_line','itm_b','itm_name','itm_num','itm_ico','itm_line_c'}) do w[k]={} for n=1,4 do w[k][n]=widget() end end
+ for _,k in ipairs({'cap_components','itm_line_r1','itm_line_r3','itm_b_r','itm_name_r','itm_num_r','itm_ico_r','itm_ico_temp_r','cap_r','itm_name_t','itm_b_t','itm_ico_t','itm_ico_temp_t'}) do w[k]=widget() end
+ return w
+end
+pass('native GAMMA craft admits newly accessible stash toolkit and revokes it without losing scroll',function()
+ local w=native_window();w:On_CC_Mouse1('list',1)
+ assert(not w.craft_allow_r and w._bench_reason=='workshop_tool' and warning=='craft_warning_3')
+ object(40,'itm_ammokit',1,91);hook.refresh(w)
+ assert(w.craft_allow_r and not w._bench_reason and w.btn_craft.enabled and w.CC.list.scroll_pos==17)
+ assert(w.owner.toolkits_state[5]==false and world[40].owner==91)
+ world[40]=nil;w:Craft();assert(#outputs==0 and #debits==0 and w._bench_reason=='workshop_tool')
+ hook.refresh(w)
+ assert(not w.craft_allow_r and w._bench_reason=='workshop_tool' and not w.btn_craft.enabled and warning=='craft_warning_3')
+end)
+pass('inaccessible pending or depleted stash toolkit never satisfies native gate',function()
+ local w=native_window();object(40,'itm_ammokit',1,91)
+ local scan=trio_nearby_storage.scan
+ trio_nearby_storage.scan=function() return {items={},by_id={}} end
+ w:On_CC_Mouse1('list',1);assert(not w.craft_allow_r)
+ trio_nearby_storage.scan=scan
+ XrrSessionActive=true;XrrWorld=function() return {IsItemIntentPending=function(_,id) return id==40 end} end
+ hook.refresh(w);assert(not w.craft_allow_r);XrrSessionActive=false
+ info.itm_ammokit={uses=5};world[40].uses=0
+ hook.refresh(w);assert(not w.craft_allow_r)
+ info.itm_ammokit=nil;world[40].uses=nil;hook.refresh(w);assert(w.craft_allow_r)
+end)
+pass('technician workshop provisions and native higher-tier boundaries remain intact',function()
+ local w=native_window();w.toolkits_workshop[5]=true;w:On_CC_Mouse1('list',1);assert(w.craft_allow_r)
+ w.toolkits_workshop={};object(40,'itm_expertkit',1,91);hook.refresh(w);assert(not w.craft_allow_r)
+ local inv=logic.scan(90);local state=logic.toolkits(inv,{})
+ assert(state[1] and state[2] and state[3] and not state[4] and not state[5] and not state[6])
+ state=logic.toolkits({items={}},{[3]=true,[5]=true})
+ assert(state[1] and state[2] and state[3] and state[5] and not state[6])
+end)
+pass('refreshing toolkit flags does not override native material permission or result count',function()
+ local w=native_window();object(40,'itm_ammokit',1,91);w:On_CC_Mouse1('list',1)
+ assert(w.craft_allow_r and w.craft_item_r[2]==15)
+ w.craft_allow_r=nil;w.craft_allow[1]=false
+ w:UpdateItem(nil,'ammo_out',1,true,5,'itm_ammokit')
+ assert(not w.craft_allow_r and not w.btn_craft.enabled and warning=='craft_warning_4')
+end)
+print('34 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')

@@ -23,6 +23,23 @@ function scan(stash)
     for _,o in ipairs(snap.items) do add(nil,o) end
     return inv
 end
+-- Same toolkit tiers as GAMMA UIWorkshop:Reset, refreshed from the shared
+-- accessible inventory. Built-in workshop/technician provisions stay trusted.
+function toolkits(inv,provided)
+    local have,state={},{}
+    for _,r in pairs(inv.items) do
+        if (r.uses==nil or r.uses>0) and (r.rounds==nil or r.rounds>0) then have[r.sec]=true end
+    end
+    local sections=ui_workshop.workshop_toolkits or {}
+    for i,sec in ipairs(sections) do
+        local present=(provided or {})[i] or have[sec] or false
+        if i<=2 and not present then
+            for j=i+1,3 do if (provided or {})[j] or have[sections[j]] then present=true;break end end
+        end
+        state[i]=not not present
+    end
+    return state
+end
 function candidates(inv,sec,result)
     local rows={}
     for _,r in pairs(inv.items) do if r.sec==sec then rows[#rows+1]=r end end

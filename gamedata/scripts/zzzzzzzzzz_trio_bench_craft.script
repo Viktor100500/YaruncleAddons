@@ -13,17 +13,23 @@ local function notice(w,reason)
     if reason then w.btn_craft:Enable(false) end
     trio_bench_craft_ui.paint(w)
 end
-local function build(w)
+local function toolkit_snapshot(w)
+    local inv=trio_bench_craft_logic.scan(stash(w))
+    w.toolkits_state=trio_bench_craft_logic.toolkits(inv,w.toolkits_workshop)
+    return inv
+end
+local function build(w,inv)
     local recipe=w.recipes[w.last_type] and w.recipes[w.last_type][w.selected_index]
     if not recipe then return end
     local key=tostring(w.last_type)..":"..tostring(w.selected_index)
     if key~=w._bench_key then w._bench_pins={}; w._bench_key=key end
     w._bench_recipe=recipe
-    w._bench_inv=trio_bench_craft_logic.scan(stash(w))
+    w._bench_inv=inv or toolkit_snapshot(w)
     local p,reason=trio_bench_craft_logic.plan(w._bench_inv,recipe,w._bench_pins)
     w._bench_plan=p
     w._bench_done=nil
     if not reason and p.missing then reason="missing" end
+    if not reason and not w.toolkits_state[recipe.tool] then reason="workshop_tool" end
     if not create then reason="handler" end
     notice(w,reason)
     if w._bench_ui.open then w.btn_craft:Enable(false) end
@@ -31,6 +37,7 @@ end
 function refresh(w)
     if not w._bench_recipe or w._bench_tx then return end
     local pos=w.CC.list.scroll_pos
+    local inv=toolkit_snapshot(w)
     if w.last_idx then
         w.craft_item_r,w.craft_allow_r,w.selected_index=nil,nil,nil
         native.select(w,"list",w.last_idx)
@@ -40,7 +47,7 @@ function refresh(w)
         end
     end
     w.CC.list:Scroll_SetPos(pos or 0)
-    build(w)
+    build(w,inv)
 end
 -- The old per-frame count is not copied: keep GAMMA UpdateItem's unlocks,
 -- inventory count and toolkit checks; our assignment may only veto creation.
@@ -50,8 +57,9 @@ local function selected(w,cont,idx)
     w._bench_plan,w._bench_recipe,w._bench_reason=nil,nil,nil
     w.craft_item_r,w.craft_allow_r,w.selected_index=nil,nil,nil
     w.btn_craft:Enable(false)
+    local inv=toolkit_snapshot(w)
     local r=native.select(w,cont,idx)
-    if w.craft_item_r then build(w) else trio_bench_craft_ui.paint(w) end
+    if w.craft_item_r then build(w,inv) else trio_bench_craft_ui.paint(w) end
     return r
 end
 local function owned(id,sec,owner)
@@ -152,14 +160,8 @@ local function recipe_key(r)
     return key
 end
 local function tool_ready(w,recipe,inv)
-    local idx=recipe and recipe.tool
-    if not idx then return false end
-    for n=idx,(idx<=2 and 3 or idx) do
-        if (w.toolkits_workshop or {})[n] then return true end
-        local sec=(ui_workshop.workshop_toolkits or {})[n]
-        for _,r in pairs(inv.items) do if r.sec==sec then return true end end
-    end
-    return false
+    w.toolkits_state=trio_bench_craft_logic.toolkits(inv,w.toolkits_workshop)
+    return recipe and w.toolkits_state[recipe.tool] or false
 end
 local function advance(w,tx)
     if not w:IsShown() or not db.actor or not db.actor:alive() or db.actor:id()~=tx.actor
