@@ -84,6 +84,9 @@
     <string id="trio_pose_name_idle_0_idle_4">
         <text>Waiting</text>
     </string>
+    <string id="trio_pose_name_drunk_idle_0">
+        <text>Sway in place</text>
+    </string>
     <string id="trio_pose_cat_rest">
         <text>Resting</text>
     </string>

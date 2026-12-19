@@ -50,6 +50,10 @@ for _, variant in ipairs({{2,500}, {4,657}}) do
         focus_height=1.05, actions={"smoke"}, action_variants={smoke="standing"},
     })
 end
+-- state_lib.drunk_stand: a stationary full-body sway, no support or intoxication.
+add("drunk_idle_0", "standing", 91, {
+    focus_height=1.05, omf="actors\\stalker_animation.omf",
+})
 -- No intoxication callback or prop. Neighbouring sit2 transitions need visual
 -- review: hip changes by (-.159,-.066,-.015)m to this seated rest clip.
 add("drink_idle_9", "rest", 204, {

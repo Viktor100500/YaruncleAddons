@@ -174,9 +174,13 @@ for _,size in ipairs({{1280,800},{1920,1080}}) do
     w:OnButtonClick(5)
     check("back to categories",w.category==nil and #w.options==6)
     w:OnButtonClick(4)
-    check("standing variants",w.category=="standing" and #w.options==4)
+    check("standing variants",w.category=="standing" and #w.options==5)
     w:OnButtonClick(1)
     check("selected exact standing clip after close",not W.GUI and selected[#selected]=="idle_0_idle_2")
+    W.open_wheel();W.GUI:OnButtonClick(4)
+    check("sway label present",W.GUI.options[3].sector.label=="trio_pose_name_drunk_idle_0")
+    W.GUI:OnButtonClick(3)
+    check("sway selects after dialog close",not W.GUI and selected[#selected]=="drunk_idle_0")
 end
 local before=#selected
 for _,key in ipairs({G.DIK_keys.DIK_ESCAPE,G.DIK_keys.MOUSE_2}) do
