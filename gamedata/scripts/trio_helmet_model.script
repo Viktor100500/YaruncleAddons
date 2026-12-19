@@ -83,8 +83,14 @@ function apply(obj,key)
     return true
 end
 function inspect(obj)
-    if not obj then return {attached=false} end
-    local r=owned[obj:id()]
-    return {attached=r~=nil and r.obj==obj and obj:get_attachment(NAME)~=nil,
-        key=r and r.key or "0",visual=obj:get_visual_name(),name=NAME}
+    -- Looking up an old userdata must never call even id() on it. The engine
+    -- has already discarded its attachments when its object left the level.
+    for _,r in pairs(owned) do
+        if r.obj==obj and live_ref(r) then
+            local attached=obj:get_attachment(NAME)~=nil
+            return {attached=attached,key=attached and r.key or "0",
+                visual=obj:get_visual_name(),name=NAME}
+        end
+    end
+    return {attached=false,key="0",name=NAME}
 end

@@ -16,7 +16,7 @@ local function list()
     local p=XrrPlayers()
     for i=1,p:GetPeerCount() do
         local id=p:GetPeerNetidAt(i)
-        if type(id)=="string" and id:match("^%d+$") then
+        if type(id)=="string" and id~="0" and id:match("^%d+$") then
             result[id]={id=id,host=p:IsPeerHostAt(i),outfit=p:GetPeerOutfitAt(i)}
         end
     end
@@ -112,15 +112,45 @@ function update()
     for id,r in pairs(peers) do
         if not known[id] then release(r);peers[id]=nil;requests[id]=nil end
     end
+    -- Both forward and reverse identity must agree. A numeric object ID may
+    -- already belong to an NPC or another peer while PeerAvatarId catches up.
+    local avatar_ids,counts={},{}
+    for id in pairs(known) do
+        local aid=p:PeerAvatarId(id)
+        if type(aid)=="number" and aid>0 and aid<65535 then
+            avatar_ids[id]=aid;counts[aid]=(counts[aid] or 0)+1
+        end
+    end
+    local candidates,invalid={},{}
+    for id,aid in pairs(avatar_ids) do
+        local obj=counts[aid]==1 and level.object_by_id(aid) or nil
+        invalid[id]=counts[aid]~=1
+        if obj then
+            local ok,owner=pcall(function()
+                if obj==a or not clsid or not clsid.xrr_avatar
+                   or obj:clsid()~=clsid.xrr_avatar or not p:IsPlayerDummy(aid) then return nil end
+                return p:PlayerDummyPeerNetid(aid)
+            end)
+            if not ok or type(owner)~="string" or not owner:match("^%d+$")
+               or owner=="0" or owner~=id then invalid[id]=true;obj=nil end
+        end
+        candidates[id]=obj
+    end
+    -- Release every obsolete binding before creating any new attachment. This
+    -- prevents pairs() order from letting a former owner remove the new prop.
+    for id,r in pairs(peers) do
+        if r.obj and r.obj~=candidates[id] then release(r);r.received=nil end
+        if invalid[id] then r.received=nil end
+    end
     for id,info in pairs(known) do
         local r=peers[id]
         if not r then
             r={seq=-1};peers[id]=r
             send("1|q",info.host and "host" or id);snapshot(info.host and "host" or id)
         end
-        local aid=p:PeerAvatarId(id)
-        local obj=type(aid)=="number" and aid>0 and aid<65535 and level.object_by_id(aid) or nil
-        if r.obj and r.obj~=obj then release(r) end
+        local obj=candidates[id]
+        if obj and r.binding and r.binding~=obj then r.received=nil end
+        if obj then r.binding=obj end
         local fresh=r.received and now()-r.received<=LEASE
         if obj and fresh and info.outfit=="novice_outfit" then
             r.obj=obj;trio_helmet_model.apply(obj,r.key)
