@@ -6,26 +6,30 @@
     <texture>ui_button_ordinary</texture>
   </nav>
   <categories>
-    <armor x="20" y="60" width="100" height="30">
+    <armor x="20" y="60" width="90" height="30">
       <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_armor</text>
       <texture>ui_button_ordinary</texture>
     </armor>
-    <weapon x="122" y="60" width="110" height="30">
+    <weapon x="112" y="60" width="95" height="30">
       <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_weapon</text>
       <texture>ui_button_ordinary</texture>
     </weapon>
-    <weapon_parts x="234" y="60" width="205" height="30">
+    <weapon_parts x="209" y="60" width="171" height="30">
       <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_weapon_parts</text>
       <texture>ui_button_ordinary</texture>
     </weapon_parts>
-    <armor_parts x="441" y="60" width="205" height="30">
+    <armor_parts x="382" y="60" width="171" height="30">
       <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_armor_parts</text>
       <texture>ui_button_ordinary</texture>
     </armor_parts>
-    <artifacts x="648" y="60" width="107" height="30">
+    <artifacts x="555" y="60" width="99" height="30">
       <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_artifacts</text>
       <texture>ui_button_ordinary</texture>
     </artifacts>
+    <devices x="656" y="60" width="99" height="30">
+      <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_devices</text>
+      <texture>ui_button_ordinary</texture>
+    </devices>
   </categories>
   <filter>
     <check x="541" y="94" width="35" height="23" stretch="1">

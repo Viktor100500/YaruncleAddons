@@ -50,7 +50,7 @@ local function fingerprint(inv)
     return table.concat(list, "|")
 end
 
-local categories = {"armor", "weapon", "weapon_parts", "armor_parts", "artifacts"}
+local categories = {"armor", "weapon", "weapon_parts", "armor_parts", "artifacts", "devices"}
 
 class "TrioServicePanel" (CUIScriptWnd)
 function TrioServicePanel:__init(owner, back_fn) super()
@@ -127,7 +127,7 @@ function TrioServicePanel:__init(owner, back_fn) super()
     owner.dialog:AttachChild(self)
     self:Show(false)
 end
-function TrioServicePanel:open()
+function TrioServicePanel:open(target_id)
     self.epoch = self.epoch + 1
     self.active, self.pending, self.receipt = true, false, nil
     self.sel, self.cursor, self.focus, self.shift = {}, {}, 1, false
@@ -136,7 +136,14 @@ function TrioServicePanel:open()
     self.filter_check:SetCheck(false)
     self:hide_info()
     self:Show(true)
-    self:refresh(false)
+    if target_id then
+        self.sel.target=target_id
+        local inv=trio_service_logic.scan(self.owner.stashId)
+        local view=trio_service_logic.view(inv,self.sel)
+        local row=find(view.targets,target_id)
+        if row then self.category=row.category end
+        self:refresh(true,inv)
+    else self:refresh(false) end
 end
 function TrioServicePanel:close()
     self:hide_info()
@@ -152,7 +159,8 @@ end
 function TrioServicePanel:target_rows(v)
     local rows = {}
     for _,row in ipairs(v.targets or {}) do
-        if row.category == self.category and (not self.hide_unavailable or row.available) then rows[#rows+1] = row end
+        local equipped=not trio_nearby_equipped or trio_nearby_equipped.filter(self.owner,get_object_by_id(row.id))
+        if row.category == self.category and equipped and (not self.hide_unavailable or row.available) then rows[#rows+1] = row end
     end
     return rows
 end
@@ -218,7 +226,8 @@ function TrioServicePanel:fill(kind, rows)
     for _, row in ipairs(rows or {}) do
         local obj = get_object_by_id(row.id)
         if obj then
-            local idx = cc:AddItem(obj)
+            local idx = cc:AddItem(obj,nil,kind=="bonus" and row.gain or nil)
+            if idx and cc.cell[idx] then cc.cell[idx]._trio_gain=nil; cc.cell[idx]:Add_CustomText(nil) end
             if idx and not row.available and cc.cell[idx] then
                 cc.cell[idx].ico:SetTextureColor(GetARGB(120,160,150,140))
             end
@@ -229,6 +238,19 @@ function TrioServicePanel:fill(kind, rows)
     if pos and pos>0 then cc:Scroll_SetPos(pos) end
     cc:Show(true)
     cc:On_Select(cc:GetCell_ID(self.sel[kind],true) or false)
+    if kind=="bonus" then self:bonus_labels() end
+end
+function TrioServicePanel:bonus_labels()
+    local cc=self.CC.bonus
+    for _,ci in pairs(cc.cell) do
+        if ci:IsShown() and ci.flags.info~=nil then
+            local gain=ci.flags.info
+            if ci._trio_gain~=gain or not ci.ctxt or not ci.ctxt:IsShown() then
+                ci:Add_CustomText("+" .. tostring(gain),nil,nil,utils_xml.get_color("pda_blue",true),GetFontSmall())
+                ci._trio_gain=gain
+            end
+        end
+    end
 end
 function TrioServicePanel:detail(kind, row)
     if self.drawn[kind] == (row or false) then return end
@@ -387,7 +409,7 @@ function TrioServicePanel:confirm()
     end
     if not self.v.ok then return end
     local fresh = trio_service_logic.scan(self.owner.stashId)
-    if fingerprint(fresh) ~= self.signature then
+    if not trio_service_logic.validate(fresh,self.v.plan) then
         self.receipt = tr("changed")
         self:refresh(false,fresh)
         return
@@ -415,7 +437,7 @@ end
 function TrioServicePanel:update_focus()
     local zones = self:zones()
     for i,kind in ipairs(zones) do
-        if self.headings[kind] then self.headings[kind]:SetText((self.keyboard_active and self.focus == i and "> " or "") .. tr(kind .. "_heading")) end
+        if self.headings[kind] then self.headings[kind]:SetText((self.keyboard_active and self.focus == i and "> " or "") .. tr(kind=="bonus" and self.v.operation=="melter" and "donor_heading" or (kind .. "_heading"))) end
     end
     self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr(self.receipt and "continue" or "confirm"))
     self.back_button:TextControl():SetText((self.keyboard_active and self.focus == 5 and "> " or "") .. tr("back"))
@@ -495,6 +517,7 @@ function TrioServicePanel:Update()
             self:refresh(false,inv)
         else self.next_scan = time_global()+1000 end
     end
+    self:bonus_labels() -- includes cells newly exposed by scrolling
     local info_hover = false
     for kind,cc in pairs(self.CC) do
         if cc:IsShown() then

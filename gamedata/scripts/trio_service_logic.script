@@ -40,7 +40,11 @@ local function field(sec,key)
     return cached("string",sec,key,function() return ini_sys:r_string_ex(sec,key) end) or ""
 end
 local armor_parts={fabrics=true,ballistic=true,retardants=true,outfit_exoskeleton=true}
+local function device(sec)
+    return item_device and item_device.dev_consumption and item_device.dev_consumption[sec] ~= nil
+end
 local function category(inv,row)
+    if device(row.sec) then return "devices" end
     local sec,typ=row.sec,repair_type(row.sec)
     local kind,cls=field(sec,"kind"),field(sec,"class")
     if IsItem("artefact",sec) or cls=="ARTEFACT" or cls=="SCRPTART" or kind=="i_arty" or kind=="i_arty_junk" then return "artifacts" end
@@ -80,18 +84,12 @@ function scan(stashId)
         end
     end
     db.actor:iterate_inventory(function(_,obj) add(obj,"actor") end)
-    local function box(id,source)
-        local obj = get_object_by_id(id)
-        if obj and obj:clsid() == clsid.inventory_box_s then
-            obj:iterate_inventory_box(function(_,item) add(item,source) end)
-        end
-    end
-    if stashId then box(stashId,"workshop") end
-    local range = ui_mcm and ui_mcm.get("craft_from_stashes/range") or 10
-    inv.range = range
-    if GetStashesInRange then
-        for _,id in pairs(GetStashesInRange(range)) do
-            if id ~= stashId then box(id,"stash") end
+    -- All consumers share the same distance, linked-box and access gates.
+    inv.storage = trio_nearby_storage.scan(stashId)
+    inv.range = inv.storage.range
+    for _,source in ipairs(inv.storage.sources) do
+        for _,obj in ipairs(source.items) do
+            add(obj,source.id==stashId and "workshop" or "stash")
         end
     end
     return inv
@@ -133,7 +131,23 @@ local function wpo_tool(inv,target,part,tool)
     end
     return true,"ok",tool.sec==map[1] and 60 or 0,97
 end
+local function melter(target,tool)
+    return tool.sec=="itm_artefactskit" and list(tool.sec,"repair_only")[repair_type(target.sec)]
+end
 local function compatible(inv,target,part,tool)
+    if device(target.sec) then
+        if not item_device or tool.sec~=item_device.device_battery or target.id==tool.id then return false,"incompatible" end
+        if tool.cond<target.cond then return false,"battery_weaker" end
+        if tool.cond<=0 then return false,"exhausted" end
+        return true,"ok",0,100
+    end
+    if melter(target,tool) then
+        if not tool.uses or tool.uses<=1 then return false,"melter_charge" end
+        local c,lo,hi=math.ceil(target.cond*100),num(tool.sec,"repair_min_condition",0)*100,num(tool.sec,"repair_max_condition",0)*100
+        if c<lo then return false,"below_min",lo,hi end
+        if c>hi then return false,"above_max",lo,hi end
+        return true,"ok",lo,hi
+    end
     if is_wpo(inv,target) then return wpo_tool(inv,target,part,tool) end
     return ordinary(target,tool)
 end
@@ -142,6 +156,15 @@ local function row_with(r,ok,reason,lo,hi)
     return row
 end
 local function bonus_gain(target,tool,b)
+    if melter(target,tool) then
+        if b.id==target.id or b.id==tool.id or not usable(b) then return nil end
+        local same=b.sec==target.sec
+        local junk=field(b.sec,"kind")=="i_arty_junk" and field(target.sec,"kind")=="i_arty_junk"
+        if not (same or junk) or not ((flag(tool.sec,"repair_parts_match") and same) or list(tool.sec,"repair_parts_sections")[b.sec]) then return nil end
+        local value=b.cond+(game_achievements.has_achievement("mechanized_warfare") and 0.02 or 0)
+        value=limit(math.floor(value*100),0,98)
+        return same and value or limit(math.floor(value/3),0,98)
+    end
     if not flag(tool.sec,"repair_use_parts") or b.id==target.id or b.id==tool.id or not usable(b) then return nil end
     local value
     if flag(tool.sec,"repair_parts_match") and b.sec==target.sec then value=b.cond
@@ -161,7 +184,7 @@ function view(inv,sel)
     local wpo_sections={}
     for _,map in pairs(kits) do for _,sec in ipairs(map) do wpo_sections[sec]=true end end
     for sec in pairs(catalog) do
-        if ordinary_tool(sec) then
+        if ordinary_tool(sec) or sec=="itm_artefactskit" then
             for typ in pairs(list(sec,"repair_only")) do target_types[typ]=true end
         end
     end
@@ -174,7 +197,7 @@ function view(inv,sel)
             tools_by_sec[r.sec]=tools_by_sec[r.sec] or {}; table.insert(tools_by_sec[r.sec],r)
             if usable(r) then cleaners[r.sec]=true end
         end
-        if catalog[r.sec] and ordinary_tool(r.sec) then
+        if catalog[r.sec] and (ordinary_tool(r.sec) or r.sec=="itm_artefactskit") then
             for typ in pairs(list(r.sec,"repair_only")) do
                 tools_by_type[typ]=tools_by_type[typ] or {}; table.insert(tools_by_type[typ],r)
             end
@@ -182,6 +205,11 @@ function view(inv,sel)
     end
     local function candidates(target)
         local typ=repair_type(target.sec)
+        if device(target.sec) then
+            local result={}
+            for _,r in pairs(inv.items) do if r.sec==item_device.device_battery then result[#result+1]=r end end
+            return result
+        end
         if not is_wpo(inv,target) then return tools_by_type[typ] or {} end
         local result={}
         for _,sec in ipairs(kits[typ] or {}) do
@@ -192,7 +220,7 @@ function view(inv,sel)
     for _,r in pairs(inv.items) do
         local cat=category(inv,r)
         if cat=="artifacts" and target_types[repair_type(r.sec)] then v.artifact_recipe=true end
-        if is_wpo(inv,r) or target_types[repair_type(r.sec)] or cat=="artifacts" then
+        if is_wpo(inv,r) or target_types[repair_type(r.sec)] or cat=="artifacts" or device(r.sec) then
             local available,reason,lo,hi=false,"no_tool"
             if cat=="artifacts" and not target_types[repair_type(r.sec)] then reason="artifact_unavailable" end
             for _,tool in ipairs(candidates(r)) do
@@ -201,7 +229,7 @@ function view(inv,sel)
                         available,reason,lo,hi=compatible(inv,r,part,tool)
                         if available then break end
                     end
-                else available,reason,lo,hi=ordinary(r,tool) end
+                else available,reason,lo,hi=compatible(inv,r,nil,tool) end
                 if available then break end
             end
             local candidate=row_with(r,available,reason,lo,hi)
@@ -232,11 +260,11 @@ function view(inv,sel)
     for _,tool in ipairs(candidates(target)) do
         local map=kits[wanted]
         local fits = wpo and map and (tool.sec==map[1] or tool.sec==map[2]) or
-            (not wpo and ordinary_tool(tool.sec) and list(tool.sec,"repair_only")[wanted])
+            (not wpo and ((ordinary_tool(tool.sec) and list(tool.sec,"repair_only")[wanted]) or melter(target,tool) or (device(target.sec) and tool.sec==item_device.device_battery)))
         if fits and tool.id~=target.id then
             local ok,reason,lo,hi=compatible(inv,target,sel.part,tool)
             local row=row_with(tool,ok,reason,lo,hi)
-            row.gain=wpo and 10 or math.floor(num(tool.sec,"repair_add_condition",0)*100)
+            row.gain=device(target.sec) and (tool.cond-target.cond)*100 or wpo and 10 or math.floor(num(tool.sec,"repair_add_condition",0)*100)
             v.tools[#v.tools+1]=row
         end
     end
@@ -257,7 +285,12 @@ function view(inv,sel)
     v.min=lo; v.max=hi; v.reason=reason
     if not ok then return v end
     local bonus=inv.items[sel.bonus]
-    if wpo then
+    local operation=device(target.sec) and "battery" or melter(target,tool) and "melter" or "repair"
+    v.operation=operation
+    if operation=="battery" then
+        if sel.bonus then v.reason="invalid_bonus"; return v end
+        v.before=target.cond*100; v.after=tool.cond*100; v.base=v.after-v.before
+    elseif wpo then
         if sel.bonus then v.reason="invalid_bonus"; return v end
         v.part_before=inv.parts[target.id][sel.part]; v.part_after=99
         v.before=target.cond*100; v.after=math.min(target.cond+0.1,0.999)*100; v.base=10
@@ -267,7 +300,7 @@ function view(inv,sel)
             local gain=bonus_gain(target,tool,b)
             if gain then
                 local old=lowest[b.sec]
-                if not old or b.cond<old.cond or (b.cond==old.cond and b.id<old.id) then
+                if not old or b.id==sel.bonus or (old.id~=sel.bonus and (b.cond<old.cond or (b.cond==old.cond and b.id<old.id))) then
                     local row=row_with(b,true,"ok"); row.gain=gain; lowest[b.sec]=row
                 end
             end
@@ -280,17 +313,18 @@ function view(inv,sel)
             if gain==nil or not allowed_bonus[sel.bonus] then v.reason="invalid_bonus"; return v end
             v.bonus=gain
         end
-        v.base=math.floor(num(tool.sec,"repair_add_condition",0)*100)
-        v.after=limit(v.before+v.base+v.bonus,0,100)
+        v.base=operation=="melter" and 0 or math.floor(num(tool.sec,"repair_add_condition",0)*100)
+        v.after=limit(v.before+v.base+v.bonus,0,operation=="melter" and 98 or 100)
         if IsItem("part",target.sec) then v.after=utils_item.get_cond_static(v.after) end
     end
-    v.cost[1]=cost(tool,true)
+    if operation=="melter" and not bonus then v.reason="donor_required"; return v end
+    v.cost[1]=operation=="battery" and {id=tool.id,before=1,after=0,unit="pcs",removed=true} or cost(tool,true)
     if bonus then v.cost[2]=cost(bonus,false) end
     v.ok=true; v.reason="ok"
     v.plan={target=copy(target),tool=copy(tool),bonus=copy(bonus),sel=copy(sel),
         parts=copy((inv.parts or {})[target.id]),wpo=wpo or false,
         before=v.before,after=v.after,part_before=v.part_before,part_after=v.part_after,
-        cost=copy(v.cost),base=v.base,bonus_gain=v.bonus}
+        cost=copy(v.cost),base=v.base,bonus_gain=v.bonus,operation=operation}
     -- nil bonus must stay nil, rather than an empty snapshot.
     if not bonus then v.plan.bonus=nil end
     return v
@@ -311,10 +345,42 @@ function validate(inv,plan,moved)
     if not eq(plan.parts,copy((inv.parts or {})[plan.target.id])) then return false,"changed" end
     local v=view(inv,plan.sel)
     if not v.ok then return false,"changed" end
-    for _,key in ipairs({"before","after","part_before","part_after","cost","base","bonus_gain","wpo"}) do
+    for _,key in ipairs({"before","after","part_before","part_after","cost","base","bonus_gain","wpo","operation"}) do
         if not eq(plan[key],v.plan[key]) then return false,"changed" end
     end
     return true,"ok"
+end
+
+-- Local TAKE notifications can precede both server parent_id and inventory
+-- enumeration. A caller polling a transfer must wait for all three views.
+function ownership_ready(id,actorId)
+    local obj=get_object_by_id(id)
+    local parent=obj and obj:parent()
+    if not parent or parent:id()~=actorId then return false end
+    if XrrSessionActive and XrrWorld then
+        local world=XrrWorld()
+        if world and world.IsItemIntentPending and world:IsItemIntentPending(id) then return false end
+    end
+    if alife_object then
+        local se=alife_object(id)
+        if not se or se.parent_id~=actorId then return false end
+    end
+    if XrrIsConnected and XrrIsConnected() and xrr_is_host_owned and xrr_is_host_owned(id) then return false end
+    local seen=false
+    db.actor:iterate_inventory(function(_,item) if item:id()==id then seen=true end end)
+    return seen
+end
+
+function supports(sec)
+    cache={}
+    if field(sec,"class")=="II_BOLT" then return false end
+    if device(sec) or IsItem("artefact",sec) then return true end
+    local typ=repair_type(sec)
+    if kits[typ] then return true end
+    for tool in pairs(GetItemList("repair") or {}) do
+        if (ordinary_tool(tool) or tool=="itm_artefactskit") and list(tool,"repair_only")[typ] then return true end
+    end
+    return false
 end
 
 function commit(inv,plan)
@@ -330,20 +396,40 @@ function commit(inv,plan)
     local objects={}
     for id in pairs(moved) do
         local obj=get_object_by_id(id)
-        if not obj or not obj:parent() or obj:parent():id()~=fresh.actor then return false,"changed" end
+        if not obj or not ownership_ready(id,fresh.actor) then return false,"changed" end
         -- The xrRazom release gate reads the server parent, not the UI parent.
         -- Refuse a stale TAKE mirror before any charge can be set to zero.
         if XrrIsConnected and XrrIsConnected() and xrr_is_host_owned(id) then return false,"changed" end
         objects[id]=obj
     end
+    local function current(id)
+        local obj=get_object_by_id(id)
+        local row=fresh.items[id]
+        local parent=obj and obj:parent()
+        if obj and row and obj:id()==id and obj:section()==row.sec and parent and parent:id()==fresh.actor then return obj end
+    end
     plan.used=true -- a repeated click/callback can never spend this plan twice
+    local undo={}
+    local target=objects[plan.target.id]
+    local target_before=target:condition()
     local success=pcall(function()
-        for i,c in ipairs(plan.cost) do
+        local target=objects[plan.target.id]
+        if plan.wpo then
+            local parts=copy(plan.parts); parts[plan.sel.part]=plan.part_after
+            item_parts.set_parts_con(plan.target.id,parts)
+        end
+        target:set_condition(plan.after/100)
+        assert(math.abs(target:condition()-plan.after/100)<0.00001,"target unchanged")
+        if plan.wpo then
+            local actual=item_parts.get_parts_con(target) or {}
+            assert(actual[plan.sel.part] and math.abs(actual[plan.sel.part]-plan.part_after)<0.00001,"part unchanged")
+        end
+        -- Prepare and verify every reversible debit before the first deletion.
+        for _,c in ipairs(plan.cost) do
             local obj=objects[c.id]
-            local left
+            local debit={cost=c,released=false}
+            undo[#undo+1]=debit
             if c.removed then
-                -- Native discharge returns 0 even when alife_release was refused.
-                -- Debit the last use first, then require explicit release acceptance.
                 if c.unit=="uses" then
                     obj:set_remaining_uses(0)
                     assert(obj:get_remaining_uses()==0,"last use unchanged")
@@ -351,34 +437,81 @@ function commit(inv,plan)
                     obj:set_condition(0)
                     assert(obj:condition()==0,"last condition unchanged")
                 end
-                assert(alife_release(obj)==true,"release refused")
-                left=0
-            elseif c.unit=="condition" then
-                local remaining=utils_item.degrade(obj,item_repair.degrade_factor or 0.2)
-                left=remaining and remaining*100
-            else left=utils_item.discharge(obj) end
-            -- No target write if the resource API did not report the agreed debit.
-            assert(left and math.abs(left-c.after)<0.00001,"resource debit failed")
-            if not c.removed then
+            else
+                local left
+                if c.unit=="condition" then
+                    local remaining=utils_item.degrade(obj,item_repair.degrade_factor or 0.2)
+                    left=remaining and remaining*100
+                else left=utils_item.discharge(obj) end
+                assert(left and math.abs(left-c.after)<0.00001,"resource debit failed")
                 local actual=c.unit=="uses" and obj:get_remaining_uses() or obj:condition()*100
                 assert(math.abs(actual-c.after)<0.00001,"resource unchanged")
             end
         end
-        local target=objects[plan.target.id]
-        if plan.wpo then
-            local parts=copy(plan.parts); parts[plan.sel.part]=plan.part_after
-            item_parts.set_parts_con(plan.target.id,parts)
+        -- A plain consumed material first, exhausted tool cleanup last. There
+        -- is no engine batch-delete transaction: a later refusal still cannot
+        -- undo an already accepted deletion, so never recreate that material.
+        for _,unit in ipairs({"pcs","uses","condition"}) do
+            for _,debit in ipairs(undo) do
+                local c=debit.cost
+                if c.removed and c.unit==unit then
+                    assert(alife_release(objects[c.id])==true,"release refused")
+                    debit.released=true
+                end
+            end
         end
-        target:set_condition(plan.after/100)
+        if plan.operation=="melter" and zz_item_artefact then zz_item_artefact.cond_t[plan.target.id]=plan.after/100 end
+
     end)
-    -- Engine mutations have no rollback. On exception stop; never retry the plan.
-    if not success then return false,"error" end
+    if not success then
+        -- Target writes are reversible and verified before any resource deletion.
+        -- Restore a partial WPO/condition write if a later native debit refuses.
+        pcall(function()
+            local target=current(plan.target.id)
+            if target then
+                if math.abs(target:condition()-plan.after/100)<0.00001 then target:set_condition(target_before) end
+                if plan.wpo then
+                    local actual=item_parts.get_parts_con(target) or {}
+                    if actual[plan.sel.part]==plan.part_after then item_parts.set_parts_con(plan.target.id,copy(plan.parts)) end
+                end
+            end
+        end)
+        -- Roll back only reversible charges still equal to our exact write.
+        -- Accepted engine deletions are irrevocable, even with a live mirror:
+        -- never recreate or retry them, since that can duplicate resources.
+        for i=#undo,1,-1 do
+            local d=undo[i];local c=d.cost
+            if not d.released then
+                pcall(function()
+                    local obj=current(c.id)
+                    if not obj then return end
+                    if c.unit=="uses" and obj:get_remaining_uses()==c.after then
+                        obj:set_remaining_uses(c.before)
+                    elseif c.unit=="condition" and math.abs(obj:condition()*100-c.after)<0.00001 then
+                        obj:set_condition(c.before/100)
+                    end
+                end)
+            end
+        end
+        return false,"error"
+    end
+    -- This native post-effect follows an accepted battery deletion. A throw
+    -- cannot turn it into a failed/retryable debit or recreate the spent cell.
+    local returned,return_error=pcall(function()
+        if plan.operation=="battery" then
+            local critical=item_device.dev_critical[plan.target.sec]
+            if critical and plan.target.cond>critical then
+                alife_create_item(item_device.device_battery,db.actor,{cond=plan.target.cond})
+            end
+        end
+    end)
+    if not returned then printf("![Trio service] spent operation; old battery return failed: %s",tostring(return_error)) end
     -- Cosmetic failures must not report a successfully spent operation as failed.
     pcall(function()
         if plan.wpo then
             if plan.target.id==zzzz_arti_jamming_repairs.current_id() then zzzz_arti_jamming_repairs.reset_cgd() end
-        else game_statistics.increment_statistic("self_repairs") end
-        local sound="interface\\inv_properties_2"
+        elseif plan.operation~="battery" then game_statistics.increment_statistic("self_repairs") end
+        local sound=plan.operation=="battery" and "interface\\inv_batt" or plan.operation=="melter" and "interface\\artefact_empower" or "interface\\inv_properties_2"
         if plan.wpo then sound=plan.part_before>=60 and "interface\\items_use\\clean_1" or "interface\\items_use\\parts_metal_1" end
         utils_obj.play_sound(sound)
         local menu=GetActorMenu()
