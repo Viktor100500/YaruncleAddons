@@ -1,0 +1,176 @@
+local function tr(k) return game.translate_string("st_trio_craft_"..k) end
+local function state(r)
+    return string.format("%.1f%%",r.cond*100)..(r.rounds and " | "..r.rounds.." "..tr("rounds") or
+        (r.uses and " | "..r.uses.." "..tr("uses") or ""))
+end
+local function describe(r)
+    return ui_item.get_sec_name(r.sec).." | "..state(r).." | "..r.source.." | #"..r.id
+end
+local function preview_text(w)
+    local p=w._bench_plan
+    if not p or not w._bench_recipe then return "" end
+    local preview=trio_bench_craft_logic.preview(p,w._bench_recipe.sec)
+    local text=ui_item.get_sec_name(w._bench_recipe.sec)..": "..tr("preview_"..preview.mode)
+    if preview.mode=="exact" then text=text..string.format(" %.2f%%",preview.condition*100)
+    elseif preview.mode=="random" then text=text.." "..preview.min.."-"..preview.max.."%" end
+    return text
+end
+local function enable_native(w,value)
+    w.list_menu:Enable(value)
+    for _,cc in pairs(w.CC) do cc.prof:Enable(value) end
+    for _,b in ipairs(w._bench_ui.hit) do b:Enable(value) end
+    w._bench_ui.salvage:Enable(value)
+    if not value then w.btn_craft:Enable(false) end
+end
+function init(w)
+    if w._bench_ui then return end
+    local xml=CScriptXmlInit(); xml:ParseFile("trio_bench_craft.xml")
+    local s={xml=xml,hit={},component={}}; w._bench_ui=s
+    s.preview=xml:InitTextWnd("preview",w)
+    s.salvage=xml:Init3tButton("salvage",w)
+    w:Register(s.salvage,"bench_salvage")
+    w:AddCallback("bench_salvage",ui_events.BUTTON_CLICKED,function() open(w,nil,true,true) end,w)
+    for n=1,4 do
+        local b=xml:Init3tButton("hit",w); s.hit[n]=b
+        b:SetWndPos(w.itm_b[n]:GetWndPos())
+        b:SetWndSize(vector2():set(w.itm_b[n]:GetWidth(),w.itm_b[n]:GetHeight()))
+        w:Register(b,"bench_component_"..n)
+        local row=n
+        s.component[n]=function()
+            local r=w._bench_plan and w._bench_plan.rows[row]
+            open(w,row,r and r.paid<r.need or false)
+        end
+        w:AddCallback("bench_component_"..n,ui_events.BUTTON_CLICKED,s.component[n],w)
+        b:Show(false)
+    end
+    s.panel=CUIScriptWnd(); xml:InitWindow("panel",0,s.panel); w:AttachChild(s.panel)
+    xml:InitStatic("background",s.panel)
+    s.title=xml:InitTextWnd("title",s.panel)
+    s.preview_panel=xml:InitTextWnd("preview_panel",s.panel)
+    s.list=xml:InitListBox("list",s.panel); s.list:ShowSelectedItem(true)
+    s.detail=xml:InitTextWnd("detail",s.panel)
+    s.choose=xml:Init3tButton("choose",s.panel)
+    s.breakdown=xml:Init3tButton("breakdown",s.panel)
+    s.mode=xml:Init3tButton("mode",s.panel)
+    s.back=xml:Init3tButton("back",s.panel)
+    for _,key in ipairs({"list","choose","breakdown","mode","back"}) do w:Register(s[key],"bench_"..key) end
+    w:AddCallback("bench_list",ui_events.LIST_ITEM_CLICKED,function() detail(w) end,w)
+    w:AddCallback("bench_choose",ui_events.BUTTON_CLICKED,function() choose(w) end,w)
+    w:AddCallback("bench_breakdown",ui_events.BUTTON_CLICKED,function() breakdown(w) end,w)
+    w:AddCallback("bench_mode",ui_events.BUTTON_CLICKED,function() open(w,s.row,not s.disassemble) end,w)
+    w:AddCallback("bench_back",ui_events.BUTTON_CLICKED,function() close(w) end,w)
+    s.panel:Show(false)
+end
+function paint(w)
+    local s=w._bench_ui
+    if not s then return end
+    local recipe=w._bench_recipe
+    for n,b in ipairs(s.hit) do b:Show(recipe and recipe[n]~=nil and w.itm_b[n]:IsShown() or false) end
+    if w._bench_tx then s.preview:SetText(tr("pending")); return end
+    if w._bench_reason then s.preview:SetText(preview_text(w).."\\n"..tr(w._bench_reason)); return end
+    local p=w._bench_plan
+    if not p or not recipe then s.preview:SetText(""); return end
+    local preview=trio_bench_craft_logic.preview(p,recipe.sec)
+    local text=ui_item.get_sec_name(w._bench_recipe.sec)..": "..tr("preview_"..preview.mode)
+    if preview.mode=="exact" then text=text..string.format(" %.2f%%",preview.condition*100)
+    elseif preview.mode=="random" then text=text.." "..preview.min.."-"..preview.max.."%" end
+    s.preview:SetText(text)
+    for n,row in pairs(p.rows) do
+        local ids={}
+        for _,id in ipairs(row.ids) do ids[#ids+1]="#"..id end
+        w.itm_name[n]:SetText(ui_item.get_sec_name(row.sec))
+    end
+end
+function close(w)
+    local s=w._bench_ui
+    if not s then return end
+    s.panel:Show(false); s.open=false
+    enable_native(w,true)
+    if w._bench_plan and not w._bench_plan.missing and not w._bench_reason and w.craft_allow_r and not w._bench_tx and not w._bench_done then w.btn_craft:Enable(true) end
+end
+function open(w,n,disassemble,ammo_only)
+    if w._bench_tx then return end
+    local s=w._bench_ui
+    local recipe=w._bench_recipe
+    if n and (not recipe or not recipe[n]) then return end
+    s.row,s.disassemble,s.open,s.ammo_only=n,disassemble,true,ammo_only
+    w._bench_inv=trio_bench_craft_logic.scan(w.stashId or w.owner.stashId)
+    local sec=n and recipe[n][1]
+    s.rows=disassemble and trio_bench_craft_logic.salvage(w._bench_inv,sec)
+        or trio_bench_craft_logic.candidates(w._bench_inv,sec,recipe.sec)
+    if ammo_only then
+        local ammo={}
+        for _,r in ipairs(s.rows) do if IsItem("ammo",r.item.sec) then ammo[#ammo+1]=r end end
+        s.rows=ammo
+    end
+    s.list:RemoveAll()
+    for i,r in ipairs(s.rows) do
+        local item=r.item or r
+        local label=describe(item)
+        if not disassemble then
+            for _,pin in ipairs((w._bench_pins or {})[n] or {}) do if pin.id==item.id then label="[*] "..label end end
+        end
+        local entry=ui_workshop.list_element(i,label)
+        entry.text:SetWndSize(vector2():set(680,23)); entry.text:SetWndRect(Frect():set(0,0,680,23))
+        s.list:AddExistingItem(entry)
+    end
+    s.title:SetText(tr(disassemble and "sources" or "instances")..(sec and ": "..ui_item.get_sec_name(sec) or ""))
+    s.detail:SetText(#s.rows==0 and tr("empty") or tr(disassemble and "select_source" or "select_instance"))
+    s.choose:Show(not disassemble); s.breakdown:Show(disassemble)
+    s.choose:Enable(false); s.breakdown:Enable(false)
+    s.mode:Show(n~=nil)
+    s.mode:TextControl():SetText(tr(disassemble and "instances" or "sources"))
+    s.preview_panel:SetText(preview_text(w))
+    s.panel:Show(true); enable_native(w,false)
+end
+function detail(w)
+    local s=w._bench_ui
+    local selected=s.list:GetSelectedItem()
+    local r=selected and s.rows[selected.idx]
+    s.choose:Enable(r~=nil and not w._bench_tx)
+    s.breakdown:Enable(r~=nil and r.tool~=nil and not w._bench_tx)
+    if not r then return end
+    if not s.disassemble then s.detail:SetText(describe(r).."\\n"..tr("select_instance")); return end
+    local text=describe(r.item).."\\n"..tr("tool")..": "..(r.tool and describe(r.tool) or tr("no_tool")).."\\n"..tr("outputs")..": "
+    local out={}
+    for _,part in ipairs(r.outputs) do out[#out+1]=ui_item.get_sec_name(part.sec).." x"..part.amount end
+    text=text..table.concat(out,", ")
+    if r.rate then text=text.."\\n"..tr("salvage").." "..string.format("%.0f%%",r.rate*100) end
+    if r.random then text=text.."\\n"..tr("random_outputs") end
+    text=text.."\\n"..tr("native_gates")
+    s.detail:SetText(text)
+end
+function choose(w)
+    local s=w._bench_ui
+    local selected=s.list:GetSelectedItem()
+    local r=selected and s.rows[selected.idx]
+    if not r or s.disassemble or w._bench_tx then return end
+    local pins=w._bench_pins[s.row] or {}
+    local new,found={},false
+    for _,pin in ipairs(pins) do
+        if pin.id==r.id then found=true
+        elseif w._bench_inv.items[pin.id] then new[#new+1]=pin end
+    end
+    if not found then table.insert(new,1,r) end
+    local amount=w._bench_recipe[s.row][2]*(IsItem("ammo",r.sec) or 1)
+    local keep={}
+    for _,pin in ipairs(new) do
+        if amount<=0 then break end
+        keep[#keep+1]=pin
+        amount=amount-(pin.rounds or pin.uses or 1)
+    end
+    w._bench_pins[s.row]=keep
+    zzzzzzzzzz_trio_bench_craft.refresh(w)
+    open(w,s.row,false)
+end
+function breakdown(w)
+    local s=w._bench_ui
+    local selected=s.list:GetSelectedItem()
+    local row=selected and s.rows[selected.idx]
+    if not s.disassemble or not row or not row.tool or w._bench_tx then return end
+    zzzzzzzzzz_trio_bench_craft.disassemble(w,row)
+end
+function reset(w)
+    if w._bench_ui then close(w); w._bench_ui.preview:SetText("") end
+    w._bench_pins,w._bench_plan,w._bench_recipe,w._bench_reason,w._bench_tx,w._bench_recheck={}
+end

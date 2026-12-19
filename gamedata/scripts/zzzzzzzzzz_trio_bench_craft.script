@@ -1,0 +1,318 @@
+-- One late Craft owner. Never call the automatic low-condition wrapper after
+-- the player has selected concrete IDs. xrRazom's button still calls self.Craft.
+local installed,native,create
+local function stash(w) return w.stashId or w.owner.stashId end
+local function role()
+    if XrrPeerWorldOrphaned then return nil end
+    if XrrIsConnected and XrrIsConnected() and not XrrIsHost() then return "peer" end
+    if XrrIsHosted and XrrIsHosted() then return "host" end
+    return "solo"
+end
+local function notice(w,reason)
+    w._bench_reason=reason
+    if reason then w.btn_craft:Enable(false) end
+    trio_bench_craft_ui.paint(w)
+end
+local function build(w)
+    local recipe=w.recipes[w.last_type] and w.recipes[w.last_type][w.selected_index]
+    if not recipe then return end
+    local key=tostring(w.last_type)..":"..tostring(w.selected_index)
+    if key~=w._bench_key then w._bench_pins={}; w._bench_key=key end
+    w._bench_recipe=recipe
+    w._bench_inv=trio_bench_craft_logic.scan(stash(w))
+    local p,reason=trio_bench_craft_logic.plan(w._bench_inv,recipe,w._bench_pins)
+    w._bench_plan=p
+    w._bench_done=nil
+    if not reason and p.missing then reason="missing" end
+    if not create then reason="handler" end
+    notice(w,reason)
+    if w._bench_ui.open then w.btn_craft:Enable(false) end
+end
+function refresh(w)
+    if not w._bench_recipe or w._bench_tx then return end
+    local pos=w.CC.list.scroll_pos
+    if w.last_idx then
+        w.craft_item_r,w.craft_allow_r,w.selected_index=nil,nil,nil
+        native.select(w,"list",w.last_idx)
+        if not w.craft_item_r then
+            w._bench_plan,w._bench_recipe=nil,nil
+            notice(w,nil); w.btn_craft:Enable(false); return
+        end
+    end
+    w.CC.list:Scroll_SetPos(pos or 0)
+    build(w)
+end
+-- The old per-frame count is not copied: keep GAMMA UpdateItem's unlocks,
+-- inventory count and toolkit checks; our assignment may only veto creation.
+local function selected(w,cont,idx)
+    if cont~="list" then return native.select(w,cont,idx) end
+    w._bench_tx=nil
+    w._bench_plan,w._bench_recipe,w._bench_reason=nil,nil,nil
+    w.craft_item_r,w.craft_allow_r,w.selected_index=nil,nil,nil
+    w.btn_craft:Enable(false)
+    local r=native.select(w,cont,idx)
+    if w.craft_item_r then build(w) else trio_bench_craft_ui.paint(w) end
+    return r
+end
+local function owned(id,sec,owner)
+    local o=level.object_by_id(id)
+    local p=o and o:parent()
+    local se=alife_object and alife_object(id)
+    return o and o:section()==sec and p and p:id()==owner and (not alife_object or (se and se.parent_id==owner))
+end
+local function peer_call(fn,w)
+    if role()~="peer" then return fn(w) end
+    local net=XrrNet(); local previous=net:PeerChainWindow()
+    net:SetPeerChainWindow(true)
+    local ok,result=pcall(fn,w)
+    net:SetPeerChainWindow(previous)
+    if not ok then error(result) end
+    return result
+end
+local function commit_craft(w)
+    local p=w._bench_tx.plan
+    -- Partial counts can be restored. Apply/check them before releasing any ID.
+    local undo,rebox={},{}
+    local peer=role()=="peer"
+    local function write(c,value)
+        local o=assert(level.object_by_id(c.item.id),"input disappeared")
+        if c.ammo then
+            if XrrSessionActive and XrrAlife then
+                assert(XrrAlife():SetAmmoCount(c.item.id,value)~=false,"ammo count refused")
+            else o:ammo_set_count(value) end
+            assert(o:ammo_get_count()==value,"ammo count not applied")
+        else
+            o:set_remaining_uses(value)
+            assert(o:get_remaining_uses()==value,"uses not applied")
+        end
+    end
+    local total,count,randomize,lead=0,0,0,0
+    local ok,err=pcall(function()
+        for _,c in ipairs(p.cost) do
+            if c.count<c.stock and not (peer and c.ammo) then
+                undo[#undo+1]=c
+                write(c,c.stock-c.count)
+            end
+        end
+        for _,c in ipairs(p.cost) do
+            if c.count==c.stock or (peer and c.ammo) then
+                -- GAR's release loop ignores refusal. Check it here and pass an
+                -- empty debit list to GAR, preserving its native result logic.
+                assert(alife_release_id(c.item.id)==true,"input release refused")
+                w._bench_tx.released=(w._bench_tx.released or 0)+1
+                if peer and c.ammo and c.stock>c.count then rebox[#rebox+1]=c end
+                if not c.ammo then
+                    local k=SYS_GetParam(0,c.item.sec,"kind")
+                    if k=="i_arty" then total=total+c.item.cond; count=count+1 end
+                    if k=="i_arty_junk" then total,count,randomize=1,1,1 end
+                    if string.find(c.item.sec,"_lead_box") then lead=lead+1 end
+                end
+            end
+        end
+    end)
+    if not ok then
+        for i=#undo,1,-1 do
+            local restored,why=pcall(write,undo[i],undo[i].stock)
+            if not restored then w._bench_tx.charged=true; printf("![YaruncleAddons craft rollback] %s",tostring(why)) end
+        end
+        error(err)
+    end
+    w._bench_tx.charged=true
+    -- Peer SetAmmoCount is host-only. Use GAMMA's native complex-ammo
+    -- strategy: consume the selected box and create exactly one remainder.
+    for _,c in ipairs(rebox) do
+        assert(alife_create_item(c.item.sec,db.actor,{ammo=c.stock-c.count}),"ammo remainder creation refused")
+    end
+    -- No second click may reuse the old assignment before GAR's delayed refresh.
+    w._bench_done=true
+    w.craft_item,w.craft_item_remain={{},{},{},{}},{{},{},{},{}}
+    w.complexCraft={}
+    w._stash_arty_total_cond,w._stash_arty_counter,w._stash_arty_randomize=total,count,randomize
+    create(w)
+    -- GAR returns empty containers only for a container result.
+    if string.find(w.craft_item_r[1],"_lead_box") then
+        for _=1,lead-1 do alife_create_item("lead_box",db.actor) end
+    end
+    return true
+end
+local function commit_disassemble(w)
+    local tx=w._bench_tx
+    local obj,tool=level.object_by_id(tx.target.id),level.object_by_id(tx.tool.id)
+    -- Keep DIT's configured warning keys and tool-break safeguards. The active
+    -- ammo_maker disassembly_item patch calls breakdown(obj,tool,false).
+    item_parts.func_disassembly(obj,tool)
+    w._bench_break_target=tx.target
+    w._bench_recheck=time_continual()+3400
+    return true
+end
+local function recipe_key(r)
+    if not r then return end
+    local key=tostring(r.sec)..":"..tostring(r.tool)..":"..tostring(r.rsp)
+    for n=1,4 do local c=r[n]; key=key.."|"..(c and (c[1]..":"..c[2]) or "") end
+    return key
+end
+local function tool_ready(w,recipe,inv)
+    local idx=recipe and recipe.tool
+    if not idx then return false end
+    for n=idx,(idx<=2 and 3 or idx) do
+        if (w.toolkits_workshop or {})[n] then return true end
+        local sec=(ui_workshop.workshop_toolkits or {})[n]
+        for _,r in pairs(inv.items) do if r.sec==sec then return true end end
+    end
+    return false
+end
+local function advance(w,tx)
+    if not w:IsShown() or not db.actor or not db.actor:alive() or db.actor:id()~=tx.actor
+        or stash(w)~=tx.stash or level.name()~=tx.level or role()~=tx.role or not tx.role then return false,"cancelled" end
+    local now=time_continual()
+    if not tx.disassemble then
+        local r=w.recipes and w.recipes[w.last_type] and w.recipes[w.last_type][w.selected_index]
+        if recipe_key(r)~=tx.recipe_key or w.last_type~=tx.recipe_type or w.selected_index~=tx.recipe_index then return false,"cancelled" end
+        if not tool_ready(w,r,trio_bench_craft_logic.scan(tx.stash)) then return false,"workshop_tool" end
+    end
+    if tx.waiting then
+        local r=tx.waiting
+        if now>=tx.deadline then return false,"changed" end
+        local o=level.object_by_id(r.id)
+        local owner=o and o:parent()
+        if not o or o:section()~=r.sec or not owner then return false,"changed" end
+        if owner:id()==r.owner then return nil end
+        if owner:id()~=tx.actor then return false,"changed" end
+        if not trio_service_logic.ownership_ready(r.id,tx.actor) then return nil end
+        tx.moved[r.id]=true; tx.waiting=nil
+    end
+    local inv=trio_bench_craft_logic.scan(tx.stash)
+    local valid,reason=trio_bench_craft_logic.validate(inv,tx.plan,tx.moved)
+    if not valid then return false,reason end
+    for _,cost in ipairs(tx.plan.cost) do
+        local r=cost.item
+        local owner=tx.moved[r.id] and tx.actor or r.owner
+        if not owned(r.id,r.sec,owner) then return false,"changed" end
+        if owner==tx.actor and not trio_service_logic.ownership_ready(r.id,tx.actor) then return false,"changed" end
+        if r.owner~=tx.actor and not tx.moved[r.id] then
+            local o=level.object_by_id(r.id)
+            tx.waiting,tx.deadline,tx.requested=r,now+6500,true
+            o:parent():transfer_item(o,db.actor)
+            return nil
+        end
+    end
+    -- Revalidate the entire pinned batch in the same frame as all debits.
+    valid,reason=trio_bench_craft_logic.validate(trio_bench_craft_logic.scan(tx.stash),tx.plan,tx.moved)
+    if not valid then return false,reason end
+    if tx.disassemble then return peer_call(commit_disassemble,w) end
+    return peer_call(commit_craft,w)
+end
+local function poll(w)
+    local tx=w._bench_tx
+    if not tx then return end
+    if time_continual()<(tx.next_check or 0) then return end
+    tx.next_check=time_continual()+65
+    local ran,ok,reason=pcall(advance,w,tx)
+    if not ran then printf("![YaruncleAddons craft] %s",tostring(ok)); ok,reason=false,"error" end
+    if ok==nil then return end
+    w._bench_tx=nil
+    if not ok then
+        -- Items already taken remain intact in the actor's bag. No resource
+        -- debit occurs on a failed validation and no other ID is substituted.
+        notice(w,(tx.charged or (tx.released or 0)>0) and "partial_error" or reason or "changed")
+        if tx.requested and not tx.charged and (tx.released or 0)==0 then news_manager.send_tip(db.actor,game.translate_string("st_trio_craft_moved"),nil,"swiss_knife",6000) end
+    elseif tx.disassemble then
+        notice(w,"native_gates")
+        w._bench_ui.breakdown:Enable(false)
+        w._bench_recheck=time_continual()+3400
+    else
+        notice(w,nil)
+    end
+end
+local function begin(w,plan,extra)
+    if w._bench_tx or not plan or not role() then return end
+    local tx={actor=db.actor:id(),stash=stash(w),level=level.name(),role=role(),plan=plan,moved={},
+        recipe_key=recipe_key(w._bench_recipe),recipe_type=w.last_type,recipe_index=w.selected_index}
+    for k,v in pairs(extra or {}) do tx[k]=v end
+    w._bench_tx=tx
+    w.btn_craft:Enable(false)
+    trio_bench_craft_ui.paint(w)
+    poll(w)
+end
+local function craft(w)
+    if w._bench_tx or w._bench_done or not w.craft_allow_r or w._bench_reason or not create or w._bench_ui.open then return end
+    local p=w._bench_plan
+    if not p or p.missing then return end
+    local valid,reason=trio_bench_craft_logic.validate(trio_bench_craft_logic.scan(stash(w)),p)
+    if not valid then return notice(w,reason) end
+    begin(w,p)
+end
+function disassemble(w,row)
+    if w._bench_tx then return end
+    local costs={{item=row.tool},{item=row.item}}
+    begin(w,{cost=costs,stash=stash(w)}, {disassemble=true,target=row.item,tool=row.tool})
+end
+function on_game_start()
+    if installed then return end
+    installed=true
+    local cls=ui_workshop.UIWorkshopCraft
+    -- Script namespaces have separate environments in X-Ray. A missing saved
+    -- handler is a visible fail-closed condition, never a fallback to auto IDs.
+    create=craft_use_low_cond and craft_use_low_cond.base_craft
+    if type(create)~="function" then create=type(base_craft)=="function" and base_craft or nil end
+    native={init=cls.InitControls,select=cls.On_CC_Mouse1,reset=cls.Reset,update=cls.Update,
+        keyboard=cls.OnKeyboard,close=cls.Close,list=cls.ListItems}
+    function cls:InitControls(x,y) native.init(self,x,y); trio_bench_craft_ui.init(self); self._bench_pins={} end
+    function cls:ListItems(...)
+        self._bench_tx=nil; self._bench_key=nil
+        self._bench_pins={}; self._bench_plan=nil; self._bench_recipe=nil
+        self.craft_item_r,self.craft_allow_r,self.selected_index=nil,nil,nil
+        if self.ShowComponents then self:ShowComponents(false) end
+        trio_bench_craft_ui.paint(self)
+        return native.list(self,...)
+    end
+    cls.On_CC_Mouse1=selected
+    cls.Craft=craft
+    function cls:UpdateUi()
+        if not self:IsShown() then return true end
+        refresh(self)
+        return true
+    end
+    function cls:Reset(...)
+        self._bench_tx=nil; self._bench_key=nil; trio_bench_craft_ui.reset(self)
+        return native.reset(self,...)
+    end
+    function cls:Close(...)
+        self._bench_tx=nil; trio_bench_craft_ui.close(self)
+        return native.close(self,...)
+    end
+    function cls:Update(...)
+        if self._bench_tx then poll(self) end
+        if self._bench_recheck and time_continual()>=self._bench_recheck then
+            self._bench_recheck=nil
+            local s=self._bench_ui
+            refresh(self)
+            if s.open then
+                local target=self._bench_break_target
+                local current=target and trio_bench_craft_logic.scan(stash(self)).items[target.id]
+                local spent=target and (not current or current.rounds~=target.rounds or current.uses~=target.uses)
+                if spent then trio_bench_craft_ui.close(self)
+                else trio_bench_craft_ui.open(self,s.row,s.disassemble,s.ammo_only) end
+            end
+            self._bench_break_target=nil
+        end
+        if self._bench_ui.open then return CUIScriptWnd.Update(self) end
+        return native.update(self,...)
+    end
+    function cls:OnKeyboard(dik,action)
+        local s=self._bench_ui
+        if s.open then
+            if dik==DIK_keys.DIK_ESCAPE and action==ui_events.WINDOW_KEY_PRESSED then
+                if not self._bench_tx then trio_bench_craft_ui.close(self) end
+                return true
+            end
+            CUIScriptWnd.OnKeyboard(self,dik,action)
+            return true
+        end
+        if self._bench_tx then
+            CUIScriptWnd.OnKeyboard(self,dik,action)
+            return true
+        end
+        return native.keyboard(self,dik,action)
+    end
+end

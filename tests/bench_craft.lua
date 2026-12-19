@@ -1,0 +1,375 @@
+-- Regression tests of shipped planner + its one Craft hook + active GAMMA Craft.
+-- Run: luajit tests/bench_craft.lua [absolute project root]
+local root=assert(arg[1], 'Usage: luajit tests/bench_craft.lua <GAMMA root>')
+local work='gamedata/scripts/'
+local function noop() end
+local function env(path)
+ local e=setmetatable({},{__index=_G}); setfenv(assert(loadfile(path)),e)(); return e
+end
+local world,outputs,debits,clock={},{},{},0
+local info={meat={kind='i_arty'},twist={kind='i_arty'},junk={kind='i_arty_junk'},
+ drug={uses=5},rag={},rounds={box=10},ammo_out={box=15}}
+ini_sys={r_string_ex=function(_,s,k) return info[s] and info[s][k] end,
+ r_float_ex=function(_,s,k) return info[s] and info[s][k] end}
+function SYS_GetParam(_,s,k) return info[s] and info[s][k] end
+function IsItem(k,s,o)
+ local d=info[s or o:section()] or {}
+ if k=='ammo' then return d.box elseif k=='multiuse' then return d.uses end
+end
+local actor={id=function() return 0 end,alive=function() return true end}
+function actor:iterate_inventory(f) for _,o in pairs(world) do if o.sec and o.owner==0 and not o.hidden then f(self,o) end end end
+function actor:iterate_belt(f) for _,o in pairs(world) do if o.belt then f(self,o) end end end
+world[0]=actor; db={actor=actor}
+local function box(id) world[id]={id=function() return id end} end
+local function object(id,sec,c,owner,uses,rounds)
+ local o={sec=sec,c=c or 1,owner=owner or 0,uses=uses,rounds=rounds}
+ function o:id() return id end
+ function o:section() return self.sec end
+ function o:parent() return world[self.owner] end
+ function o:condition() return self.c end
+ function o:get_remaining_uses() return self.uses end
+ function o:ammo_get_count() return self.rounds end
+ function o:ammo_set_count(n) self.rounds=n end
+ function o:set_remaining_uses(n) self.uses=n end
+ world[id]=o; return o
+end
+function get_object_by_id(id) return world[id] end
+level={object_by_id=get_object_by_id,name=function() return 'test' end}
+function alife_object(id) local o=world[id]; return o and not o.no_se and {parent_id=o.server_owner or o.owner} end
+trio_nearby_storage={scan=function(stash)
+ local s={items={},by_id={}}
+ for _,id in ipairs({90,91}) do
+  s.by_id[id]={id=id,access_id=id,label='Box '..id}
+ end
+ for _,o in pairs(world) do if o.sec and s.by_id[o.owner] then s.items[#s.items+1]=o end end
+ return s
+end}
+utils_item={is_degradable=function(o,s) return (info[s or o:section()] or {}).kind~=nil end}
+function alife_release_id(id) debits[#debits+1]=id; world[id]=nil; return true end
+function utils_item.discharge(o)
+ debits[#debits+1]=o:id()
+ if o.uses and o.uses>1 then o.uses=o.uses-1 else world[o:id()]=nil end
+end
+function alife_create_item(sec,owner,data) outputs[#outputs+1]={sec=sec,owner=owner:id(),data=data}; return {id=100+#outputs} end
+game={translate_string=function(s) return s end}
+zz_item_artefact={arti_min_eff=20,arti_max_eff=90}
+ui_mcm={get=function() return true end}
+ui_workshop={UIWorkshopCraft={InitControls=noop,On_CC_Mouse1=noop,Reset=noop,ListItems=noop,Update=noop,OnKeyboard=noop,Close=noop},UIWorkshopRepair={},UIWorkshopUpgrade={}}
+CreateTimeEvent=noop; random_number=function() return 1 end
+game_statistics={increment_statistic=noop}; game_achievements={has_achievement=function() return false end}
+actor_effects={play_item_fx=noop}; news_manager={send_tip=noop}
+XrrSessionActive=false
+function XrrIsConnected() return false end
+function XrrIsHosted() return false end
+function XrrIsHost() return false end
+function time_continual() return clock end
+function printf() end
+trio_service_logic=env(work..'trio_service_logic.script')
+trio_bench_craft_logic=env(work..'trio_bench_craft_logic.script')
+trio_bench_craft_ui={paint=noop,close=noop,reset=noop}
+local gar=env(root..'/GAMMA/mods/471- Craft From Stashes - tetrider/gamedata/scripts/zz_ui_workshop_keep_crafting_window_open.script')
+craft_use_low_cond=env(root..'/GAMMA/mods/Serious Workshop optimization/gamedata/scripts/craft_use_low_cond.script')
+craft_use_low_cond.on_game_start()
+-- Use the actual native selection function to cover its locked-recipe early return.
+local src=assert(io.open(root..'/Deck-Friends/game/gamedata/scripts/ui_workshop.script')):read('*a')
+local selection=assert(src:match('(function UIWorkshopCraft:On_CC_Mouse1.-)function UIWorkshopCraft:UpdateItem'))
+local native_env={UIWorkshopCraft=ui_workshop.UIWorkshopCraft,SetTip=noop}
+setmetatable(native_env,{__index=_G}); setfenv(assert(loadstring(selection)),native_env)()
+local hook=env(work..'zzzzzzzzzz_trio_bench_craft.script'); hook.on_game_start()
+local logic=trio_bench_craft_logic
+local function reset()
+ world={[0]=actor}; outputs={}; debits={}; clock=0; box(90); box(91)
+end
+local function recipe(sec,a,b) return {sec=sec,tool=1,[1]=a,[2]=b} end
+local function craft(p)
+ local w=setmetatable({_bench_plan=p,_bench_recipe=p.recipe,_bench_ui={open=false},_bench_pins={},
+  owner={stashId=90},recipes={[1]={[1]=p.recipe}},last_type=1,selected_index=1,toolkits_workshop={[1]=true},craft_allow_r=true,craft_item_r={p.recipe.sec,info[p.recipe.sec].box or 1},
+  _stash_arty_total_cond=999,_stash_arty_counter=999,_stash_arty_randomize=1,
+  btn_craft={Enable=noop},IsShown=function() return true end},{__index=ui_workshop.UIWorkshopCraft})
+ w:Craft(); return w
+end
+local function pass(name,f) reset(); f(); print('PASS '..name) end
+local function near(a,b) assert(math.abs(a-b)<1e-8,tostring(a)..' ~= '..tostring(b)) end
+pass('native GAR consumes selected 67% instance and preview equals actual',function()
+ object(1,'meat',.94); object(2,'meat',.67); object(3,'meat',.35)
+ local inv=logic.scan(90); local p=assert(logic.plan(inv,recipe('twist',{'meat',1}),{[1]={inv.items[2]}}))
+ near(logic.preview(p,'twist').condition,.67)
+ craft(p); assert(world[1] and not world[2] and world[3]); assert(#debits==1 and debits[1]==2)
+ near(outputs[1].data.cond,.67)
+end)
+pass('GAMMA high/low priority applies only when no explicit pin overrides it',function()
+ object(1,'meat',.35); object(2,'meat',.94)
+ local inv=logic.scan(90); local p=assert(logic.plan(inv,recipe('twist',{'meat',1})))
+ assert(p.cost[1].item.id==2)
+ ui_mcm.get=function() return false end
+ p=assert(logic.plan(inv,recipe('twist',{'meat',1}))); assert(p.cost[1].item.id==1)
+ ui_mcm.get=function() return true end
+end)
+pass('disappeared selected ID never falls back and debits nothing',function()
+ object(1,'meat',.94); object(2,'meat',.67)
+ local inv=logic.scan(90); local pins={[1]={inv.items[2]}}
+ local p=assert(logic.plan(inv,recipe('twist',{'meat',1}),pins)); world[2]=nil
+ assert(not logic.plan(logic.scan(90),p.recipe,pins))
+ craft(p); assert(#debits==0 and #outputs==0 and world[1])
+end)
+pass('changed source, condition or pending item rejects complete batch',function()
+ object(1,'meat',.67); object(2,'rag',1)
+ local inv=logic.scan(90); local p=assert(logic.plan(inv,recipe('twist',{'meat',1},{'rag',1})))
+ world[1].owner=91
+ craft(p); assert(#debits==0 and #outputs==0 and world[2])
+ world[1].owner=0; world[1].c=.66
+ assert(not logic.validate(logic.scan(90),p))
+ world[1].c=.67; XrrSessionActive=true
+ XrrWorld=function() return {IsItemIntentPending=function(_,id) return id==1 end} end
+ assert(not logic.validate(logic.scan(90),p)); XrrSessionActive=false
+end)
+pass('same ingredient in two rows cannot spend one object twice',function()
+ object(1,'rag'); local p=assert(logic.plan(logic.scan(90),recipe('twist',{'rag',1},{'rag',1})))
+ assert(p.missing and #p.cost==1)
+ craft(p); assert(#debits==0 and world[1])
+ object(2,'rag'); p=assert(logic.plan(logic.scan(90),p.recipe)); assert(not p.missing and #p.cost==2)
+end)
+pass('multi-use remainder preserves native count across duplicate rows',function()
+ object(1,'drug',1,0,5)
+ local p=assert(logic.plan(logic.scan(90),recipe('rag',{'drug',1},{'drug',2})))
+ craft(p); assert(world[1].uses==2 and #outputs==1)
+end)
+pass('GAR threshold preserves .9895 but maps .99 to .989; junk is random',function()
+ object(1,'meat',.9895); local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ near(logic.preview(p,'twist').condition,.9895); craft(p); near(outputs[1].data.cond,.9895)
+ object(2,'meat',.99); p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ near(logic.preview(p,'twist').condition,.989)
+ object(3,'junk',.35); p=assert(logic.plan(logic.scan(90),recipe('twist',{'junk',1})))
+ assert(logic.preview(p,'twist').mode=='random')
+end)
+pass('ammo charges exact recipe rounds and retains partial box ID',function()
+ object(1,'rounds',1,0,nil,7); object(2,'rounds',1,0,nil,8)
+ local p=assert(logic.plan(logic.scan(90),recipe('ammo_out',{'rounds',1})))
+ craft(p); assert(not world[1] and world[2].rounds==5)
+ assert(#debits==1 and debits[1]==1 and outputs[1].data.ammo==15)
+end)
+pass('confirmed stash TAKE pins original ID and delays any debit',function()
+ local b=world[90]; function b:transfer_item(o,to) self.request={o=o,to=to} end
+ object(1,'meat',.67,90); object(2,'meat',.94)
+ local inv=logic.scan(90); local p=assert(logic.plan(inv,recipe('twist',{'meat',1}),{[1]={inv.items[1]}}))
+ local w=craft(p); assert(b.request.o:id()==1 and #debits==0)
+ world[1].owner=0; clock=100; w:Update()
+ assert(not world[1] and world[2] and #debits==1); near(outputs[1].data.cond,.67)
+end)
+pass('peer chain restores previous state even when native creation errors',function()
+ object(1,'meat',.67)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ local net={open=false,PeerChainWindow=function(s) return s.open end,SetPeerChainWindow=function(s,v) s.open=v end}
+ XrrIsConnected=function() return true end; XrrNet=function() return net end
+ XrrWorld=function() return {IsItemIntentPending=function() return false end} end
+ local save=alife_create_item; alife_create_item=function() error('test failure') end
+ craft(p); assert(not net.open)
+ alife_create_item=save; XrrIsConnected=function() return false end
+end)
+pass('explicit selection in a later duplicate row reserves its own ID',function()
+ object(1,'rag'); object(2,'rag')
+ local inv=logic.scan(90)
+ local p=assert(logic.plan(inv,recipe('twist',{'rag',1},{'rag',1}),{[2]={inv.items[1]}}))
+ assert(p.rows[1].ids[1]==2 and p.rows[2].ids[1]==1)
+ local impossible=logic.plan(inv,p.recipe,{[1]={inv.items[1]},[2]={inv.items[1]}})
+ assert(not impossible)
+end)
+pass('native ammo_maker disassembles only selected box and applies real tool wear',function()
+ info.swiss_knife={}; object(1,'rounds',1,0,nil,10); object(2,'rounds',1,0,nil,10); object(3,'swiss_knife',1)
+ ui_inventory={UIInventory={}}
+ ui_item={get_sec_name=function(s) return s end}
+ local lookup={section_exist=function(_,s) return s=='rounds' end,
+  r_float_ex=function() return 1 end,
+  r_value=function(_,s,key) return key=='degrade' and '.001' or 'powder,1,bullet,1' end}
+ function ini_file_ex() return lookup end
+ function ini_file() return {section_for_each=noop} end
+ function str_explode(s) local t={} for x in s:gmatch('[^,]+') do t[#t+1]=x end return t end
+ function GetItemList() return {swiss_knife=.001} end
+ function IsWeapon() return false end
+ function IsOutfit() return false end
+ function IsHeadgear() return false end
+ item_parts={is_suitable_dtool=function(_,o) return o and o:section()=='swiss_knife' end,
+  disassembly_item=noop}
+ function utils_item.degrade(o,n) o.c=o.c-n end
+ function IsAmmo(o) return o.rounds~=nil end
+ actor_effects.is_animations_on=function() return false end
+ actor_menu={set_item_news=noop}
+ function create_ammo(sec,pos,lv,gv,owner,n) outputs[#outputs+1]={sec=sec,n=n} end
+ function actor:position() return {} end
+ function actor:level_vertex_id() return 1 end
+ function actor:game_vertex_id() return 1 end
+ function is_empty(t) return next(t)==nil end
+ ui_options={get=function() return false end}
+ function CreateTimeEvent(_,_,_,f,...) return f(...) end
+ ammo_maker=env(root..'/GAMMA/mods/145- Ammo Maker - arti/gamedata/scripts/ammo_maker.script'); ammo_maker.on_game_start()
+ local dit=env(root..'/GAMMA/mods/393- Disassembly Item Tweaks - Asshall/gamedata/scripts/zzz_dit.script')
+ local inv=logic.scan(90)
+ -- Refuse automatic source selection: only explicitly pressed disassemble runs.
+ local w=setmetatable({_bench_ui={open=true,breakdown={Enable=noop}},owner={stashId=90},
+  btn_craft={Enable=noop},IsShown=function() return true end},{__index=ui_workshop.UIWorkshopCraft})
+ assert(world[1] and world[2] and world[3].c==1)
+ hook.disassemble(w,{item=inv.items[1],tool=inv.items[3]})
+ assert(not world[1] and world[2] and world[2].rounds==10)
+ near(world[3].c,.999); assert(#outputs==2 and outputs[1].n==10 and outputs[2].n==10)
+end)
+pass('TAKE waits for server object, inventory and host authority together',function()
+ XrrIsConnected=function() return true end; XrrIsHost=function() return true end
+ local b=world[90]; function b:transfer_item(o,to) end
+ object(1,'meat',.67,90)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ local w=craft(p); local o=world[1]; o.owner=0; o.no_se=true; clock=100; w:Update()
+ assert(w._bench_tx and #outputs==0 and #debits==0)
+ o.no_se=false; o.server_owner=90; clock=200; w:Update(); assert(w._bench_tx and #outputs==0)
+ o.server_owner=0; o.hidden=true; clock=300; w:Update(); assert(w._bench_tx and #outputs==0)
+ o.hidden=false; XrrIsConnected=function() return true end; xrr_is_host_owned=function() return true end
+ clock=400; w:Update(); assert(w._bench_tx and #outputs==0)
+ xrr_is_host_owned=function() return false end; clock=500; w:Update()
+ assert(not w._bench_tx and not world[1] and #outputs==1)
+ XrrIsConnected=function() return false end; XrrIsHost=function() return false end; xrr_is_host_owned=nil
+end)
+pass('lost workshop toolkit rejects before any debit after TAKE',function()
+ local b=world[90]; function b:transfer_item(o,to) end
+ object(1,'meat',.67,90); object(8,'kit')
+ ui_workshop.workshop_toolkits={'kit'}
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ local w=craft(p); w.toolkits_workshop={}; world[1].owner=0; world[8]=nil
+ clock=100; w:Update(); assert(not w._bench_tx and #debits==0 and #outputs==0 and w._bench_reason=='workshop_tool')
+end)
+pass('changed recipe cancels pending batch without substitution',function()
+ local b=world[90]; function b:transfer_item(o,to) end
+ object(1,'meat',.67,90)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ local w=craft(p); w.recipes[1][1]=recipe('rag',{'meat',1}); world[1].owner=0
+ clock=100; w:Update(); assert(not w._bench_tx and #outputs==0 and #debits==0)
+end)
+pass('Reset and recipe list change clear a pending transaction',function()
+ local b=world[90]; function b:transfer_item(o,to) end
+ object(1,'meat',.67,90)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ local w=craft(p); assert(w._bench_tx); w:Reset(); assert(not w._bench_tx)
+ w=craft(p); w:ListItems(); assert(not w._bench_tx and not w._bench_plan and #outputs==0)
+end)
+pass('ammo release refusal never creates a free result',function()
+ object(1,'rounds',1,0,nil,10)
+ local p=assert(logic.plan(logic.scan(90),recipe('ammo_out',{'rounds',1})))
+ local save=alife_release_id; alife_release_id=function() return false end
+ local w=craft(p); alife_release_id=save
+ assert(#outputs==0 and #debits==0 and world[1].rounds==10 and w._bench_reason=='error')
+end)
+pass('competing owner of selected stash item causes no debit',function()
+ local b=world[90]; function b:transfer_item(o,to) end
+ object(1,'meat',.67,90); object(2,'meat',.94)
+ local inv=logic.scan(90); local p=assert(logic.plan(inv,recipe('twist',{'meat',1}),{[1]={inv.items[1]}}))
+ local w=craft(p); world[1].owner=91; clock=100; w:Update()
+ assert(not w._bench_tx and #outputs==0 and #debits==0 and world[2])
+end)
+pass('non-ammo release refusal cannot create free artefact',function()
+ object(1,'meat',.67)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ local save=alife_release_id; alife_release_id=function() return false end
+ local w=craft(p); alife_release_id=save
+ assert(world[1] and #outputs==0 and #debits==0 and w._bench_reason=='error')
+end)
+pass('later release refusal restores reversible counts and creates no output',function()
+ object(1,'rounds',1,0,nil,15); object(2,'drug',1,0,5); object(3,'rag'); object(4,'rag')
+ local r=recipe('ammo_out',{'rounds',1},{'drug',2}); r[3]={'rag',2}
+ local p=assert(logic.plan(logic.scan(90),r))
+ local save=alife_release_id
+ alife_release_id=function(id) if id==4 then return false end return save(id) end
+ local w=craft(p); alife_release_id=save
+ assert(world[1].rounds==15 and world[2].uses==5 and not world[3] and world[4])
+ assert(#outputs==0 and #debits==1 and w._bench_reason=='partial_error')
+end)
+pass('successful craft cannot debit again before asynchronous refresh',function()
+ object(1,'drug',1,0,5)
+ local p=assert(logic.plan(logic.scan(90),recipe('rag',{'drug',1})))
+ local w=craft(p); w:Craft()
+ assert(world[1].uses==4 and #outputs==1 and w._bench_done)
+end)
+pass('locked recipe native early return clears previous live result and pins plan',function()
+ object(1,'meat',.67)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ local w=craft(p)
+ w.CC={list={cell={[2]={flags={info=2}}}}}; w.recipes[1][2]={sec='rag',rsp='locked'}; w.recipes_items={}
+ w.ShowComponents=noop
+ w:On_CC_Mouse1('list',2)
+ assert(not w._bench_plan and not w._bench_recipe and not w.craft_item_r and not w.craft_allow_r and not w.selected_index)
+ local n=#outputs; w:Craft(); assert(#outputs==n)
+end)
+pass('peer partial pack uses native rebox with one exact remainder and result',function()
+ object(1,'rounds',1,0,nil,15)
+ local p=assert(logic.plan(logic.scan(90),recipe('ammo_out',{'rounds',1})))
+ local net={PeerChainWindow=function() return false end,SetPeerChainWindow=noop}
+ XrrIsConnected=function() return true end; XrrNet=function() return net end
+ XrrWorld=function() return {IsItemIntentPending=function() return false end} end
+ local w=craft(p); XrrIsConnected=function() return false end
+ assert(not world[1] and #outputs==2 and outputs[1].sec=='rounds' and outputs[1].data.ammo==5)
+ assert(outputs[2].sec=='ammo_out' and outputs[2].data.ammo==15)
+end)
+pass('nil release return is refused and creates no result',function()
+ object(1,'meat',.67)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1})))
+ local save=alife_release_id; alife_release_id=function() end
+ local w=craft(p); alife_release_id=save
+ assert(world[1] and #outputs==0 and w._bench_reason=='error')
+end)
+pass('native GAR junk result remains in its configured random range',function()
+ object(1,'junk',.1)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'junk',1})))
+ craft(p); local c=outputs[1].data.cond
+ assert(c>=.2 and c<=.9 and logic.preview(p,'twist').mode=='random')
+end)
+pass('native GAR container result retains average and returns empty lead boxes',function()
+ info.meat_lead_box={kind='i_arty'}; info.twist_lead_box={kind='i_arty_cont'}
+ object(1,'meat_lead_box',.2); object(2,'meat_lead_box',.8)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist_lead_box',{'meat_lead_box',2})))
+ craft(p); near(outputs[1].data.cond,.5)
+ assert(#outputs==2 and outputs[2].sec=='lead_box' and #debits==2)
+end)
+pass('preview names result and remains visible with another missing material',function()
+ object(1,'meat',.67)
+ local p=assert(logic.plan(logic.scan(90),recipe('twist',{'meat',1},{'rag',1})))
+ local text
+ local ui=env(work..'trio_bench_craft_ui.script')
+ ui.paint({_bench_plan=p,_bench_recipe=p.recipe,_bench_reason='missing',
+  _bench_ui={hit={},preview={SetText=function(_,s) text=s end}}})
+ assert(text:find('twist',1,true) and text:find('67.00',1,true) and text:find('missing',1,true))
+end)
+pass('tool prediction observes active DIT outfit knife restriction',function()
+ object(1,'outfit'); object(2,'grooming'); object(3,'swiss_knife')
+ local old_suitable=item_parts.is_suitable_dtool; local old_outfit=IsOutfit; local old_costs=GetItemList
+ item_parts.is_suitable_dtool=function(_,o) return o and (o:section()=='grooming' or o:section()=='swiss_knife') end
+ IsOutfit=function(o) return o:section()=='outfit' end
+ GetItemList=function() return {grooming=.0001,swiss_knife=.001} end
+ dit_mcm={get_config=function() return true end}
+ assert(logic.tool(logic.scan(90),world[1]).id==3)
+ dit_mcm.get_config=function() return false end
+ assert(logic.tool(logic.scan(90),world[1]).id==2)
+ item_parts.is_suitable_dtool=old_suitable; IsOutfit=old_outfit; GetItemList=old_costs; dit_mcm=nil
+end)
+pass('registered missing-component button opens material sources directly',function()
+ local function widget()
+  local o={}
+  for _,k in ipairs({'Show','Enable','SetWndPos','SetWndSize','SetWndRect','ShowSelectedItem','RemoveAll','SetText'}) do o[k]=noop end
+  function o:GetWndPos() return {} end
+  function o:GetWidth() return 100 end; function o:GetHeight() return 78 end
+  function o:IsShown() return true end; function o:TextControl() return self end
+  return o
+ end
+ local xml={ParseFile=noop,InitWindow=noop}
+ for _,k in ipairs({'InitTextWnd','Init3tButton','InitStatic','InitListBox'}) do xml[k]=widget end
+ CScriptXmlInit=function() return xml end; CUIScriptWnd=widget
+ function vector2() return {set=function() return {} end} end
+ ui_events={BUTTON_CLICKED=1,LIST_ITEM_CLICKED=2}
+ local callbacks={}; local material
+ local save=logic.salvage; logic.salvage=function(_,sec) material=sec; return {} end
+ local ui=env(work..'trio_bench_craft_ui.script')
+ local w={owner={stashId=90},itm_b={},btn_craft=widget(),list_menu=widget(),CC={},
+  _bench_recipe=recipe('rag',{'rag',1}),_bench_plan={cost={},rows={{paid=0,need=1}}},
+  AttachChild=noop,Register=noop,AddCallback=function(_,id,_,fn) callbacks[id]=fn end}
+ for n=1,4 do w.itm_b[n]=widget() end
+ ui.init(w); assert(callbacks.bench_component_1==w._bench_ui.component[1]); callbacks.bench_component_1()
+ assert(w._bench_ui.open and w._bench_ui.disassemble and w._bench_ui.row==1 and material=='rag')
+ logic.salvage=save
+end)
+print('29 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')

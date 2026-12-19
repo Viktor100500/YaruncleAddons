@@ -1,0 +1,179 @@
+-- Exact workshop inputs. Recipe prices and unlocks remain owned by GAMMA.
+local function field(sec,key) return ini_sys:r_string_ex(sec,key) end
+local function kind(sec) return field(sec,"kind") end
+local function pending(id)
+    local w = XrrSessionActive and XrrWorld and XrrWorld()
+    return w and w.IsItemIntentPending and w:IsItemIntentPending(id) or false
+end
+function scan(stash)
+    local snap = trio_nearby_storage.scan(stash)
+    local inv = {stash=stash,snap=snap,items={},belt={}}
+    db.actor:iterate_belt(function(_,o) inv.belt[o:id()]=true end)
+    local function add(_,o)
+        local p=o and o:parent()
+        if not p or inv.belt[o:id()] or pending(o:id()) then return end
+        local src=p:id()==db.actor:id() and nil or snap.by_id[p:id()]
+        if p:id()~=db.actor:id() and not src then return end
+        inv.items[o:id()]={id=o:id(),sec=o:section(),owner=p:id(),cond=o:condition(),
+            uses=IsItem("multiuse",nil,o) and o:get_remaining_uses() or nil,
+            rounds=IsItem("ammo",o:section()) and o:ammo_get_count() or nil,
+            access=src and src.access_id,source=src and src.label or game.translate_string("st_trio_craft_actor")}
+    end
+    db.actor:iterate_inventory(add,nil)
+    for _,o in ipairs(snap.items) do add(nil,o) end
+    return inv
+end
+function candidates(inv,sec,result)
+    local rows={}
+    for _,r in pairs(inv.items) do if r.sec==sec then rows[#rows+1]=r end end
+    local high=not ui_mcm or ui_mcm.get("craft_from_stashes/artefact_high_priority")~=false
+    local descending=kind(result)=="i_arty" and kind(sec)=="i_arty" and high
+    table.sort(rows,function(a,b)
+        if utils_item.is_degradable(nil,sec) and a.cond~=b.cond then
+            if descending then return a.cond>b.cond end
+            return a.cond<b.cond
+        end
+        return a.id<b.id
+    end)
+    return rows
+end
+-- Pins are complete immutable records, not section names. Moving a pin to a
+-- different source or changing its contents requires another explicit choice.
+local function same(a,b,moved)
+    return b and a.sec==b.sec and a.cond==b.cond and a.uses==b.uses and a.rounds==b.rounds
+        and ((a.owner==b.owner and a.access==b.access) or (moved and b.owner==db.actor:id()))
+end
+function plan(inv,recipe,pins)
+    local p={recipe=recipe,rows={},cost={},by_id={},stash=inv.stash}
+    local used,reserved,reservations={},{},{}
+    -- Reserve explicit IDs before any automatic row can take them. Two rows
+    -- cannot silently steal or substitute one another's selected instance.
+    for n=1,4 do
+        local component=recipe[n]
+        if component then
+            local budget=component[2]*(IsItem("ammo",component[1]) or 1)
+            reservations[n]={}
+            for _,pin in ipairs((pins or {})[n] or {}) do
+                local r=inv.items[pin.id]
+                if not same(pin,r) or pin.sec~=component[1] then return nil,"changed" end
+                local stock=r.rounds or r.uses or 1
+                local take=math.min(budget,stock-(reserved[r.id] or 0))
+                if take<=0 then return nil,"changed" end
+                reserved[r.id]=(reserved[r.id] or 0)+take
+                reservations[n][r.id]=take
+                budget=budget-take
+            end
+        end
+    end
+    for n=1,4 do
+        local component=recipe[n]
+        if component then
+            local sec,amount=component[1],component[2]
+            local box=IsItem("ammo",sec)
+            local need=amount*(box or 1)
+            local row={sec=sec,need=need,ids={},paid=0}
+            p.rows[n]=row
+            local order,seen={},{}
+            for _,pin in ipairs((pins or {})[n] or {}) do
+                if not same(pin,inv.items[pin.id]) then return nil,"changed" end
+                if pin.sec~=sec then return nil,"changed" end
+                order[#order+1]=inv.items[pin.id]; seen[pin.id]=true
+            end
+            for _,r in ipairs(candidates(inv,sec,recipe.sec)) do
+                if not seen[r.id] then order[#order+1]=r end
+            end
+            for _,r in ipairs(order) do
+                if need<=0 then break end
+                local stock=r.rounds or r.uses or 1
+                local own=reservations[n] and reservations[n][r.id] or 0
+                local available=own>0 and own or stock-(used[r.id] or 0)-(reserved[r.id] or 0)
+                local take=math.min(need,math.max(0,available))
+                if take>0 then
+                    local cost=p.by_id[r.id]
+                    if not cost then
+                        cost={item=r,count=0,stock=stock,ammo=box~=nil and box~=false}
+                        p.by_id[r.id]=cost; p.cost[#p.cost+1]=cost
+                    end
+                    cost.count=cost.count+take
+                    used[r.id]=(used[r.id] or 0)+take
+                    if own>0 then reserved[r.id]=reserved[r.id]-take end
+                    row.ids[#row.ids+1]=r.id; row.paid=row.paid+take; need=need-take
+                end
+            end
+            if need>0 then p.missing=true end
+        end
+    end
+    return p
+end
+function validate(inv,p,moved)
+    for _,c in ipairs(p.cost) do
+        if not same(c.item,inv.items[c.item.id],moved and moved[c.item.id]) then return false,"changed" end
+    end
+    return true
+end
+-- This is GAR's native formula, including its threshold (not a clamp).
+function preview(p,result)
+    local k=kind(result)
+    if k~="i_arty" and k~="i_arty_cont" then return {mode="standard"} end
+    local total,count,randomize=0,0,false
+    for _,c in ipairs(p.cost) do
+        local t=kind(c.item.sec)
+        if t=="i_arty_junk" then randomize=true end
+        if t=="i_arty" then total=total+c.item.cond; count=count+1 end
+    end
+    if randomize then return {mode="random",min=zz_item_artefact.arti_min_eff,max=zz_item_artefact.arti_max_eff} end
+    if count==0 or total<=0 then return {mode="unknown"} end
+    local value=total/count
+    if value>=.99 then value=.989 end
+    return {mode="exact",condition=value}
+end
+local ammo_parts
+function outputs(obj)
+    local sec=obj:section()
+    ammo_parts=ammo_parts or ini_file_ex("parts\\importer.ltx")
+    local result={}
+    if IsItem("ammo",sec) and ammo_parts:section_exist(sec) then
+        local values=str_explode(ammo_parts:r_value(sec,"parts"),",")
+        for i=1,#values,2 do result[#result+1]={sec=values[i],amount=tonumber(values[i+1]) or 1} end
+        return result,true,ammo_parts:r_float_ex(sec,"salvage") or .4
+    end
+    local parts=itms_manager.ini_parts
+    local parent=field(sec,"parent_section") or sec
+    for _,key in ipairs({"nor_parts_list","con_parts_list"}) do
+        local text=parts:r_string_ex(key,parent)
+        if text then for _,s in ipairs(str_explode(text,",")) do result[#result+1]={sec=s,amount=1} end end
+    end
+    return result,IsWeapon(obj) or IsOutfit(obj) or IsHeadgear(obj) or game_achievements.has_achievement("recycler")
+end
+function tool(inv,obj)
+    local best,price
+    local costs=GetItemList("disassemble")
+    for _,r in pairs(inv.items) do
+        local o=level.object_by_id(r.id)
+        local outfit_knife=not dit_mcm or dit_mcm.get_config("outfit_knife")~=false
+        local allowed=(not IsWeapon(obj) or r.sec=="leatherman_tool")
+            and (not outfit_knife or not (IsOutfit(obj) or IsHeadgear(obj))
+                or r.sec=="swiss_knife" or r.sec=="leatherman_tool")
+        if r.id~=obj:id() and allowed and item_parts.is_suitable_dtool(obj,o) then
+            local p=costs[r.sec] or math.huge
+            if not best or p<price or (p==price and r.cond>best.cond) then best,price=r,p end
+        end
+    end
+    return best
+end
+function salvage(inv,material)
+    local rows={}
+    for _,r in pairs(inv.items) do
+        local obj=level.object_by_id(r.id)
+        if obj then
+            local out,random,rate=outputs(obj)
+            local match=material==nil
+            for _,part in ipairs(out) do if part.sec==material then match=true end end
+            if match and #out>0 and (IsItem("ammo",r.sec) or item_parts.menu_disassembly(obj)) then
+                rows[#rows+1]={item=r,tool=tool(inv,obj),outputs=out,random=random,rate=rate}
+            end
+        end
+    end
+    table.sort(rows,function(a,b) return a.item.id<b.item.id end)
+    return rows
+end

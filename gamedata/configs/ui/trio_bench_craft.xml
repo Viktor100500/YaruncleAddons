@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+ <hit x="0" y="0" width="100" height="78"><text font="letterica16" /></hit>
+ <preview x="634" y="224" width="133" height="126"><text complex_mode="1" font="letterica16" r="175" g="180" b="174" /></preview>
+ <salvage x="634" y="362" width="132" height="39"><texture>ui_button_ordinary</texture><text font="letterica16" complex_mode="1" align="c" vert_align="c">st_trio_craft_ammo</text></salvage>
+ <panel x="0" y="60" width="775" height="492" />
+ <background x="14" y="0" width="751" height="492" stretch="1"><texture>ui_inGame2_workshop_big_item_menu</texture></background>
+ <title x="28" y="12" width="710" height="28"><text font="letterica18" r="190" g="190" b="190" /></title>
+ <preview_panel x="28" y="43" width="710" height="28"><text font="letterica16" r="175" g="180" b="174" /></preview_panel>
+ <list x="28" y="76" width="710" height="207" item_height="23" can_select="1"><font font="letterica16" /></list>
+ <detail x="28" y="292" width="710" height="139"><text complex_mode="1" font="letterica16" r="175" g="180" b="174" /></detail>
+ <choose x="28" y="444" width="168" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">st_trio_craft_choose</text></choose>
+ <breakdown x="28" y="444" width="168" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">st_trio_craft_breakdown</text></breakdown>
+ <mode x="214" y="444" width="280" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">st_trio_craft_sources</text></mode>
+ <back x="566" y="444" width="172" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">st_trio_craft_back</text></back>
+</w>
