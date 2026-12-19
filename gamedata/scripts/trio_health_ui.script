@@ -151,9 +151,14 @@ function TrioHealthWindow:RefreshDetails()
   local value=r.effects[k]
   if value then
    local meta=stats[k]
-   local label=meta and game.translate_string(meta.name) or tr("effect_"..k)
-   local unit=meta and meta.unit and game.translate_string(meta.unit) or ""
-   out[#out+1]=label..": "..fmt(value*(meta and meta.magnitude or 1)).." "..unit
+   -- Preserve native magnitude, rounding, unit and sign_inverse_txt overrides.
+   local formatted=meta and utils_ui.get_stats_string_value(obj,r.sec,meta,k,true)
+   if type(formatted)=="string" and formatted~="" then
+    out[#out+1]=game.translate_string(meta.name)..": "..formatted
+   else
+    -- Explicit effect names retain direction when native metadata/value is absent.
+    out[#out+1]=tr("effect_"..k)..": "..fmt(value)
+   end
   end
  end
  out[#out+1]="";out[#out+1]=tr("current_boosters")

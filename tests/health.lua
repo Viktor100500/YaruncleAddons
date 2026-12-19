@@ -252,5 +252,44 @@ old.callbacks.health_apply()
 check(rawequal(h.GUI,current) and eaten==prior_eaten and h.selected().id==10,'stale apply callback cannot use or clear a new dialog selection')
 current:Close()
 _G.TrioHealthWindow.__eq=nil
+-- Native display contract: actual positive/negative fixtures from active utils_ui / ish overrides.
+now=now+1000;check(h.open(),'open for radiation display regression')
+local display=win
+local translate_before=game.translate_string
+local labels={ui_inv_radiation='Radiation',ui_inv_outfit_radiation_protection='Radiation protection',
+ trio_health_effect_boost_radiation_restore='Radiation removal',trio_health_effect_boost_radiation_protection='Radiation protection',st_msv_sec='mSv/s',st_msv='mSv',st_perc='%'}
+game.translate_string=function(k) return labels[k] or translate_before(k) end
+local native_calls=0
+-- These are native-formatted expected outputs, independently checked against the real function outside Git.
+utils_ui.get_stats_string_value=function(obj,sec,meta,stat,to_text)
+ assert(obj:id()==h.selected().id and sec==obj:section() and to_text==true)
+ native_calls=native_calls+1
+ return meta.native_output
+end
+for _,fixture in ipairs({{magnitude=30000,water='-13 mSv/s',medkit='-20 mSv/s',reverse='+12 mSv/s',protection='+22 mSv',pm=12000,pu='st_msv'},
+ {magnitude=23204,water='-10 mSv/s',medkit='-16 mSv/s',reverse='+9 mSv/s',protection='+26 %',pm=14285.7,pu='st_perc'}}) do
+ local meta={name='ui_inv_radiation',unit='st_msv_sec',magnitude=fixture.magnitude,sign=true,sign_inverse_txt=true,native_output=fixture.water}
+ utils_ui.stats_table.booster={boost_radiation_restore=meta}
+ h.select_item(11,display)
+ check(display.detail_text.text:find('Radiation: '..fixture.water,1,true)~=nil,'water uses native removal direction/magnitude '..fixture.magnitude)
+ meta.native_output=fixture.medkit;h.select_item(10,display)
+ check(display.detail_text.text:find('Radiation: '..fixture.medkit,1,true)~=nil,'medkit uses native removal direction/magnitude '..fixture.magnitude)
+ -- The inverse field may also be negative: native generic Radiation text then becomes positive.
+ local selected=h.selected();selected.effects.boost_radiation_restore=-.00042;meta.native_output=fixture.reverse;display:RefreshDetails()
+ check(display.detail_text.text:find('Radiation: '..fixture.reverse,1,true)~=nil,'negative removal preserves native reverse sign '..fixture.magnitude)
+ local protection={name='ui_inv_outfit_radiation_protection',unit=fixture.pu,magnitude=fixture.pm,sign=true,native_output=fixture.protection}
+ utils_ui.stats_table.booster={boost_chemburn_protection=nil,boost_radiation_protection=protection}
+ h.select_item(12,display);h.selected().effects={boost_radiation_protection=.0018};display:RefreshDetails()
+ check(display.detail_text.text:find('Radiation protection: '..fixture.protection,1,true)~=nil,'protection remains separate and positive '..fixture.pm)
+end
+utils_ui.stats_table.booster={};h.select_item(11,display)
+check(display.detail_text.text:find('Radiation removal: 0.00042',1,true)~=nil and not display.detail_text.text:find('Radiation: ',1,true),'missing metadata uses explicit removal meaning and raw coefficient')
+utils_ui.stats_table.booster={boost_radiation_restore={name='ui_inv_radiation',magnitude=30000,sign_inverse_txt=true}}
+display:RefreshDetails()
+check(display.detail_text.text:find('Radiation removal: 0.00042',1,true)~=nil,'nil native value retains explicit removal effect')
+utils_ui.stats_table.booster.boost_radiation_restore.native_output='';display:RefreshDetails()
+check(display.detail_text.text:find('Radiation removal: 0.00042',1,true)~=nil,'empty native value retains explicit removal effect')
+check(native_calls>=10,'available native formatter receives actual item and metadata')
+display:Close();game.translate_string=translate_before
 -- Existing single-use tests above exercise the controller after the GUI reference change.
 print('health: '..count..' checks passed')
