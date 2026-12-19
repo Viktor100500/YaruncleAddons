@@ -29,6 +29,7 @@ local function object(id,sec,c,owner,uses,rounds)
  function o:condition() return self.c end
  function o:get_remaining_uses() return self.uses end
  function o:ammo_get_count() return self.rounds end
+ function o:ammo_box_size() return info[self.sec].box end
  function o:ammo_set_count(n) self.rounds=n end
  function o:set_remaining_uses(n) self.uses=n end
  world[id]=o; return o
@@ -75,6 +76,14 @@ local src=assert(io.open(root..'/Deck-Friends/game/gamedata/scripts/ui_workshop.
 local selection=assert(src:match('(function UIWorkshopCraft:On_CC_Mouse1.-)function UIWorkshopCraft:UpdateItem'))
 local native_env={UIWorkshopCraft=ui_workshop.UIWorkshopCraft,SetTip=noop}
 setmetatable(native_env,{__index=_G}); setfenv(assert(loadstring(selection)),native_env)()
+local af=assert(io.open(root..'/GAMMA/mods/205- Old to ammo to new ammo converter (less item bloat) - Great_Day/gamedata/scripts/item_weapon.script'))
+local atext=af:read('*a');af:close()
+local agg_env=setmetatable({},{__index=_G})
+setfenv(assert(loadstring(assert(atext:match('(function ammo_aggregation.-)function ammo_aggregation_full')))),agg_env)()
+local real_aggregation=agg_env.ammo_aggregation
+item_weapon={ammo_aggregation=real_aggregation}
+function IsInvbox(o) return o and (o:id()==90 or o:id()==91) end
+function actor:drop_item() end
 local hook=env(work..'zzzzzzzzzz_trio_bench_craft.script'); hook.on_game_start()
 local logic=trio_bench_craft_logic
 local function reset()
@@ -83,7 +92,7 @@ end
 local function recipe(sec,a,b) return {sec=sec,tool=1,[1]=a,[2]=b} end
 local function craft(p)
  local w=setmetatable({_bench_plan=p,_bench_recipe=p.recipe,_bench_ui={open=false},_bench_pins={},
-  owner={stashId=90},recipes={[1]={[1]=p.recipe}},last_type=1,selected_index=1,toolkits_workshop={[1]=true},craft_allow_r=true,craft_item_r={p.recipe.sec,info[p.recipe.sec].box or 1},
+  owner={stashId=90,Close=noop},recipes={[1]={[1]=p.recipe}},last_type=1,selected_index=1,toolkits_workshop={[1]=true},craft_allow_r=true,craft_item_r={p.recipe.sec,info[p.recipe.sec].box or 1},
   _stash_arty_total_cond=999,_stash_arty_counter=999,_stash_arty_randomize=1,
   btn_craft={Enable=noop},IsShown=function() return true end},{__index=ui_workshop.UIWorkshopCraft})
  w:Craft(); return w
@@ -205,7 +214,7 @@ pass('native ammo_maker disassembles only selected box and applies real tool wea
  local dit=env(root..'/GAMMA/mods/393- Disassembly Item Tweaks - Asshall/gamedata/scripts/zzz_dit.script')
  local inv=logic.scan(90)
  -- Refuse automatic source selection: only explicitly pressed disassemble runs.
- local w=setmetatable({_bench_ui={open=true,breakdown={Enable=noop}},owner={stashId=90},
+ local w=setmetatable({_bench_ui={open=true,breakdown={Enable=noop}},owner={stashId=90,Close=noop},
   btn_craft={Enable=noop},IsShown=function() return true end},{__index=ui_workshop.UIWorkshopCraft})
  assert(world[1] and world[2] and world[3].c==1)
  hook.disassemble(w,{item=inv.items[1],tool=inv.items[3]})
@@ -365,7 +374,7 @@ pass('registered missing-component button opens material sources directly',funct
  local callbacks={}; local material
  local save=logic.salvage; logic.salvage=function(_,sec) material=sec; return {} end
  local ui=env(work..'trio_bench_craft_ui.script')
- local w={owner={stashId=90},itm_b={},btn_craft=widget(),list_menu=widget(),CC={},
+ local w={owner={stashId=90,Close=noop},itm_b={},btn_craft=widget(),list_menu=widget(),CC={},
   _bench_recipe=recipe('rag',{'rag',1}),_bench_plan={cost={},rows={{paid=0,need=1}}},
   AttachChild=noop,Register=noop,AddCallback=function(_,id,_,fn) callbacks[id]=fn end}
  w.owner.btn_tab_craft=widget();w.owner.trio_button=widget();w.owner.trio_button:Enable(false)
@@ -447,4 +456,114 @@ pass('refreshing toolkit flags does not override native material permission or r
  w:UpdateItem(nil,'ammo_out',1,true,5,'itm_ammokit')
  assert(not w.craft_allow_r and not w.btn_craft.enabled and warning=='craft_warning_4')
 end)
-print('34 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')
+local function aggregate_plan(a,b)
+ info.casings={box=15}
+ object(1,'casings',1,90,nil,a);object(2,'casings',1,0,nil,b)
+ local inv=logic.scan(90)
+ return assert(logic.plan(inv,recipe('ammo_out',{'casings',1}),{[1]={inv.items[1]}}))
+end
+pass('actual native aggregation reproduces 14+14 redistribution and divisible incoming ID deletion',function()
+ aggregate_plan(14,14);world[1].owner=0;real_aggregation(world[1])
+ assert(world[1].rounds==13 and world[2].rounds==15)
+ reset();aggregate_plan(8,7);world[1].owner=0;real_aggregation(world[1])
+ assert(not world[1] and world[2].rounds==15)
+end)
+pass('own exact partial TAKE bypasses only merging, waits ACK and spends original pinned IDs',function()
+ local p=aggregate_plan(14,14)
+ world[90].transfer_item=function(self,o) o.owner=0;o.server_owner=90;item_weapon.ammo_aggregation(o) end
+ local w=craft(p);assert(world[1].rounds==14 and world[2].rounds==14 and #outputs==0)
+ world[1].server_owner=0;clock=100;w:Update()
+ assert(not world[1] and world[2].rounds==13 and #outputs==1 and outputs[1].data.ammo==15)
+end)
+pass('own divisible partial batch preserves selected IDs until ACK then charges exact total',function()
+ local p=aggregate_plan(8,7)
+ world[90].transfer_item=function(self,o) o.owner=0;o.server_owner=90;item_weapon.ammo_aggregation(o) end
+ local w=craft(p);assert(world[1].rounds==8 and world[2].rounds==7 and #outputs==0)
+ world[1].server_owner=0;clock=100;w:Update()
+ assert(not world[1] and not world[2] and #debits==2 and outputs[1].data.ammo==15)
+end)
+pass('partial disassembly TAKE preserves exact native target rounds and other box',function()
+ CUIScriptWnd={Update=noop}
+ object(1,'rounds',1,90,nil,6);object(2,'rounds',1,0,nil,4);object(3,'swiss_knife',1)
+ world[90].transfer_item=function(self,o) o.owner=0;o.server_owner=90;item_weapon.ammo_aggregation(o) end
+ local inv=logic.scan(90)
+ local w=setmetatable({_bench_ui={open=true,breakdown={Enable=noop}},owner={stashId=90,Close=noop},btn_craft={Enable=noop},IsShown=function() return true end},{__index=ui_workshop.UIWorkshopCraft})
+ hook.disassemble(w,{item=inv.items[1],tool=inv.items[3]})
+ assert(world[1].rounds==6 and world[2].rounds==4 and #outputs==0)
+ world[1].server_owner=0;clock=100;w:Update()
+ assert(not world[1] and world[2].rounds==4 and outputs[1].n==6 and outputs[2].n==6)
+end)
+pass('Close Reset ListItems and reload remove own TAKE exclusion before late callback',function()
+ for _,method in ipairs({'Close','Reset','ListItems','reload'}) do
+  reset();local p=aggregate_plan(14,14);world[90].transfer_item=function(self) end
+  local w=craft(p)
+  if method=='reload' then local installed=item_weapon.ammo_aggregation;hook.on_game_start();assert(item_weapon.ammo_aggregation==installed)
+  else w[method](w) end
+  world[1].owner=0;item_weapon.ammo_aggregation(world[1]);assert(world[1].rounds==13 and world[2].rounds==15 and #outputs==0)
+ end
+end)
+pass('one-shot exclusion delegates second call and ordinary foreign pickup unchanged',function()
+ local p=aggregate_plan(14,14);world[90].transfer_item=function(self) end
+ local w=craft(p);world[1].owner=0;item_weapon.ammo_aggregation(world[1])
+ assert(world[1].rounds==14 and world[2].rounds==14)
+ item_weapon.ammo_aggregation(world[1]);assert(world[1].rounds==13 and world[2].rounds==15)
+ clock=100;w:Update();assert(#outputs==0 and #debits==0 and w._bench_reason=='changed')
+ reset();aggregate_plan(14,14);world[1].owner=0
+ item_weapon.ammo_aggregation(world[2]);assert(world[1].rounds==15 and world[2].rounds==13)
+end)
+pass('source access loss and expired TAKE never suppress native aggregation or allow debit',function()
+ for _,expired in ipairs({false,true}) do
+  reset();local p=aggregate_plan(14,14);world[90].transfer_item=function(self) end
+  local w=craft(p);world[1].owner=0
+  local scan=trio_nearby_storage.scan
+  if expired then clock=7000 else trio_nearby_storage.scan=function() return {items={},by_id={}} end end
+  item_weapon.ammo_aggregation(world[1]);assert(world[1].rounds==13 and world[2].rounds==15)
+  clock=clock+100;w:Update();assert(#outputs==0 and #debits==0)
+  trio_nearby_storage.scan=scan
+ end
+end)
+pass('native bad verybad and buck-self normalization keeps original behavior and return',function()
+ string_find=string.find;string_gsub=string.gsub;_NO_DAMAGED_AMMO=true
+ ini_sys.section_exist=function(_,s) return info[s]~=nil end
+ alife_release=function(o) return alife_release_id(o:id()) end
+ for _,case in ipairs({{'ammo_test_bad','ammo_test',nil},{'ammo_test_verybad','ammo_test',true},{'ammo_12x70_buck_self','ammo_12x70_buck',true}}) do
+  reset();info[case[1]]={box=15};info[case[2]]={box=15}
+  object(1,case[1],1,90,nil,14)
+  local p=assert(logic.plan(logic.scan(90),recipe('ammo_out',{case[1],1})))
+  -- Add a full input only to make the recipe's fifteen-round budget complete.
+  object(2,case[1],1,0,nil,15);p=assert(logic.plan(logic.scan(90),p.recipe))
+  world[90].transfer_item=function(self,o) o.owner=0;local result=item_weapon.ammo_aggregation(o);assert(result==case[3]) end
+  local w=craft(p);assert(not world[1] and #outputs==1 and outputs[1].sec==case[2] and outputs[1].data.ammo==14)
+  clock=100;w:Update();assert(#outputs==1 and w._bench_reason=='changed')
+ end
+ _NO_DAMAGED_AMMO=false
+end)
+pass('wrong count role recipient or dead tab delegates native and never enables a debit',function()
+ for _,mode in ipairs({'count','role','recipient','tab'}) do
+  reset();local p=aggregate_plan(14,14);world[90].transfer_item=function() end
+  local w=craft(p);world[1].owner=0
+  if mode=='count' then world[1].rounds=13
+  elseif mode=='role' then XrrPeerWorldOrphaned=true
+  elseif mode=='tab' then w.IsShown=function() return false end end
+  -- A different explicit recipient is never part of our actor TAKE; use an
+  -- actor-like proxy only to exercise native default delegation without boxes.
+  local recipient=mode=='recipient' and {id=function() return 99 end,iterate_inventory=function(_,f) actor:iterate_inventory(f) end} or nil
+  item_weapon.ammo_aggregation(world[1],recipient)
+  assert(world[2].rounds==15)
+  clock=100;w:Update();assert(#outputs==0)
+  XrrPeerWorldOrphaned=nil
+ end
+end)
+pass('callback access or window errors delegate safely then reject only our transaction',function()
+ for _,mode in ipairs({'scan','window'}) do
+  reset();local p=aggregate_plan(14,14);world[90].transfer_item=function() end
+  local w=craft(p);world[1].owner=0
+  local scan=trio_nearby_storage.scan
+  if mode=='scan' then trio_nearby_storage.scan=function() error('access probe failure') end
+  else w.IsShown=function() error('window destroyed') end end
+  local ok=pcall(item_weapon.ammo_aggregation,world[1]);assert(ok and world[1].rounds==13 and world[2].rounds==15)
+  trio_nearby_storage.scan=scan;clock=100;w:Update()
+  assert(not w._bench_tx and w._bench_reason=='changed' and #outputs==0 and #debits==0)
+ end
+end)
+print('44 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')
