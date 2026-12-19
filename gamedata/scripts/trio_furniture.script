@@ -30,7 +30,9 @@ models = {
   icon = "ui_efp_prop_bed3"
  },
  ph_sleepbag = {
-  kind = "bed", offset = {x=-0.09, y=0.12, z=-0.10}, yaw = 0, native = true,
+  -- Visual direction: head at the light open lining, boots at the closed camo end.
+  -- Rotate around the prop centre; mirror the original root offset on both axes.
+  kind = "bed", offset = {x=0.09, y=0.12, z=0.10}, yaw = math.pi, native = true,
   icon = "ui_efp_prop_bed1"
  }
 }
@@ -110,8 +112,9 @@ end
 local function room(p, heading, model, obj, check)
  local chair = model.kind == "chair"
  local dx, dz = math.sin(model.yaw), math.cos(model.yaw)
- local a = transform(p,heading,{x=chair and -.30*dx or -.92, y=model.offset.y, z=chair and -.30*dz or 0})
- local b = transform(p,heading,{x=chair and  .61*dx or  .75, y=model.offset.y, z=chair and  .61*dz or 0})
+ -- Across a bed is (cos(yaw), -sin(yaw)), perpendicular to its facing.
+ local a = transform(p,heading,{x=chair and -.30*dx or -.92*dz, y=model.offset.y, z=chair and -.30*dz or .92*dx})
+ local b = transform(p,heading,{x=chair and  .61*dx or  .75*dz, y=model.offset.y, z=chair and  .61*dz or -.75*dx})
  return check(a,b,obj)
 end
 function prepare(obj,kind,check)
