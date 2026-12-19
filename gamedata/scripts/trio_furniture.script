@@ -460,7 +460,7 @@ function on_game_start()
   if model and model.native then
    if not native_menu then
     native_menu=arm.UIRadialMenu()
-    local option=arm.OptionData("trio_furniture_sleep", "ui_hf_radial_icon_use")
+    local option=arm.OptionData("trio_furniture_sleep", "ui_hud_icon_sleep")
     option:SetText({title=game.translate_string("st_sleep")})
     native_menu.trio_sleep_option=option
     native_menu:RegisterCallback("trio_furniture_sleep",function()

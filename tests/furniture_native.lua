@@ -180,6 +180,19 @@ assert(use_count==1,'short F must sleep exactly once')
 emit('on_key_press',1);emit('on_key_hold',1);tick(300);emit('on_key_hold',1);tick(150);emit('on_key_hold',1)
 local menu=hf.RadialGUI
 assert(menu and menu:IsShown() and #menu.option_data==2 and use_count==1)
+-- Use the installed arm DrawOptions/OptionData path and real texture registry.
+-- The unsuffixed HF state family is not a drawable texture id.
+local sleep_texture=menu.options[1].icon.texture
+local sleep_atlas=read(game_root..'/gamedata/configs/ui/textures_descr/ui_hud.xml')
+assert(sleep_texture=='ui_hud_icon_sleep' and sleep_atlas:find('id="'..sleep_texture..'"',1,true),
+ 'sleep option must resolve a registered active sleep texture')
+assert(menu.option_data[2]:GetTexture()~=sleep_texture and menu.option_data[2].callback_id=='trio_furniture_pose',
+ 'sleep and lie retain separate icons and callbacks')
+for _,state in ipairs({arm.States.ENABLED,arm.States.TOUCHED,arm.States.DISABLED}) do
+ menu.trio_sleep_option:SetState(state);menu:UpdateIcon(1)
+ assert(menu.options[1].icon.texture==sleep_texture,'sleep icon survives option state')
+end
+menu.trio_sleep_option:SetState(arm.States.ENABLED)
 mcm.release(1);menu:OnButtonHover(2);menu:Close()
 -- The menu can expose another wrapper for the same callback option.
 menu.option_data[1]=proxy('OptionData',{},menu.trio_sleep_option)
