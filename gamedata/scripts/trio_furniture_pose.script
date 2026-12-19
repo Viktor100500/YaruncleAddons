@@ -84,6 +84,7 @@ local function advance(s)
         return refuse("st_trio_furniture_blocked")
     end
     s.placed = true
+    s.clips.heading = s.placement.yaw
     s.active = trio_pose.start("furniture", s.clips, function(reason) finish(s, reason) end)
     if not s.active then finish(s, "refused") end
 end

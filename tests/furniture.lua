@@ -68,7 +68,7 @@ assert(#menu.option_data==2 and menu.trio_furniture_option.text=='st_trio_furnit
 assert(menu.trio_furniture_option.texture=='ui_efp_prop_chair')
 placeable_furniture.update_radial_gui(other)
 assert(#menu.option_data==1)
-placeable_furniture.update_radial_gui({object={id=function()return 43 end,section=function()return 'placeable_bed_1'end}})
+placeable_furniture.update_radial_gui({object={id=function()return 43 end,section=function()return 'placeable_bed_1'end,position=obj.position,angle=obj.angle}})
 assert(#menu.option_data==2 and menu.trio_furniture_option.text=='st_trio_furniture_lie')
 assert(menu.trio_furniture_option.texture=='ui_efp_prop_bed1')
 called=false; callbacks.trio_furniture_pose(); assert(not called)

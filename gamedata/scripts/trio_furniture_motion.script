@@ -1,5 +1,5 @@
 -- NPC clips and host-authoritative furniture reservations over xrRazom use-intent.
-local held, leases, cancelled = {}, {}, {}
+local held, leases, cancelled, observed = {}, {}, {}, {}
 local serial = 0
 local KEY = "trio_furniture_owner"
 local function client()
@@ -13,9 +13,11 @@ function clips(kind)
     -- and stand-up motions. No call to the sleep system or its time controls.
     if kind == "bed" then
         return {
+            enter_before="idle_0_to_sit_0", enter_before_sec=51/30,
             enter="sit_to_sleep_0", enter_sec=111/30,
             idle="sleep_idle_0", idle_sec=61/30,
-            exit="sit_0_to_idle_0", exit_sec=21/30
+            exit="sleep_to_sit_0", exit_sec=121/30,
+            exit_after="sit_0_to_idle_0", exit_after_sec=21/30
         }
     end
     if kind == "chair" then
@@ -28,11 +30,30 @@ function clips(kind)
         }
     end
 end
+-- A saved bridge is not proof of a live occupant. A changing host revision
+-- is observable locally without comparing clocks on two machines.
+local function live_bridge(id)
+    local value = se_load_var and se_load_var(id, nil, KEY)
+    local previous = observed[id]
+    if not previous then
+        observed[id] = {value=value}
+        return false
+    end
+    if previous.value ~= value then
+        previous.value, previous.changed = value, time_global()
+    end
+    return type(value)=="string" and value:match("|%d+$") ~= nil
+        and previous.changed ~= nil and time_global()-previous.changed < 7000
+end
 function occupied(obj)
     if not obj then return false end
-    -- Client bridge values may come from a save. Only the host arbitrates them;
-    -- never prevent sending a fresh request because of an unversioned saved key.
-    return held[obj:id()] ~= nil or (not client() and leases[obj:id()] ~= nil)
+    if (XrrIsClient or XrrIsHosted) and not networked() then return false end
+    if held[obj:id()] ~= nil or (not client() and leases[obj:id()] ~= nil) then return true end
+    return client() and live_bridge(obj:id()) or false
+end
+local function publish(id, lease)
+    lease.revision = (lease.revision or 0)+1
+    xrr_use_intent.host_bridge(id, KEY, tostring(lease.sender)..":"..lease.nonce.."|"..lease.revision)
 end
 local function peer_alive(sender)
     if sender == "local" then return db.actor and db.actor:alive() end
@@ -47,6 +68,7 @@ local function peer_alive(sender)
 end
 local function binding(obj)
     if not obj then return end
+    if trio_furniture and trio_furniture.binding then return trio_furniture.binding(obj) end
     if bind_hf_base and bind_hf_base.get_wrapper then return bind_hf_base.get_wrapper(obj:id()) end
     return obj
 end
@@ -65,21 +87,28 @@ local function host_request(id, state, nonce, sender)
     end
     local obj = level.object_by_id(id)
     local actor = sender == "local" and db.actor or xrr_use_intent.requester_avatar(sender)
-    if not obj or (obj:section() ~= "placeable_chair" and obj:section() ~= "placeable_bed_1")
+    local model = obj and trio_furniture and trio_furniture.models and trio_furniture.models[obj:section()]
+    local allowed = model or (obj and (obj:section()=="placeable_chair" or obj:section()=="placeable_bed_1"))
+    if not obj or not allowed
         or not actor or not peer_alive(sender) or actor:position():distance_to(obj:position()) > 3 then return end
     if old then
-        if old.sender == sender and old.nonce == nonce then old.updated=time_global() end
+        if old.sender == sender and old.nonce == nonce then
+            old.updated=time_global()
+            publish(id, old)
+        end
         return
     end
     if state == 2 then return end
     local wrapper = binding(obj)
     if not wrapper then return end
     leases[id] = {sender=sender, nonce=nonce, wrapper=wrapper, updated=time_global()}
-    xrr_use_intent.host_bridge(id, KEY, tostring(sender)..":"..nonce)
+    publish(id, leases[id])
 end
 function acquire(obj)
     if not obj then return nil, "missing" end
-    if occupied(obj) then return nil, "occupied" end
+    -- Do not trust an unversioned bridge restored from an old client save.
+    -- Sending a fresh request is safe: only the host can grant this nonce.
+    if held[obj:id()] or (not client() and leases[obj:id()]) then return nil, "occupied" end
     serial = serial + 1
     local token = {object=obj, id=obj:id(), nonce=tostring(time_global()).."-"..serial,
         pending=networked(), started=time_global()}
@@ -97,18 +126,20 @@ function acquire(obj)
 end
 function is_held(token)
     if not token or held[token.id] ~= token then return false end
+    if token.pending and not networked() then return false end
     if not token.pending then return true end
     if not level.object_by_id(token.id) then return false end
     local lease = leases[token.id]
     local value = token.owner == "local" and (lease and "local:"..lease.nonce or "")
         or se_load_var(token.id, nil, KEY)
-    if value == token.owner..":"..token.nonce then
+    local expected = token.owner..":"..token.nonce
+    if value == expected or (type(value)=="string" and value:sub(1,#expected+1)==expected.."|") then
         token.granted=true
         if not token.renewed or time_global()-token.renewed > 2000 then
             token.renewed=time_global()
             if client() then
                 xrr_use_intent.request{verb="trio:furniture", obj_id=token.id, state=2, args=token.nonce}
-            elseif lease then lease.updated=time_global() end
+            elseif lease then lease.updated=time_global(); publish(token.id, lease) end
         end
         return true
     end
@@ -127,8 +158,10 @@ function release(token)
 end
 local actor_id, actor_ref
 local function reset()
-    for id in pairs(leases) do xrr_use_intent.host_bridge(id, KEY, "") end
-    held, leases, cancelled = {}, {}, {}
+    if not client() then
+        for id in pairs(leases) do xrr_use_intent.host_bridge(id, KEY, "") end
+    end
+    held, leases, cancelled, observed = {}, {}, {}, {}
     actor_id = db.actor and db.actor:id()
     actor_ref = db.actor
 end
@@ -136,10 +169,17 @@ function on_game_start()
     actor_id = db.actor and db.actor:id()
     actor_ref = db.actor
     if xrr_register_cleanup then xrr_register_cleanup(reset) end
+    RegisterScriptCallback("actor_on_first_update", reset)
+    RegisterScriptCallback("actor_on_net_destroy", reset)
+    RegisterScriptCallback("on_before_level_changing", reset)
     xrr_use_intent.register("trio:furniture", host_request)
     RegisterScriptCallback("actor_on_update", function()
         local current = db.actor and db.actor:id()
         if current ~= actor_id or not rawequal(db.actor, actor_ref) then reset() end
+        if not networked() then
+            if next(held) or next(leases) or next(observed) then reset() end
+            return
+        end
         if not XrrIsHost() then return end
         for key, stamp in pairs(cancelled) do
             if time_global() - stamp > 60000 then cancelled[key] = nil end
