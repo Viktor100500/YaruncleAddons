@@ -17,7 +17,7 @@ end
 local function fire(name,...)
     for _,fn in ipairs(callbacks[name]) do fn(...) end
 end
-local function advance(ms) t=t+ms; fire("actor_on_update") end
+local function advance(ms) t=math.floor(t+ms+.5); fire("actor_on_update") end
 local callback_events = {}
 axr_main = {callback_add=function(name) assert(name=="trio_guitar_start") end}
 function SendScriptCallback(name, id, sender, stamp, track)
@@ -29,21 +29,28 @@ local function position(x)
     return {x=x or 0, distance_to_sqr=function(a,b) return (a.x-b.x)^2 end}
 end
 local actor_x, peer_x = 0, 2
+local actor_live, session = true, true
+local attachments, removals, fail_attach, fail_sound, fail_clip = 0, 0, false, false, false
 local actor = {id=function() return 1 end, position=function() return position(actor_x) end}
 db = {actor=actor}
-function actor:alive() return true end
+function actor:alive() return actor_live end
 function actor:get_attached_vehicle() end
 function actor:is_talking() return false end
 function actor:get_visual_name() return "actor" end
-function actor:play_cycle(clip) clips[#clips+1]=clip end
+function actor:play_cycle(clip)
+    if fail_clip == clip then error("injected clip failure") end
+    clips[#clips+1]=clip
+end
 local function noop() end
 actor.set_actor_direction=noop
 function actor:add_attachment(name,model)
+    if fail_attach then error("injected attachment failure") end
+    attachments=attachments+1
     assert(not prop and name=="trio_actions_prop")
     prop = model
     return {set_parent_bone=noop, set_position=noop, set_rotation=noop}
 end
-function actor:remove_attachment(name) assert(name=="trio_actions_prop"); prop=nil end
+function actor:remove_attachment(name) assert(name=="trio_actions_prop"); if prop then removals=removals+1 end; prop=nil end
 function system_ini()
     return {line_exist=function(_,s,k) return k=="visual" end, r_string=function(_,s) return s end}
 end
@@ -57,7 +64,7 @@ level = {
     object_by_id=function(id) return objects[id] end,
     get_active_cam=function() return cam end, set_active_cam=function(c) cam=c end,
 }
-function XrrIsHosted() return true end
+function XrrIsHosted() return session end
 local function sent(kind)
     return function(_,clip,d,sound,item)
         assert(sound=="") -- a fire-and-forget sound could outlive the action
@@ -77,6 +84,7 @@ xrr_script_event = {
 sound_object = setmetatable({s3d=0,s2d=2}, {__call=function(_,key)
     local function play(s,who,delay,mode)
         if who then assert(who==actor and delay==0 and mode==sound_object.s2d); s.source=who; s.mode=mode end
+        if fail_sound then error("injected sound failure") end
         s.played=true; audio[#audio+1]=s
     end
     local function positional(s,who,pos,delay,mode)
@@ -302,6 +310,119 @@ local function avatar_regression()
     fire("actor_on_net_destroy"); peer_id=2
 end
 
-if not arg or arg[1]~="--avatar-regression" then legacy_checks() end
-avatar_regression()
+local function knee_checks()
+    module("trio_pose_catalog")
+    local frames={31,71,360,61,31}
+    local names={"sit_1_guitar_0_0","sit_1_guitar_0_1","guitar_0","guitar_0_sit_1_0","guitar_0_sit_1_1"}
+    local function reset(id)
+        fail_attach,fail_sound,fail_clip=false,false,false
+        moving,wounded,actor_live,session,live=0,false,true,true,true
+        pose.stop("cancel"); fire("actor_on_net_destroy"); peer_id=2
+        check(pose.select_pose(id or "sit_1_idle_0"),"knee selection")
+        advance(76/30*1000+1)
+        check(pose.ground_idle(),"knee idle ready")
+    end
+    local function enter_phase(n)
+        check(pose.play_action("guitar"),"knee guitar starts")
+        for i=1,n-1 do advance(frames[i]/30*1000+1) end
+        check(clips[#clips]==names[n],"reached knee phase "..n)
+    end
+    if arg and arg[1]=="--knee-loop" then
+        reset(); enter_phase(3)
+        local track=audio[#audio];local announced=#callback_events
+        fail_clip=names[3];advance(5367)
+        check(pose.ground_idle() and not prop and not track.played and #callback_events==announced,"loop clip refusal stops music and returns knee")
+        fail_clip=false;advance(12000)
+        check(pose.ground_idle(),"loop refusal cannot advance to a later phase")
+        pose.stop("cancel");return
+    end
+    local native=motion.choose("guitar","music\\guitar_4","sit_knee")
+    check(native and #native.phases==5 and native.phases[3].sound=="music\\guitar_4", "knee sequence keeps one chosen track")
+    for i,p in ipairs(native.phases) do
+        check(p.clip==names[i] and p.duration==frames[i]/30*1000
+            and p.item==((i>=2 and i<=4) and "guitar_a" or "")
+            and p.loop==(i==3) and (p.sound~="")== (i==3), "native phase contract "..i)
+    end
+    check(not motion.choose("vodka",nil,"sit_knee") and not motion.choose("guitar",nil,"standing"), "variant compatibility remains explicit")
+    reset("sit_1_idle_3")
+    local attached,removed=attachments,removals
+    local heard,announced,net=#audio,#callback_events,#events
+    enter_phase(1)
+    check(not prop and packets[#packets].kind=="pose" and #audio==heard and #events==net and #callback_events==announced,"first draw is bare and silent")
+    advance(9000)
+    check(clips[#clips]==names[2] and prop=="guitar_a" and attachments==attached+1 and #audio==heard,"late update enters only second draw and attaches once")
+    advance(71/30*1000-1)
+    check(clips[#clips]==names[2] and #audio==heard,"second draw keeps full actual duration")
+    advance(2)
+    local local_track=audio[#audio]
+    check(clips[#clips]==names[3] and local_track.source==actor and #audio==heard+1 and #callback_events==announced+1,"music and local callback start only at accepted guitar clip")
+    receive(events[#events],"host")
+    local remote=audio[#audio]
+    check(remote.key==local_track.key and remote.source==peer and #callback_events==announced+2,"listener receives same selected track once")
+    local callback=callback_events[#callback_events]
+    receive(events[#events],"host")
+    advance(5367)
+    check(clips[#clips]==names[3] and #audio==heard+2 and #callback_events==announced+2 and attachments==attached+1,"loop does not restart prop, track or callback")
+    advance(12000-5367+1)
+    receive(events[#events],"host")
+    check(clips[#clips]==names[4] and prop=="guitar_a" and not local_track.played and not remote.played and attachments==attached+1,"first holster retains same prop and stops both sounds")
+    advance(61/30*1000+1)
+    check(clips[#clips]==names[5] and not prop and removals==removed+1 and packets[#packets].kind=="pose","last holster is bare after one detach")
+    advance(31/30*1000+1)
+    check(pose.ground_idle() and clips[#clips]=="sit_1_idle_3" and #callback_events==announced+2,"normal completion restores exact previous knee variant")
+    check(callback.track==local_track.key,"callback keeps chosen track")
+    for n=1,5 do
+        reset(); enter_phase(n)
+        local track=n==3 and audio[#audio] or nil
+        pose.toggle()
+        check(pose.phase()=="exit" and not prop and (not track or not track.played),"End cancels phase "..n)
+        advance(1201)
+        check(not pose.is_posed(),"End completes stand after phase "..n)
+    end
+    for _,reason in ipairs({"move","wounded","death","disconnect","destroy"}) do
+        reset(); enter_phase(3);local track=audio[#audio]
+        if reason=="move" then moving=1 elseif reason=="wounded" then wounded=true
+        elseif reason=="death" then actor_live=false elseif reason=="disconnect" then session=false end
+        if reason=="destroy" then fire("actor_on_net_destroy") else advance(1) end
+        check(not pose.is_posed() and not prop and not track.played,"forced cleanup "..reason)
+    end
+    reset(); enter_phase(1)
+    check(not pose.select_pose("sit_1_idle_2"),"variant switch rejected during draw")
+    pose.toggle();advance(1201)
+    check(pose.select_pose("sit_1_idle_2"),"variant switch possible after cancellation")
+    advance(76/30*1000+1)
+    check(pose.ground_idle() and clips[#clips]=="sit_1_idle_2","selected variant restored after cancelled draw")
+    reset(); fail_clip=names[1]
+    check(not pose.play_action("guitar") and pose.ground_idle() and not prop,"initial local failure stays idle with no resources")
+    fail_clip=false;advance(5000)
+    check(pose.ground_idle(),"initial failure cannot advance later")
+    for _,failure in ipairs({"attach","sound","clip","main_clip","out_clip"}) do
+        reset(); local stage=(failure=="sound" or failure=="main_clip") and 2 or failure=="out_clip" and 3 or 1; enter_phase(stage)
+        local heard,announced=#audio,#callback_events
+        if failure=="attach" then fail_attach=true elseif failure=="sound" then fail_sound=true else fail_clip=names[stage+1] end
+        advance(frames[stage]/30*1000+1)
+        check(pose.ground_idle() and not prop and #callback_events==announced,"phase failure cleans and restores knee "..failure)
+        if failure=="sound" then check(#audio==heard,"failed main sound never starts") end
+        if failure=="main_clip" or failure=="out_clip" then
+            check(not audio[#audio].played,"local clip failure leaves no playing sound "..failure)
+        end
+        fail_attach,fail_sound,fail_clip=false,false,false
+        advance(15000)
+        check(pose.ground_idle() and not prop and #callback_events==announced,"failed phase never retries "..failure)
+    end
+    reset(); enter_phase(3)
+    local looping_track=audio[#audio];local announced=#callback_events
+    fail_clip=names[3];advance(5367)
+    check(pose.ground_idle() and not prop and not looping_track.played and #callback_events==announced,"loop clip refusal stops music and returns knee")
+    fail_clip=false;advance(12000)
+    check(pose.ground_idle(),"loop refusal cannot advance to a later phase")
+    reset(); enter_phase(4)
+    check(not pose.select_pose("sit_1_idle_1"),"variant switch rejected during holster")
+    pose.stop("cancel")
+end
+
+local mode=arg and arg[1]
+if mode~="--avatar-regression" and mode~="--knee" and mode~="--knee-loop" then legacy_checks() end
+if mode~="--knee" and mode~="--knee-loop" then avatar_regression() end
+if mode~="--avatar-regression" then knee_checks() end
 print("PASS "..checks.." action, cancellation, spatial and callback checks")

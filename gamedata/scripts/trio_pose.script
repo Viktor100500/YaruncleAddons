@@ -510,18 +510,46 @@ function play_action(id)
     return true
 end
 
+local function resume_action_idle(s, now, interrupted)
+    finish_action(s, interrupted)
+    s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
+    motion_call("play_local", s.clips, "idle")
+    pcall(peer_clip, s.clips.idle, ANIM_LIFE_S)
+end
+
 local function update_action(s, now)
     local a = s.action
     if now - s.t0 >= a.duration then
-        finish_action(s, false)
-        s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
-        motion_call("play_local", s.clips, "idle")
-        pcall(peer_clip, s.clips.idle, ANIM_LIFE_S)
+        if a.phases then
+            -- The same controller owns each stage. A late tick may start only
+            -- one new clip; that clip receives its full duration from now.
+            local ended, end_error = pcall(trio_actions_sync.finish, a, false)
+            if not ended then log_pose("action stage cleanup failed: " .. tostring(end_error)) end
+            local ok, advanced, why = pcall(trio_actions_motion.next_phase, db.actor, a)
+            if ok and advanced then
+                if motion_call("play_local", {action=a.clip}, "action") then
+                    s.t0, a.next_cycle = now, now + a.clip_ms
+                    local sent, err = pcall(trio_actions_sync.begin, a)
+                    if sent then return end
+                    log_pose("action stage send failed: " .. tostring(err))
+                    ok, why = false, "peer stage send failed"
+                else
+                    ok, why = false, "local stage playback refused"
+                end
+            end
+            if not ok or advanced == false then
+                log_pose("action stage failed: " .. tostring(why or advanced))
+                finish_action(s, true)
+            end
+        end
+        resume_action_idle(s, now, false)
     elseif a.loop and now >= a.next_cycle then
         -- A StopAtEnd cycle can finish before the guitar track. Repeat only
         -- the local skeleton, never the sound, attachment or network start.
         a.next_cycle = now + a.clip_ms
-        motion_call("play_local", {action=a.clip}, "action")
+        if not motion_call("play_local", {action=a.clip}, "action") then
+            resume_action_idle(s, now, true)
+        end
     end
 end
 

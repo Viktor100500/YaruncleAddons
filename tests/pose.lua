@@ -423,5 +423,46 @@ reset(); start("furniture",bed,bed_end); advance(1700); advance(3000)
 local before=releases; S.mstate=1; cb.actor_on_update(); advance(9000)
 check("movement mid sleep entry releases once and clears local", not is_posed() and releases==before+1 and not E.is_playing_local())
 
+-- A late tick starts only one native action stage and gives it its full time.
+stop("cancel")
+local sequence_next,sequence_stops,sequence_begins=0,0,0
+trio_actions_motion={list=function() return {"guitar"} end,
+ choose=function() return {id="guitar",clip="p1",duration=100,clip_ms=100,sound="",phases={},phase_index=1} end,
+ start=function()return true end,stop=function()sequence_stops=sequence_stops+1 end,
+ next_phase=function(_,a)
+  sequence_next=sequence_next+1
+  if S.action_fail then return false,"test refusal" end
+  if a.phase_index==3 then return nil end
+  a.phase_index=a.phase_index+1;a.clip="p"..a.phase_index
+  return true
+ end}
+trio_actions_sync={begin=function() sequence_begins=sequence_begins+1 end,
+ finish=function(_,interrupted) S.action_interrupted=interrupted end}
+catalogue.sequence={idle="rest",idle_sec=4,api="anim",actions={"guitar"}}
+reset();select_pose("sequence");check("sequence initial action",play_action("guitar") and phase()=="action")
+advance(9000)
+check("late action tick starts only stage2",phase()=="action" and sequence_next==1 and S.local_clip=="p2")
+advance(99)
+check("new action stage has full duration",sequence_next==1 and phase()=="action")
+advance(1)
+check("stage3 follows actual stage2 deadline",sequence_next==2 and S.local_clip=="p3")
+advance(100)
+check("sequence end returns original idle and clears resources",ground_idle() and S.local_clip=="rest" and sequence_stops==1 and sequence_begins==3)
+play_action("guitar");S.action_fail=true;advance(100)
+check("failed next phase cannot hang and clears action",ground_idle() and sequence_stops==2 and S.action_interrupted)
+S.action_fail=false
+local sequence_play=E.play_local
+E.play_local=function(c,stage) if c.action=="p2" then return false end;return sequence_play(c,stage) end
+play_action("guitar");advance(100)
+check("refused local stage releases new resources and returns idle",ground_idle() and sequence_stops==3 and S.action_interrupted)
+E.play_local=sequence_play
+local sequence_send=trio_actions_sync.begin
+trio_actions_sync.begin=function(a) if a.phase_index==2 then error("peer refusal") end;sequence_send(a) end
+play_action("guitar");advance(100)
+check("refused peer stage clears resources and current phase",ground_idle() and sequence_stops==4 and S.action_interrupted)
+trio_actions_sync.begin=sequence_send
+play_action("guitar");stop("move")
+check("sequence movement cancellation clears camera and resources",not is_posed() and sequence_stops==5 and S.action_interrupted)
+
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
 os.exit(fails == 0 and 0 or 1)

@@ -38,8 +38,9 @@ for _, family in ipairs(seated) do
             enter="idle_0_to_sit_"..family[2], enter_sec=family[3]/30,
             exit="sit_"..family[2].."_to_idle_0", exit_sec=family[4]/30,
             -- xr_campfire_point -> sit_ass_eat_bread uses sit_knee's
-            -- item_2_attack_0, whose hip/head match the sit1 idle family.
-            actions=family[2]==2 and clone(action_ids) or family[2]==1 and {"bread"} or {},
+            -- item_2_attack_0; play_guitar uses the native four-transition chain.
+            actions=family[2]==2 and clone(action_ids) or family[2]==1 and {"bread", "guitar"} or {},
+            action_variants=family[2]==1 and {guitar="sit_knee"} or {},
         })
     end
 end

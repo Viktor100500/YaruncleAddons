@@ -20,7 +20,8 @@ for _, category in ipairs(env.categories()) do
         if pose.category=="standing" and pose.id~="drunk_idle_0" then
             check(#pose.actions==1 and pose.actions[1]=="smoke" and pose.action_variants.smoke=="standing", "standing action whitelist")
         elseif pose.category=="sit_knee" then
-            check(#pose.actions==1 and pose.actions[1]=="bread", "NPC sit_knee bread only")
+            check(#pose.actions==2 and pose.actions[1]=="bread" and pose.actions[2]=="guitar"
+                and pose.action_variants.guitar=="sit_knee", "NPC sit_knee bread and phased guitar")
         elseif pose.category=="sit_ass" then
             check(#pose.actions==7, "NPC sit_ass actions")
         else check(#pose.actions==0, "unsupported posture offers no actions") end

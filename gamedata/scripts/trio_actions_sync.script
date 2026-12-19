@@ -13,13 +13,15 @@ local function send(payload)
 end
 
 function begin(spec)
-    if not spec.announced then
+    if spec.sound ~= "" and not spec.announced then
         spec.announced = true
         trio_actions_motion.guitar_started(db.actor, spec, "local")
     end
     local peers = XrrPlayers()
     local seconds = spec.duration / 1000
-    if spec.loop then
+    if spec.item == "" or not spec.item then
+        peers:SendPeerAnim(spec.clip, seconds, "")
+    elseif spec.loop then
         peers:SendPeerAnimLoopItem(spec.clip, seconds, "", spec.item)
     else
         peers:SendPeerAnimItem(spec.clip, seconds, "", spec.item)
@@ -34,7 +36,11 @@ function finish(spec, interrupted)
     if interrupted then
         -- Lua has no SendPeerAnimCancel. The same motion ID and item shorten both
         -- active deadlines without swapping the clip or reattaching the prop.
-        XrrPlayers():SendPeerAnimItem(spec.clip, 0, "", spec.item)
+        if spec.item == "" or not spec.item then
+            XrrPlayers():SendPeerAnim(spec.clip, 0, "")
+        else
+            XrrPlayers():SendPeerAnimItem(spec.clip, 0, "", spec.item)
+        end
     end
 end
 
