@@ -1,0 +1,179 @@
+-- Separate native dialog: stock inventory, item hooks and BHS preview state stay untouched.
+local function tr(k) return game.translate_string("trio_health_"..k) end
+local function set(c,text)
+ local line=(text or ""):gsub("\n","\\n")
+ c:SetText(line) -- exactly one argument crosses the luabind boundary
+end
+local function pos(c,x,y) c:SetWndPos(vector2():set(x,y)) end
+local function txt(xml,path,parent,text) local c=xml:InitTextWnd(path,parent);set(c,text);return c end
+local function fmt(v) return string.format("%.3g",tonumber(v) or 0) end
+class "TrioHealthWindow" (CUIScriptWnd)
+function TrioHealthWindow:__init() super()
+ self:SetAutoDelete(true);self:SetWndRect(Frect():set(0,0,1024,768))
+ self.xml=CScriptXmlInit();local x=self.xml;x:ParseFile("trio_health.xml")
+ self.back=x:InitStatic("background",self)
+ for _,panel in ipairs({"left_panel","middle_panel","right_panel"}) do local c=x:InitStatic(panel,self);c:Enable(false) end
+ self.title=txt(x,"title",self, tr("title"))
+ self.state=txt(x,"state",self,"")
+ self.timer=txt(x,"timer",self,"")
+ self.context=txt(x,"context",self,"")
+ self.note=txt(x,"note",self,tr("scope"))
+ self.page,self.category,self.part=1,"all",nil
+ self.filters={};self.parts={};self.rows={};self.buttons={}
+ local function button(path,name,label,fn)
+  local c=x:Init3tButton(path,self);set(c,label);self:Register(c,name);self:AddCallback(name,ui_events.BUTTON_CLICKED,fn,self);return c
+ end
+ for i,k in ipairs({"all","medicine","food","drink","protection"}) do
+  local category=k
+  local c=button("filter","health_filter_"..k,tr(k),function() trio_health.clear_selection();self.category=category;self.part=nil;self.page=1;self:Refresh(true) end)
+  pos(c,24+(i-1)*195,65);self.filters[k]=c
+ end
+ for i,k in ipairs(trio_health_model.parts) do
+  local part=k
+  local c=button("part","health_part_"..k,"",function() trio_health.clear_selection();self.part=part;self.category="medicine";self.page=1;self:Refresh(true) end)
+  pos(c,24,158+(i-1)*49);self.parts[k]=c
+  local temp=x:InitProgressBar("bar_temporary",c);temp:Enable(false)
+  local base=x:InitProgressBar("bar_base",c);base:Enable(false)
+  self.parts[k.."_bars"]={base=base,temp=temp}
+ end
+ self.silhouette=x:InitStatic("silhouette",self);self.silhouette:Enable(false)
+ for i=1,7 do
+  local index=i
+  local b=button("item","health_item_"..i,"",function()
+   local r=self.visible_rows[index]
+   if r then trio_health.select_item(r.id) end
+  end)
+  pos(b,270,140+(i-1)*69)
+  local icon=x:InitStatic("icon",b);icon:Enable(false)
+  local label=txt(x,"item_name",b,"");label:Enable(false)
+  local status=txt(x,"item_reason",b,"");status:Enable(false)
+  self.buttons[i]={button=b,icon=icon,label=label,status=status,layers={}}
+ end
+ self.prev=button("page_button","health_prev",tr("previous"),function() trio_health.clear_selection();self.page=math.max(1,self.page-1);self:Refresh(true) end);pos(self.prev,270,634)
+ self.next=button("page_button","health_next",tr("next"),function() trio_health.clear_selection();self.page=self.page+1;self:Refresh(true) end);pos(self.next,472,634)
+ self.pages=txt(x,"pages",self,"")
+ self.detail=x:InitScrollView("detail",self)
+ self.detail_text=txt(x,"detail_text",nil,"");self.detail_text:SetAutoDelete(true);self.detail:AddWindow(self.detail_text,true)
+ self.apply=button("apply","health_apply",tr("apply"),function()
+  local ok,reason=trio_health.apply_selected()
+  if not ok and self:IsShown() then set(self.note,tr(reason)) end
+ end)
+ self.cancel=button("cancel","health_cancel",tr("cancel"),function() trio_health.close() end)
+ self.hint=utils_ui.UIHint(self)
+ self:Refresh(true)
+end
+function TrioHealthWindow:Refresh(force)
+ self.snap=trio_health_model.snapshot()
+ local rows=trio_health_model.inventory(self.category,self.part,self.snap)
+ local signature={self.category,tostring(self.part),tostring(self.page)}
+ for _,r in ipairs(rows) do signature[#signature+1]=r.id..":"..r.uses..":"..tostring(r.helpful)..":"..tostring(r.reason) end
+ signature=table.concat(signature,"|")
+ self.rows=rows
+ local pages=math.max(1,math.ceil(#rows/7));self.page=math.min(self.page,pages)
+ if force or signature~=self.signature then
+  self.signature=signature;self.visible_rows={}
+  for i,b in ipairs(self.buttons) do
+   local r=rows[(self.page-1)*7+i];self.visible_rows[i]=r;b.button:Show(r~=nil)
+   if r then
+    set(b.label,r.name.."  x"..r.uses)
+    set(b.status,(r.reason and tr(r.reason) or tr(r.protect and "protects" or r.category))..((r.effects.eat_health or 0)<0 and ("; "..tr("harm").." HP "..fmt(r.effects.eat_health*100).."%") or ""))
+    b.icon:InitTexture(utils_xml.get_icons_texture(r.sec))
+    b.icon:SetTextureRect(Frect():set(utils_xml.get_item_axis(r.sec,nil,true)))
+    b.icon:SetStretchTexture(true)
+    local ratio=(device().height/device().width)/0.75
+    b.icon:SetWndSize(vector2():set(44*ratio,44))
+    for _,layer in ipairs(b.layers) do layer:Show(false) end
+    local index=1
+    while utils_ui.UICellItem and utils_ui.UICellItem.Create_Layer do
+     local layer_sec=ini_sys:r_string_ex(r.sec,index.."icon_layer")
+     if not layer_sec then break end
+     if not b.layers[index] then b.layers[index]=self.xml:InitStatic("icon",b.icon);b.layers[index]:Enable(false) end
+     utils_ui.UICellItem.Create_Layer({grid_size=44},b.layers[index],b.icon,r.sec,layer_sec,index.."icon_layer_x",index.."icon_layer_y",index.."icon_layer_scale")
+     index=index+1
+    end
+   end
+  end
+  local chosen=trio_health.selected()
+  local visible=false
+  for _,r in pairs(self.visible_rows) do if chosen and r.id==chosen.id then visible=true end end
+  if chosen and not visible then trio_health.clear_selection() end
+  set(self.pages,tostring(self.page).." / "..pages)
+  self.prev:Enable(self.page>1);self.next:Enable(self.page<pages)
+ end
+ for _,k in ipairs(trio_health_model.parts) do
+  local c=self.parts[k]
+  local p=self.snap.parts[k]
+  set(c,(self.part==k and "> " or "")..tr(k)..(p and string.format("  %g/%g\n%s %g  +  %s %g",p.hp,p.max,tr("base"),p.base,tr("temporary"),p.temp) or "  --"))
+  c:Enable(p~=nil)
+  if p then self.parts[k.."_bars"].temp:SetProgressPos(p.hp/p.max*100);self.parts[k.."_bars"].base:SetProgressPos(p.base/p.max*100) end
+ end
+ for k,c in pairs(self.filters) do set(c,(self.category==k and "> " or "")..tr(k)) end
+ local key=ui_mcm and ui_mcm.display_key and ui_mcm.display_key(trio_health.key()) or tostring(trio_health.key())
+ set(self.context,tr(self.category)..(self.part and (" / "..tr(self.part)) or "").."  |  "..key.." / Esc")
+ local lines={}
+ for _,k in ipairs({"health","power","satiety","radiation","bleeding","psy","thirst","sleep"}) do
+  local v=self.snap[k]
+  if v~=nil then lines[#lines+1]=tr(k).."  "..string.format("%.0f%%",v*100) end
+ end
+ set(self.state,table.concat(lines,"\n"))
+ set(self.timer,self.snap.decay_ms and (tr("decay").." "..math.ceil(self.snap.decay_ms/1000).." "..tr("seconds").."\n"..tr("decay_step")) or tr("no_temporary"))
+ set(self.note,#rows==0 and tr("empty") or tr("scope"))
+ self:RefreshDetails()
+ self.refresh_at=time_global()+300
+end
+function TrioHealthWindow:RefreshDetails()
+ local r=trio_health.selected()
+ for i,b in ipairs(self.buttons) do local row=self.visible_rows and self.visible_rows[i];if row then set(b.label,(r and row.id==r.id and "> " or "")..row.name.."  x"..row.uses) end end
+ if not r then set(self.detail_text,tr("choose"));self.apply:Enable(false);return end
+ local obj=trio_health_model.resolve(r)
+ if not obj then set(self.detail_text,tr("stale"));self.apply:Enable(false);return end
+ local s=trio_health_model.snapshot()
+ local out={r.name,"",tr("all_parts")}
+ local p=trio_health_model.preview(r,s)
+ for _,k in ipairs(trio_health_model.parts) do
+  local after,before=p.parts[k],s.parts[k]
+  if after and (after.hp~=before.hp or after.temp~=before.temp) then
+   out[#out+1]=tr(k)..": "..tr("base").." "..fmt(after.base).." + "..tr("temporary").." "..fmt(after.temp)
+  end
+ end
+ local helpful,reason=trio_health_model.benefit(r,s,self.part)
+ if reason then out[#out+1]=tr(reason) end
+ out[#out+1]="";out[#out+1]=tr("cost").." "..r.uses.." -> "..math.max(0,r.uses-1)
+ if r.duration>0 then out[#out+1]=tr("duration").." "..fmt(r.duration).." "..tr("seconds") end
+ local stats=utils_ui.stats_table and utils_ui.stats_table.booster or {}
+ for _,k in ipairs(trio_health_model.effect_keys) do
+  local value=r.effects[k]
+  if value then
+   local meta=stats[k]
+   local label=meta and game.translate_string(meta.name) or tr("effect_"..k)
+   local unit=meta and meta.unit and game.translate_string(meta.unit) or ""
+   out[#out+1]=label..": "..fmt(value*(meta and meta.magnitude or 1)).." "..unit
+  end
+ end
+ out[#out+1]="";out[#out+1]=tr("current_boosters")
+ local labels={[0]="boost_health_restore",[1]="boost_power_restore",[2]="boost_radiation_restore",[3]="boost_bleeding_restore",[4]="boost_max_weight",[5]="boost_radiation_protection",[6]="boost_telepat_protection",[7]="boost_chemburn_protection",[8]="boost_burn_immunity",[9]="boost_shock_immunity",[13]="boost_explosion_immunity",[14]="boost_strike_immunity",[15]="boost_fire_wound_immunity",[16]="boost_wound_immunity"}
+ for _,b in ipairs(s.boosters) do
+  local label=labels[b.kind]
+  out[#out+1]=(label and tr("effect_"..label) or tr("other_need"))..": "..fmt(b.seconds).." "..tr("seconds")
+ end
+ out[#out+1]="";out[#out+1]=ui_item.get_obj_desc(obj)
+ set(self.detail_text,table.concat(out,"\n"));self.detail_text:AdjustHeightToText()
+ self.apply:Enable(helpful and trio_health.refusal(true)==nil)
+end
+function TrioHealthWindow:Update()
+ CUIScriptWnd.Update(self)
+ if not self:IsShown() then return end
+ if time_global()>=(self.refresh_at or 0) then self:Refresh(false) end
+ for i,b in ipairs(self.buttons) do
+  local r=self.visible_rows[i]
+  if r and b.button:IsCursorOverWindow() then
+   local obj=trio_health_model.resolve(r)
+   self.hint:Update(obj and ui_item.get_obj_desc(obj) or tr("stale"));return
+  end
+ end
+ self.hint:Update()
+end
+function TrioHealthWindow:OnKeyboard(dik,action)
+ if action==ui_events.WINDOW_KEY_PRESSED and (dik==DIK_keys.DIK_ESCAPE or dik==trio_health.key()) then trio_health.close();return true end
+ return CUIScriptWnd.OnKeyboard(self,dik,action)
+end
