@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="trio_nearby_equipped"><text>Equipped by me</text></string>
+    <string id="trio_nearby_loading"><text>Loading nearby storage...</text></string>
+<string id="trio_nearby_timeout"><text>Host response timed out. Refresh the source.</text></string>
+</string_table>

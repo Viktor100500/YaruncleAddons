@@ -137,4 +137,31 @@ local missing=item(104,10,1); table.remove(a.content)
 obj,reason=storage.check_item(10,10,104,false)
 check("parent without actual inventory membership rejected",not obj and reason=="stale")
 check("read-only scan has no transfer API",a.use==nil and a.transfer_item==nil)
+-- Deferred UI scan has exactly the same sources/owners/mass as transaction scan.
+local job=storage.begin_scan(10)
+local deferred,steps=nil,0
+repeat deferred=storage.step_scan(job,1);steps=steps+1;assert(steps<200) until deferred
+local direct=storage.scan(10)
+check("incremental scan needs multiple bounded steps",steps>1 and deferred.id_only)
+check("incremental source count and weights match",#deferred.sources==#direct.sources and deferred.by_id[10].weight==direct.by_id[10].weight)
+local match=true
+for id,owner in pairs(direct.owner_by_id) do if deferred.owner_by_id[id]~=owner then match=false end end
+check("incremental IDs match synchronous authoritative scan",match and #deferred.items==#direct.items)
+local userdata=false
+for _,source in ipairs(deferred.sources) do
+    if source.box then userdata=true end
+    for _,entry in ipairs(source.items) do if type(entry)~="number" then userdata=true end end
+end
+check("deferred scan retains only IDs for engine objects",not userdata)
+-- Change an ID's owner after the native enumeration but before metadata is read.
+job=storage.begin_scan(10)
+assert(not storage.step_scan(job,1))
+i.owner=11
+repeat deferred=storage.step_scan(job,1) until deferred
+check("deferred item owner revalidated after frame boundary",deferred.owner_by_id[100]~=10)
+i.owner=10
+function i:condition() return self.cond or .5 end
+local before=storage.scan(10).item_state_by_id[100]
+i.cond=.7
+check("same ID and weight carries condition change",storage.scan(10).item_state_by_id[100]~=before)
 print(string.format("%d storage checks passed",count))

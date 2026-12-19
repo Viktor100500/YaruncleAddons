@@ -51,9 +51,9 @@ local function label(box,anchor,state)
     return game.translate_string("trio_nearby_source")
 end
 
-function scan(stashId)
+local function discover(stashId)
     local snap={stashId=stashId,range=range_setting(),sources={},by_id={},owner_by_id={},items={}}
-    if not db.actor then return snap end
+    if not db.actor then return snap,{}, {},{} end
     local state=alife_storage_manager.get_state() or {}
     local anchors={}
     local linked,requested={},{}
@@ -67,8 +67,8 @@ function scan(stashId)
         -- Linked box access must not bypass a locked/held inventory-box marker.
         if anchor:id()~=id and anchor:clsid()==clsid.inventory_box_s and not access(anchor) then return end
         local prev=anchors[id]
-        if not prev or d < prev.distance or (d == prev.distance and anchor:id() < prev.obj:id()) then
-            anchors[id]={obj=anchor,distance=d}
+        if not prev or d < prev.distance or (d == prev.distance and anchor:id() < prev.id) then
+            anchors[id]={id=anchor:id(),distance=d}
         end
     end
     -- The workshop helper supplies the accepted registry-based world candidates.
@@ -98,27 +98,42 @@ function scan(stashId)
     local ids={}
     for id in pairs(anchors) do ids[#ids+1]=id end
     table.sort(ids)
-    for _,id in ipairs(ids) do
-        local box=online(id)
-        if access(box) then
-            local a=anchors[id]
-            local source={id=id,box=box,section=box:section(),items={},weight=0,
-                limit=capacity(box:section()),distance=a.distance,access_id=a.obj:id()}
-            source.label=label(box,a.obj,state)
-            box:iterate_inventory_box(function(_,item)
-                local parent=item and item:parent()
-                local item_id=item and item:id()
-                if parent and parent:id()==id and not snap.owner_by_id[item_id] then
-                    source.items[#source.items+1]=item
-                    source.weight=source.weight+item:weight()
-                    snap.items[#snap.items+1]=item
-                    snap.owner_by_id[item_id]=id
-                end
-            end,box)
-            snap.sources[#snap.sources+1]=source
-            snap.by_id[id]=source
-        end
-    end
+    return snap,state,anchors,ids
+end
+
+-- Identity/state fingerprint is independent of callback order and total mass.
+-- An item repaired or discharged by a partner can retain both its ID and weight.
+local function fingerprint(item)
+    local multi = IsItem and IsItem("multiuse",item:section())
+    return table.concat({item:section(), tostring(item.condition and item:condition()),
+        tostring(multi and item:get_remaining_uses()),
+        tostring(IsWeapon and IsWeapon(item) and item:ammo_elapsed()),
+        tostring(IsAmmo and IsAmmo(item) and item:ammo_get_count()), tostring(item:weight())},"|")
+end
+local function source_for(snap,state,anchors,id,id_only)
+    local box,anchor=online(id),online(anchors[id].id)
+    if not access(box) or not anchor or distance(anchor)>snap.range then return end
+    if anchor:id()~=id and anchor:clsid()==clsid.inventory_box_s and not access(anchor) then return end
+    local source={id=id,section=box:section(),items={},item_ids={},weight=0,
+        limit=capacity(box:section()),distance=anchors[id].distance,access_id=anchor:id()}
+    if not id_only then source.box=box end
+    source.label=label(box,anchor,state)
+    snap.sources[#snap.sources+1]=source
+    snap.by_id[id]=source
+    return source,box
+end
+local function append(snap,source,item,id_only)
+    local parent=item and item:parent()
+    local id=item and item:id()
+    if not parent or parent:id()~=source.id or snap.owner_by_id[id] then return end
+    source.weight=source.weight+item:weight()
+    source.item_ids[#source.item_ids+1]=id
+    source.items[#source.items+1]=id_only and id or item
+    snap.items[#snap.items+1]=id_only and id or item
+    snap.owner_by_id[id]=source.id
+    snap.item_state_by_id[id]=fingerprint(item)
+end
+local function finish_labels(snap)
     local names={}
     for _,s in ipairs(snap.sources) do names[s.label]=(names[s.label] or 0)+1 end
     for _,s in ipairs(snap.sources) do
@@ -129,6 +144,64 @@ function scan(stashId)
         end
     end
     return snap
+end
+
+-- Existing synchronous preflight remains the authoritative transaction API.
+function scan(stashId)
+    local snap,state,anchors,ids=discover(stashId)
+    snap.item_state_by_id={}
+    for _,id in ipairs(ids) do
+        local source,box=source_for(snap,state,anchors,id)
+        if source then box:iterate_inventory_box(function(_,item) append(snap,source,item) end,box) end
+    end
+    return finish_labels(snap)
+end
+
+-- UI-only job. No engine item/box/anchor userdata survives a step: the iterator
+-- records IDs, and each later step resolves IDs and checks current ownership.
+-- A single native inventory iterator cannot yield; its cheap ID collection is
+-- the indivisible part. Metadata and all subsequent UI work are frame bounded.
+function begin_scan(stashId)
+    local snap,state,anchors,ids=discover(stashId)
+    snap.item_state_by_id={}
+    snap.id_only=true
+    return {snap=snap,state=state,anchors=anchors,ids=ids,index=1,item_index=1}
+end
+function step_scan(job,budget)
+    local snap=job.snap
+    local left=budget or 96
+    while left>0 do
+        if job.pending then
+            local id=job.pending[job.item_index]
+            if not id then
+                job.pending,job.source=nil,nil
+                job.index=job.index+1
+            else
+                job.item_index=job.item_index+1
+                -- Closed/removed containers do not leak newly read contents.
+                local box=online(job.source.id)
+                local anchor=online(job.source.access_id)
+                if access(box) and anchor and distance(anchor)<=snap.range
+                    and (anchor:id()==box:id() or anchor:clsid()~=clsid.inventory_box_s or access(anchor)) then
+                    append(snap,job.source,online(id),true)
+                end
+                left=left-1
+            end
+        else
+            local id=job.ids[job.index]
+            if not id then return finish_labels(snap) end
+            local source,box=source_for(snap,job.state,job.anchors,id,true)
+            left=left-1
+            if source then
+                job.source,job.pending,job.item_index=source,{},1
+                box:iterate_inventory_box(function(_,item)
+                    if item then job.pending[#job.pending+1]=item:id() end
+                end,box)
+                -- Enumerate at most one engine box in one UI step.
+                return nil
+            else job.index=job.index+1 end
+        end
+    end
 end
 
 function check_source(stashId,boxId,snap)
