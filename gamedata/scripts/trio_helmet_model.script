@@ -18,12 +18,14 @@ end
 function valid(key) return key=="0" or rows[key]~=nil end
 function visual_name() return VISUAL end
 function attachment_name() return NAME end
+-- game_object has no native __eq. Raw Lua identity is deliberately stricter
+-- than an ID match: a fresh wrapper / recycled ID must never revive a stale ref.
 local function live_ref(r)
-    return (db and db.actor==r.obj) or (level and level.object_by_id(r.id)==r.obj)
+    return (db and rawequal(db.actor,r.obj)) or (level and rawequal(level.object_by_id(r.id),r.obj))
 end
 local function marked(att,r)
-    -- userdata belongs to the native attachment, unlike a transient Lua wrapper.
-    return att and r.marker and att.userdata==r.marker
+    -- Compare the unique Lua marker table, never two attachment userdata wrappers.
+    return att and r.marker and rawequal(att.userdata,r.marker)
 end
 local function erase(r)
     if live_ref(r) then
@@ -36,7 +38,7 @@ end
 function clear(obj)
     if obj then
         for id,r in pairs(owned) do
-            if r.obj==obj then erase(r); owned[id]=nil end
+            if rawequal(r.obj,obj) then erase(r); owned[id]=nil end
         end
     else
         for id,r in pairs(owned) do erase(r); owned[id]=nil end
@@ -78,7 +80,7 @@ end
 function apply(obj,key)
     if not obj then return false,"object_missing" end
     local id=obj:id(); local r=owned[id]
-    if r and r.obj~=obj then owned[id]=nil; r=nil end -- never call a recycled userdata
+    if r and not rawequal(r.obj,obj) then owned[id]=nil; r=nil end -- never call a recycled userdata
     if not valid(key) or key=="0" then clear(obj);return false,"off" end
     if not supported(obj) then clear(obj);return false,"actor_unsupported" end
     if r and r.key==key and marked(obj:get_attachment(NAME),r) then return true,"unchanged" end
@@ -124,7 +126,7 @@ function inspect(obj)
     -- Looking up an old userdata must never call even id() on it. The engine
     -- has already discarded its attachments when its object left the level.
     for _,r in pairs(owned) do
-        if r.obj==obj and live_ref(r) then
+        if rawequal(r.obj,obj) and live_ref(r) then
             local attached=not not marked(obj:get_attachment(NAME),r)
             return {attached=attached,key=attached and r.key or "0",
                 visual=obj:get_visual_name(),name=NAME}

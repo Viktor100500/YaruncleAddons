@@ -157,7 +157,7 @@ local function disconnected()
 end
 function update()
     local a=db and db.actor
-    if last_local and last_local~=a then trio_helmet_model.clear(last_local);last_local=nil end
+    if last_local and not rawequal(last_local,a) then trio_helmet_model.clear(last_local);last_local=nil end
     if suspended then return end
     local key=sample()
     if a then
@@ -194,7 +194,7 @@ function update()
         invalid[id]=counts[aid]~=1
         if obj then
             local ok,owner=pcall(function()
-                if obj==a or not clsid or not clsid.xrr_avatar
+                if rawequal(obj,a) or not clsid or not clsid.xrr_avatar
                    or obj:clsid()~=clsid.xrr_avatar or not p:IsPlayerDummy(aid) then return nil end
                 return p:PlayerDummyPeerNetid(aid)
             end)
@@ -203,11 +203,13 @@ function update()
         end
         candidates[id]=obj
     end
+    -- Native game_object has no safe __eq for different instances. Preserve
+    -- raw reference identity; equal numeric IDs never prove a cached ref live.
     -- Release all obsolete bindings before any new prop is applied.
     for id,r in pairs(peers) do
         local obj=candidates[id]
-        if r.obj and r.obj~=obj then release(r) end
-        if (r.bound_once and r.binding~=obj) or invalid[id] then
+        if r.obj and not rawequal(r.obj,obj) then release(r) end
+        if (r.bound_once and not rawequal(r.binding,obj)) or invalid[id] then
             r.received=nil;r.pending=nil;r.attempts=0;r.next_query=0
         end
     end
@@ -215,7 +217,7 @@ function update()
         local r=peers[id]
         if not r then r={seq=-1};peers[id]=r end
         local obj=candidates[id]
-        local entry=not r.queried or (obj and r.binding~=obj)
+        local entry=not r.queried or (obj and not rawequal(r.binding,obj))
         r.binding=obj
         if obj then r.bound_once=true end
         local fresh=r.received and now()-r.received<=LEASE

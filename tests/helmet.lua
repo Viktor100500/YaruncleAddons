@@ -6,6 +6,12 @@ local owners={[2]="7"};local aids={}
 local ids={"7"};local visible=true;local outfit="novice_outfit"
 function time_global() return t end
 local errors,destroyed_calls={},0
+local eq_calls=0
+-- Lua 5.1 dispatches __eq when both objects share this same metamethod.
+-- Count before throwing so a production pcall cannot conceal an unsafe compare.
+local game_mt={__eq=function()
+    eq_calls=eq_calls+1;error("game_object __eq is unavailable")
+end}
 function printf(...) errors[#errors+1]={...} end
 clsid={xrr_avatar=123}
 function RegisterScriptCallback(n,f) callbacks[n]=f end
@@ -43,7 +49,7 @@ local function obj(id)
         self.atts[name]=at;return at
     end
     function a:remove_attachment(name) assert(name=="trio_helmet_world");self.atts[name]=nil;self.removed=self.removed+1 end
-    a.atts.foreign={keep=true};objects[id]=a;return a
+    a.atts.foreign={keep=true};objects[id]=a;return setmetatable(a,game_mt)
 end
 local a=obj(0);local remote=obj(2)
 db={actor=a};local camera={x=0,y=1.7,z=-2}
@@ -94,6 +100,9 @@ local function destroy(o)
     end
     objects[o.n]=nil
 end
+local eq_probe=pcall(function() return a==remote end)
+check(not eq_probe and eq_calls==1,'shared __eq trap catches an actor-avatar compare inside pcall')
+eq_calls=0 -- Only the deliberate trap self-check is excluded.
 -- Local A/B/off, unchanged body/foreign props, idempotence and real slot reads.
 tick();check(att(a).model=='dynamics\\outfit\\helm_hardhat' and att(a).scale==1.25,'A')
 check(count_packets('^1|q$')==1,'first appearance has one query')
@@ -131,6 +140,14 @@ check(not h.inspect().peers['7'].attached,'network inspect before poll is inert'
 local queries=count_packets('^1|q$');tick();check(count_packets('^1|q$')==queries+1,'visible replacement requests exactly once');check(not att(remote),'same peer replacement waits for fresh snapshot')
 check(trio_helmet_model.inspect(remote).key=='0','new object cannot inherit cached inspect key')
 receive('1|s|13|b');tick();check(att(remote),'same peer replacement accepts fresh state')
+-- A valid numeric mapping can temporarily resolve to no live object.
+old=remote;destroy(old);tick()
+check(not h.inspect().peers['7'].visible and not h.inspect().peers['7'].attached,
+    'missing live object clears binding without touching destroyed userdata')
+receive('1|s|13|b');tick()
+check(not h.inspect().peers['7'].attached,'snapshot alone cannot recreate absent avatar')
+remote=obj(2);tick();check(not att(remote),'recycled ID after absence waits for fresh state')
+receive('1|s|13|b');tick();check(att(remote),'recycled avatar really attaches after fresh state')
 -- Stale forward mapping must not attach to an NPC, even with a fresh snapshot.
 old=remote;destroy(old);remote=obj(2);remote.class=999;owners[2]=nil
 tick();receive('1|s|14|a');tick();check(not att(remote),'stale mapping to NPC rejected')
@@ -254,6 +271,14 @@ a.live=false;tick();check(not att(a),'local death');check(a.atts.foreign.keep an
 check(a.v=='actors\\stalker_neutral\\stalker_neutral_1' and a.gear[7]=='novice_outfit','body and gear unchanged')
 check(#errors==0,'no swallowed runtime errors');check(destroyed_calls==0,'no destroyed userdata calls including cleanup')
 
+-- Local actor tracking also needs raw identity across destruction/replacement.
+a.live=true;tick();check(att(a),'local actor restored before replacement')
+destroy(a);local replacement_actor=obj(0);db.actor=replacement_actor;tick()
+check(att(replacement_actor),'new local actor with reused ID attaches safely')
+db.actor=nil;tick();check(not att(replacement_actor),'local actor absence clears live former prop')
+db.actor=replacement_actor;tick();check(att(replacement_actor),'local actor return recreates own prop')
+check(eq_calls==0,'no game_object __eq calls even inside production pcall')
+check(destroyed_calls==0,'local and remote trackers never call destroyed userdata')
 -- Two isolated environments, separate tables, one Lua VM and shared test time.
 -- Both mod endpoints exchange their real payloads.
 -- This is still a Lua contract test, not an engine or network observation.
@@ -348,4 +373,6 @@ host.callbacks.on_before_level_changing();pump(host,peer)
 check(not att(peer.avatar),'tagged lifecycle off clears subscribed observer immediately')
 check(#host.errors==0 and #peer.errors==0,'both endpoint callbacks complete without swallowed errors')
 
-print('helmets '..n..' checks PASS')
+check(eq_calls==0,'two endpoint exchanges never call game_object __eq')
+check(destroyed_calls==0,'no destroyed userdata calls after all endpoint checks')
+print('helmets '..n..' checks PASS; game_object_eq_calls='..eq_calls..'; destroyed_calls='..destroyed_calls)

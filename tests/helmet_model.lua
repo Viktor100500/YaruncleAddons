@@ -3,16 +3,24 @@ local model=setmetatable({},{__index=_G})
 setfenv(assert(loadfile('gamedata/scripts/trio_helmet_model.script')),model)()
 local VISUAL='actors\\stalker_neutral\\stalker_neutral_1'
 local NAME='trio_helmet_world'
-local current,ctx
+local current,ctx,objects
+local eq_calls,stale_calls=0,0
+local game_mt={__eq=function()
+    eq_calls=eq_calls+1;error('No such operator [__eq] defined in class [game_object]')
+end}
 local n=0
 local function check(value,message) assert(value,message);n=n+1 end
-db={};level={object_by_id=function(id) return current and current.n==id and current end}
+local trap_ok=pcall(function() return setmetatable({},game_mt)==setmetatable({},game_mt) end)
+check(not trap_ok and eq_calls==1,'shared native equality trap is active')
+eq_calls=0
+db={actor=setmetatable({n=0},game_mt)};level={object_by_id=function(id) return objects and objects[id] end}
 local function fixture()
     model.clear()
     ctx={reads=0,adds=0,removes=0,lines={},exists=true,
         body=VISUAL,helmet='dynamics\\outfit\\helm_hardhat'}
     local o={n=2,atts={},shaders={{texture='act\\act_stalker_neutral_1'},{texture='act\\act_face_mask_03'}}}
-    current=o
+    setmetatable(o,game_mt)
+    current=o;objects={[2]=o}
     function o:id() return self.n end
     function o:alive() return true end
     function o:get_visual_name() return VISUAL end
@@ -108,4 +116,49 @@ check(o:get_attachment(NAME)~=o:get_attachment(NAME),'fixture creates distinct w
 check(model.apply(o,'a') and ctx.adds==1 and model.inspect(o).attached,'fresh wrappers reuse marker-owned attachment')
 model.clear();check(not o.atts[NAME] and ctx.removes==1,'fresh wrapper removal succeeds by native marker')
 model.clear()
+-- All game objects share one throwing __eq, including actor, avatars and NPCs.
+local function clone(source,id)
+    local o={}
+    for k,v in pairs(source) do o[k]=v end
+    o.n=id;o.atts={foreign=foreign};setmetatable(o,game_mt);objects[id]=o
+    return o
+end
+local function destroy(o)
+    objects[o.n]=nil
+    for k,v in pairs(o) do
+        if type(v)=='function' then o[k]=function()
+            stale_calls=stale_calls+1;error('destroyed userdata method: '..k)
+        end end
+    end
+end
+o=fixture();local actor=clone(o,0);db.actor=actor
+local avatar=clone(o,3);local npc=clone(o,4)
+check(model.apply(actor,'a') and model.apply(o,'a') and model.apply(avatar,'a'),'multiple live game objects apply without native equality')
+check(not model.inspect(npc).attached and model.inspect(npc).key=='0','foreign object inspect has no inherited state')
+model.clear(npc)
+check(model.inspect(actor).attached and model.inspect(o).attached and model.inspect(avatar).attached,'clearing foreign object preserves all owned props')
+model.clear(avatar)
+check(not avatar.atts[NAME] and model.inspect(actor).attached and model.inspect(o).attached,'target clear keeps other objects intact')
+check(actor.atts.foreign==foreign and o.atts.foreign==nil and avatar.atts.foreign==foreign,'foreign props preserved')
+-- Replace object under the same numeric ID. No method may touch the old ref.
+local old=o;destroy(old);o=clone(avatar,2)
+check(not model.inspect(old).attached and model.inspect(old).key=='0','stale inspect inert before replacement poll')
+check(not model.inspect(o).attached,'recycled ID is not an owned identity')
+model.clear(old)
+check(model.apply(o,'a') and model.inspect(o).attached,'new object under recycled ID gets its own prop')
+check(not model.inspect(old).attached,'old ref stays unowned after recycled apply')
+-- Also exercise apply replacement before any explicit clear of the stale ref.
+old=o;destroy(old);o=clone(avatar,2)
+check(model.apply(o,'a') and model.inspect(o).attached,'apply discards stale ID record without reading it')
+model.clear(old)
+check(model.inspect(o).attached and o.atts.foreign==foreign,'late stale clear preserves new and foreign props')
+-- A different live lookup wrapper with the same ID is insufficient proof.
+local alternate=clone(avatar,2)
+check(not model.inspect(o).attached,'same ID with distinct raw reference fails closed')
+model.clear(o)
+check(not alternate.atts[NAME] and alternate.atts.foreign==foreign,'stale wrapper clear cannot mutate current ID owner')
+objects[2]=o;model.clear();db.actor=nil
+check(not actor.atts[NAME] and actor.atts.foreign==foreign,'global cleanup preserves actor foreign props')
+check(eq_calls==0,'no native equality including swallowed pcall paths')
+check(stale_calls==0,'no methods on destroyed game object references')
 print('helmet_model '..n..' checks PASS')
