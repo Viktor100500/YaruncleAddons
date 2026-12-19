@@ -1,0 +1,226 @@
+-- NPC speech belongs to the authoritative world. xr_sound selects the stock
+-- faction/voice recording and calls the normal npc:play_sound path.
+-- Its delivery to another physical client still requires a live network check.
+-- No peer plays another copy of an NPC sound or changes its combat state.
+local EVENT = "trio:music_reaction"
+local RADIUS2 = 15 * 15
+local music = {}
+local last_start = {}
+local sequence = 0
+local local_music
+local installed = false
+
+local function authority()
+    if XrrPeerWorldOrphaned then return false end
+    if not XrrSessionActive then return true end
+    if type(XrrIsHost) == "function" then return XrrIsHost() == true end
+    return XrrHosting == true
+end
+
+local function avatar(sender)
+    local p = XrrPlayers()
+    local id = p:PeerAvatarId(sender)
+    if id and id > 0 and id < 65535 then return level.object_by_id(id) end
+end
+
+local function friendly(npc, source)
+    -- Avatar classification is special in xrRazom; use its actor community,
+    -- not character_community(avatar), which treats XRRAVATR as a monster.
+    local community=(source:character_community() or "stalker"):gsub("^actor_", "")
+    return not game_relations.is_factions_enemies(community, character_community(npc))
+        and game_relations.get_npcs_relation(npc,source) ~= game_object.enemy
+end
+
+local function react(source, theme_name)
+    if not authority() or not source or not source:alive() then return end
+    local theme = sound_theme.theme[theme_name]
+    if not theme or theme.class_id ~= "npc_sound" then return end
+    local candidates = {}
+    for id, storage in pairs(db.storage) do
+        local npc = storage.object
+        if npc and npc ~= source and npc ~= db.actor and IsStalker(npc)
+            and npc:alive() and not (XrrSessionActive and XrrPlayers():IsPlayerDummy(id))
+            and npc:position():distance_to_sqr(source:position()) <= RADIUS2
+            and not npc:best_enemy() and not state_mgr.is_npc_in_combat(npc)
+            and not IsWounded(npc) and not npc:is_talking()
+            and friendly(npc,source)
+            and npc:active_sound_count() == 0 and not xr_sound.sound_table[id]
+            and theme.npc[id] then
+            candidates[#candidates + 1] = {npc=npc, distance=npc:position():distance_to_sqr(source:position())}
+        end
+    end
+    table.sort(candidates, function(a,b) return a.distance < b.distance end)
+    for _, candidate in ipairs(candidates) do
+        local id = candidate.npc:id()
+        -- Stock group_snd may accept just the closest eligible listener. Never
+        -- reset its gate or interrupt another sound to force more responses.
+        xr_sound.set_sound_play(id, theme_name)
+        if xr_sound.sound_table[id] == theme then
+            printf("[trio_voice_reactions] %s accepted npc=%s", theme_name, tostring(id))
+        end
+    end
+end
+
+function voice_finished(source)
+    react(source, "reac_joke")
+end
+
+-- The host validates the track and derives its duration itself, never trusts
+-- a peer's claimed deadline or NPC id. Requests address only the host.
+local function track_duration(key)
+    if not key:match("^music\\guitar_%d+$") then return end
+    if not getFS():exist("$game_sounds$", key .. ".ogg") then return end
+    local ok, len = pcall(function() return sound_object(key):length() end)
+    if ok and tonumber(len) and len > 0 and len < 600000 then return len end
+end
+
+local function begin_host(token, key, source, sender)
+    if not authority() or not source or not source:alive() then return end
+    local duration = track_duration(key)
+    if not duration then return end
+    music[token] = {source_id=source:id(), sender=sender, duration=duration, t0=time_global()}
+end
+
+local function event_source(event)
+    local source=event.sender and avatar(event.sender) or db.actor
+    if source and source:id() == event.source_id and source:alive() then return source end
+end
+
+local function finish_host(token, cancelled)
+    local event = music[token]
+    music[token] = nil -- consume BEFORE any call; a duplicate finish cannot react
+    local source=event and event_source(event)
+    if source and not cancelled and time_global() - event.t0 >= event.duration - 500 then
+        react(source, "reac_music")
+    end
+end
+
+local function send(op, token, key)
+    if XrrPeerWorldOrphaned then return end
+    if XrrSessionActive and not authority() then
+        xrr_script_event.send(EVENT, "host", table.concat({op,token,key or ""}, "|"))
+    elseif op == "start" then
+        begin_host("local/" .. token, key, db.actor)
+    else
+        finish_host("local/" .. token, op ~= "end")
+    end
+end
+
+local function start_music(key)
+    -- Only the actual player's play entry points call this, never remote audio.
+    if local_music then send("cancel", local_music.token) end
+    local duration = track_duration(key)
+    if not duration then local_music=nil; return end
+    sequence=sequence+1
+    local token=tostring(time_global()) .. "." .. tostring(sequence)
+    local_music={token=token, key=key, t0=time_global(), duration=duration}
+    send("start",token,key)
+end
+
+local function stop_music(interrupted)
+    local event=local_music
+    local_music=nil
+    if not event then return end
+    local elapsed=time_global()-event.t0
+    send(not interrupted and elapsed >= event.duration - 100 and "end" or "cancel", event.token)
+end
+
+local function receive(payload, sender)
+    if not XrrSessionActive or not authority() then return end
+    local op, stamp, key=tostring(payload):match("^(%a+)|(%d+%.%d+)|([^|]*)$")
+    if not stamp or (op ~= "start" and op ~= "end" and op ~= "cancel") then return end
+    local token=tostring(sender) .. "/" .. stamp
+    local source=avatar(sender)
+    if op == "start" then
+        -- One active music event per source; repeats do not restart the deadline.
+        local ticks,serial=stamp:match("^(%d+)%.(%d+)$")
+        ticks,serial=tonumber(ticks),tonumber(serial)
+        local previous=last_start[sender]
+        if previous and (ticks < previous.ticks or (ticks == previous.ticks and serial <= previous.serial)) then return end
+        if not source then return end
+        last_start[sender]={ticks=ticks,serial=serial}
+        if music[token] then return end
+        for other,event in pairs(music) do
+            if event.sender == sender then music[other]=nil end
+        end
+        begin_host(token,key,source,sender)
+    else
+        local event=music[token]
+        if event then finish_host(token,op ~= "end" or not source or source:id() ~= event.source_id) end
+    end
+end
+
+local function notify(fn,...)
+    local ok,err=pcall(fn,...)
+    if not ok then printf("[trio_voice_reactions] observer failed: %s", tostring(err)) end
+end
+
+local function install()
+    if installed then return end
+    installed=true
+    if trio_actions_sync then
+        local begin, finish=trio_actions_sync.begin,trio_actions_sync.finish
+        trio_actions_sync.begin=function(spec)
+            local result=begin(spec)
+            if spec.id == "guitar" then notify(start_music,spec.sound) end
+            return result
+        end
+        trio_actions_sync.finish=function(spec,interrupted)
+            local result=finish(spec,interrupted)
+            if spec.id == "guitar" then notify(stop_music,interrupted) end
+            return result
+        end
+    end
+    if guitar_anim and type(guitar_anim.play_guitar) == "function" then
+        local play,holster,restore=guitar_anim.play_guitar,guitar_anim.holster_guitar,guitar_anim.restore
+        guitar_anim.play_guitar=function(...)
+            -- Same synchronous observation used by xrRazom's own guitar patch.
+            local real=sound_object
+            local track
+            _G.sound_object=setmetatable({}, {
+                __index=real,
+                __call=function(_,key,...)
+                    if tostring(key):match("^music\\guitar_%d+$") then track=key end
+                    return real(key,...)
+                end,
+            })
+            local ok,result=pcall(play,...)
+            _G.sound_object=real
+            if not ok then error(result,0) end
+            if track then notify(start_music,track) end
+            return result
+        end
+        guitar_anim.holster_guitar=function(...)
+            notify(stop_music,false)
+            return holster(...)
+        end
+        guitar_anim.restore=function(...)
+            notify(stop_music,true)
+            return restore(...)
+        end
+    end
+end
+
+local function clear()
+    music={}
+    last_start={}
+    local_music=nil
+end
+
+local function update()
+    for token,event in pairs(music) do
+        if not authority() or not event_source(event) or time_global()-event.t0 > event.duration+10000 then music[token]=nil end
+    end
+    if local_music and (not db.actor or not db.actor:alive()) then stop_music(true) end
+end
+
+function on_game_start()
+    -- First update follows all on_game_start patches, including xrRazom guitar.
+    RegisterScriptCallback("actor_on_first_update",install)
+    RegisterScriptCallback("actor_on_update",update)
+    RegisterScriptCallback("actor_on_net_destroy",clear)
+    RegisterScriptCallback("on_before_level_changing",clear)
+    RegisterScriptCallback("on_game_load",clear)
+    if type(_G.xrr_register_cleanup) == "function" then _G.xrr_register_cleanup(clear) end
+    if xrr_script_event then xrr_script_event.register(EVENT,receive) end
+end

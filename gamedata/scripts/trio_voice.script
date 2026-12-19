@@ -17,6 +17,7 @@ local GRACE_MS   = 400      -- раньше этого playing()==false не с�
 local TAIL_MS    = 2000     -- запас сверх length(), после которого зависший playing() не держит блокировку
 local MAX_PART_MS = 300000  -- предел одной части, если length() неизвестна
 local TICK_MS    = 100
+local REMOTE_DISTANCE_SCALE = 2.0 -- only this listener emitter; world/NPC settings stay untouched
 
 local cat_set = { fight = true, joke = true, story = true }
 
@@ -236,18 +237,22 @@ local function start_local_part(st)
     end)
     if not ok then stop_snd(snd); return false end
     local len = sound_len_ms(snd)
-    st.snd, st.t0 = snd, time_global()
+    st.snd, st.t0, st.len, st.was_playing = snd, time_global(), len, false
     st.max = len and (len + TAIL_MS) or MAX_PART_MS
     return true
 end
 
 local function part_finished(st, now)
-    if not st.snd then return true end
+    if not st.snd then return true, false end
     local ok, playing = pcall(function() return st.snd:playing() end)
-    local el = now - st.t0
-    if el > st.max then return true end
-    if ok and playing then return false end
-    return el >= GRACE_MS
+    local elapsed = now - st.t0
+    if ok and playing then st.was_playing = true end
+    if elapsed > st.max then return true, false end
+    if ok and playing then return false, false end
+    if elapsed < GRACE_MS then return false, false end
+    -- Only a track observed playing and ending near its known full length can
+    -- produce a reaction. An open failure, early stop or safety timeout cannot.
+    return true, ok and st.was_playing == true and st.len ~= nil and elapsed >= st.len - 250
 end
 
 local function cancel_local(reason)
@@ -264,15 +269,33 @@ local function poll_local()
     local a = db and db.actor
     if not a or not a:alive() then return cancel_local("dead") end
     local now = time_global()
-    if not part_finished(st, now) then return end
+    local finished, natural = part_finished(st, now)
+    if not finished then return end
     stop_snd(st.snd)
     st.snd = nil
     st.idx = st.idx + 1
-    if st.idx > #st.parts then state = nil; return end
+    if st.idx > #st.parts then
+        state = nil
+        if natural and st.category == "joke" and trio_voice_reactions then
+            local ok, err = pcall(trio_voice_reactions.voice_finished, a)
+            if not ok then log("reaction observer failed: %s", tostring(err)) end
+        end
+        return
+    end
     if not start_local_part(st) then
         log("chain broken at part %d of %s", st.idx, tostring(st.id))
         state = nil
     end
+end
+
+-- Read-only for meeting silence timers; never advances playback or emits audio.
+function is_speaking(object_id)
+    local a = db and db.actor
+    if state and a and a:id() == object_id then return true end
+    for _, r in pairs(remote) do
+        if r.obj_id == object_id then return true end
+    end
+    return false
 end
 
 function is_busy()
@@ -394,8 +417,18 @@ local function start_remote_part(r)
         snd.volume = 1.0
     end)
     if not ok then stop_snd(snd); return false end
+    -- Some engines expose attenuation only on an active emitter. A missing API
+    -- must leave the normal 3D playback running instead of silencing the line.
+    pcall(function()
+        local near, far = tonumber(snd.min_distance), tonumber(snd.max_distance)
+        if near and far and near > 0 and far > near then
+            snd.min_distance = near * REMOTE_DISTANCE_SCALE
+            snd.max_distance = far * REMOTE_DISTANCE_SCALE
+            log("remote attenuation min=%s max=%s", tostring(snd.min_distance), tostring(snd.max_distance))
+        end
+    end)
     local len = sound_len_ms(snd)
-    r.snd, r.t0 = snd, time_global()
+    r.snd, r.t0, r.len, r.was_playing = snd, time_global(), len, false
     r.max = len and (len + TAIL_MS) or MAX_PART_MS
     return true
 end
@@ -404,14 +437,21 @@ local function poll_remote(sender, r)
     local obj = level.object_by_id(r.obj_id)
     if not obj or not obj:alive() then return stop_remote(sender) end
     local now = time_global()
-    if not part_finished(r, now) then
+    local finished, natural = part_finished(r, now)
+    if not finished then
         pcall(function() r.snd:set_position(obj:position()) end)
         return
     end
     stop_snd(r.snd)
     r.snd = nil
     r.idx = r.idx + 1
-    if r.idx > #r.parts or not start_remote_part(r) then stop_remote(sender) end
+    if r.idx > #r.parts then
+        stop_remote(sender)
+        if natural and r.category == "joke" and trio_voice_reactions then
+            local ok, err = pcall(trio_voice_reactions.voice_finished, obj)
+            if not ok then log("reaction observer failed: %s", tostring(err)) end
+        end
+    elseif not start_remote_part(r) then stop_remote(sender) end
 end
 
 -- Нет ни повторного random, ни ретрансляции: ключ уже выбран говорящим.
@@ -436,13 +476,21 @@ local function on_event(args, sender)
         return
     end
     sender = tostring(sender)
-    stop_remote(sender)  -- новая фраза того же говорящего заменяет прежнюю
     local obj = find_speaker(sender)
+    local previous = remote[sender]
+    if previous then
+        if not obj or previous.obj_id ~= obj:id() then
+            stop_remote(sender) -- departed/replaced avatar cannot own the new phrase
+        else
+            poll_remote(sender, previous) -- account for a real end before the next event
+            if remote[sender] then return end -- duplicate/intrusion must not interrupt
+        end
+    end
     if not obj then
         log("drop event from %s: speaker avatar not found (other level or out of range)", sender)
         return
     end
-    local r = { parts = parts, idx = 1, obj_id = obj:id(), key = key }
+    local r = { parts = parts, idx = 1, obj_id = obj:id(), key = key, category = category }
     if start_remote_part(r) then
         remote[sender] = r
         log("start remote voice=%s category=%s key=%s", vid, category, key)
