@@ -24,12 +24,18 @@ end
 local condition_count=0
 xr_logic={pick_section_from_condlist=function(who,npc,cond)condition_count=condition_count+1;return cond[1],nil,'tail'end}
 local hello_theme='meet_stop';local fail_update=false;local far_theme='meet_wait'
+local nested_foreign=false;local foreign_cond={'quest'};local foreign_result
 local m={npc=npc,a={close_snd_hello={'meet_stop'}},current_distance=nil,hello_passed=false}
 db.storage[5]={meet={meet_manager=m}}
 xr_meet={Cmeet_manager={update=function(mm)
  if mm.__stimer and now<mm.__stimer then return 'throttled' end
  mm.__stimer=now+500
  if fail_update then error('update failure')end
+ if nested_foreign then
+  local cond=nested_foreign==true and foreign_cond or mm.a.close_snd_hello
+  local who=nested_foreign=='missing' and {} or {id=0}
+  foreign_result={xr_logic.pick_section_from_condlist(who,{id=5},cond)}
+ end
  if mm.current_distance=='close' and not mm.hello_passed then
   mm.hello_passed=true
   local snd,none,tail=xr_logic.pick_section_from_condlist(actor,npc,mm.a.close_snd_hello)
@@ -131,5 +137,24 @@ mod.reset();m.hello_passed=false;m.__stimer=nil;xr_sound.sound_table[5]=nil
 sound_tick(200000);hello_ends=220000
 for t=200500,215000,500 do sound_tick(t)end
 eq(count('meet_stop'),retry_before,'active hello blocks original state request')
+
+-- A nested stock call may carry an ALife server object's numeric id.
+-- A foreign condlist must preserve every result and never be inspected as this greeting.
+local saved_condition_count=condition_count;nested_foreign=true
+local foreign_ok,foreign_error=pcall(function()tick()end)
+if not foreign_ok then print('FOREIGN_CONDLIST counterexample '..tostring(foreign_error))end
+eq(foreign_ok,true,'foreign server numeric id in active scoped picker')
+eq(foreign_result[1],'quest','foreign result preserved')
+eq(foreign_result[2],nil,'foreign nil preserved')
+eq(foreign_result[3],'tail','foreign tail preserved')
+eq(condition_count,saved_condition_count+1,'foreign condlist evaluated once')
+nested_foreign='same';local numeric_ok=pcall(function()tick()end)
+eq(numeric_ok,true,'matching condlist accepts numeric who/npc ids')
+eq(foreign_result[1],'meet_hello','matching server representation uses client greeting availability')
+eq(foreign_result[2],nil,'numeric-id nil preserved');eq(foreign_result[3],'tail','numeric-id tail preserved')
+nested_foreign='missing';local missing_ok=pcall(function()tick()end)
+eq(missing_ok,true,'missing caller id safely ignored')
+eq(foreign_result[1],'meet_stop','missing caller retains stock result')
+nested_foreign=false;eq(eq_calls,0,'foreign numeric-id object avoids userdata eq')
 
 print('voice_meet PASS checks='..checks)

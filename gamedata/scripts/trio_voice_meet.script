@@ -7,6 +7,17 @@ local cls_installed, update_wrapper, state_wrapper, sound_wrapper
 local function pack(...) return {n=select('#',...),...} end
 local function returned(t,first) return unpack(t,first or 1,t.n) end
 
+-- Stock xr_logic accepts both ALife .id numbers and game-object id methods.
+local function object_id(obj)
+    local kind=type(obj)
+    if kind~='table' and kind~='userdata' then return end
+    local ok,id=pcall(function()
+        local value=obj.id
+        return type(value)=='function' and value(obj) or value
+    end)
+    if ok and type(id)=='number' then return id end
+end
+
 local function ordinary(mm)
     local a,n = mm.a,mm.npc
     if not (a and n and n:alive()) or a.meet_section=='no_meet' or a.gtfo or a.commander_threat then return false end
@@ -143,16 +154,19 @@ function install()
         do
             xr_logic.pick_section_from_condlist=function(who,npc,cond,...)
                 local result=pack(picker(who,npc,cond,...))
-                if npc and mm.npc and npc:id()==mm.npc:id() and rawequal(cond,mm.a.close_snd_hello) and who and ordinary(mm) then
-                    local snd=result[1]
-                    if snd=='meet_hello' or (snd=='meet_stop' and hello_available(npc)) then
-                        local p=pending[mm] or {};pending[mm]=p
-                        local wish=p[who:id()] or {};p[who:id()]=wish
-                        wish.hello=true
-                        wish.greeting=nil
-                        greeting_hint={mm=mm,who=who:id()}
-                        wish.stop=snd=='meet_stop'
-                        if wish.stop then result[1]='meet_hello' end
+                if rawequal(cond,mm.a.close_snd_hello) then
+                    local who_id,npc_id=object_id(who),object_id(npc)
+                    if who_id and npc_id and npc_id==object_id(mm.npc) and ordinary(mm) then
+                        local snd=result[1]
+                        if snd=='meet_hello' or (snd=='meet_stop' and hello_available(mm.npc)) then
+                            local p=pending[mm] or {};pending[mm]=p
+                            local wish=p[who_id] or {};p[who_id]=wish
+                            wish.hello=true
+                            wish.greeting=nil
+                            greeting_hint={mm=mm,who=who_id}
+                            wish.stop=snd=='meet_stop'
+                            if wish.stop then result[1]='meet_hello' end
+                        end
                     end
                 end
                 return returned(result)
