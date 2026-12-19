@@ -9,6 +9,7 @@ function on_mcm_load()
             { id = "voice_desc", type = "desc", text = "ui_mcm_trio_voice_voice_desc" },
             trio_voice_mcm.get_option(),
             { id = "keybind", type = "key_bind", val = 2, def = DIK_keys.DIK_END },
+            { id = "health_key", type = "key_bind", val = 2, def = DIK_keys.DIK_F8 },
         }
     }
 end

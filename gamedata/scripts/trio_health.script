@@ -1,0 +1,124 @@
+-- Sole application boundary. This module never changes HP, charges or network state.
+local UI_NAME="TrioHealth"
+GUI=nil -- native Register_UI / CloseAll_UI instance; sole window reference
+local selection,epoch=nil,0
+local applying,last_press,locked_until=false,0,0
+function key()
+ local v=ui_mcm and ui_mcm.get("trio_pose/health_key")
+ if v==nil then v=DIK_keys.DIK_F8 end
+ return tonumber(v)
+end
+function key_conflict(k)
+ if not k or k<=0 then return true end
+ for _,v in ipairs({DIK_keys.DIK_O,DIK_keys.DIK_Z,DIK_keys.DIK_END,DIK_keys.DIK_ESCAPE}) do if k==v then return true end end
+ if ui_mcm then
+  for _,path in ipairs({"trio_pose/keybind","varefined/varefined_main/comments_shouts_key","haru_quick_action_wheel_mcm/controls/keybind","body_health_system/hud_toggle_key_bind"}) do
+   local ok,v=pcall(ui_mcm.get,path)
+   if ok and v==k then return true end
+  end
+ end
+ if trio_voice_wheel and trio_voice_wheel.get_comments_key and trio_voice_wheel.get_comments_key()==k then return true end
+ if ui_mcm and ui_mcm.get_conflict then
+  local ok,conflict=pcall(ui_mcm.get_conflict,"trio_pose/health_key",k)
+  if not ok or conflict then return true end
+ end
+ if dik_to_bind and dik_to_bind(k)~=dik_to_bind(1000) then return true end
+ return false
+end
+function refusal(own)
+ local a=db and db.actor
+ if not a or not a:alive() then return "dead" end
+ if applying or time_global()<locked_until then return "busy" end
+ if a:is_talking() or a:get_attached_vehicle() then return "busy" end
+ if a:has_info("actor_is_sleeping") or a:has_info("force_slp") or a:has_info("force_slp2") then return "busy" end
+ if check_anim and check_anim.anim_playing then return "busy" end
+ if lam2 and ((lam2.is_running and lam2.is_running()) or (lam2.has_queued_actions and lam2.has_queued_actions())) then return "busy" end
+ if trio_pose and trio_pose.is_posed and trio_pose.is_posed() then return "busy" end
+ if XrrPlayers then
+  local ok,w=pcall(function() return XrrPlayers():IsLocalWounded() end)
+  if ok and w then return "wounded" end
+ end
+ for name in pairs(_GUIs or {}) do if name~=UI_NAME then return "ui_busy" end end
+ if actor_menu and actor_menu.get_last_mode and (actor_menu.get_last_mode() or 0)~=0 then return "ui_busy" end
+ if not own and level.is_input_captured and level.is_input_captured() then return "ui_busy" end
+ return nil
+end
+function close(expected)
+ if expected and not rawequal(expected,GUI) then return false end
+ if not GUI and not selection then return false end
+ last_press=time_global()
+ epoch=epoch+1;selection=nil
+ local old=GUI;GUI=nil
+ if old then old:HideDialog();old:Show(false) end
+ if Unregister_UI then Unregister_UI(UI_NAME) end
+ return true
+end
+function open()
+ if GUI then return true end
+ local reason=refusal(false)
+ if reason then return false,reason end
+ epoch=epoch+1;selection=nil
+ GUI=trio_health_ui.TrioHealthWindow()
+ GUI:ShowDialog(true)
+ Register_UI(UI_NAME,"trio_health","GUI")
+ return true
+end
+function select_item(id,expected)
+ if expected and not rawequal(expected,GUI) then return false end
+ if not GUI or refusal(true) then selection=nil;return false end
+ local obj=level.object_by_id(id)
+ local r=obj and trio_health_model.record(obj)
+ selection=r and {record=r,epoch=epoch} or nil
+ if GUI and GUI.RefreshDetails then GUI:RefreshDetails() end
+ return selection~=nil
+end
+function clear_selection(expected)
+ if expected and not rawequal(expected,GUI) then return false end
+ selection=nil
+ if GUI and GUI.RefreshDetails then GUI:RefreshDetails() end
+end
+function selected()
+ return selection and selection.epoch==epoch and selection.record or nil
+end
+function apply_selected(expected)
+ if expected and not rawequal(expected,GUI) then return false,"stale" end
+ local r=selected()
+ if not GUI or not r or refusal(true) then return false,"busy" end
+ local obj=trio_health_model.resolve(r)
+ if not obj then selection=nil;return false,"stale" end
+ -- Consume our selection before closing: reentrant callbacks cannot apply it twice.
+ close()
+ local why=refusal(false)
+ if why then return false,why end
+ obj=trio_health_model.resolve(r)
+ if not obj then return false,"stale" end
+ applying=true
+ local ok,allowed=pcall(CInventory__eat,obj) -- Look up the CURRENT global gate once.
+ if ok and allowed~=false then
+  local current=trio_health_model.resolve(r)
+  if current then ok,allowed=pcall(function() return db.actor:eat(current) end)
+  else ok,allowed=false,"stale" end
+ end
+ applying=false;locked_until=time_global()+500
+ -- false from FDDA can mean queued native use. Never retry it here.
+ return ok,ok and "stock" or tostring(allowed)
+end
+function debug_snapshot()
+ return {open=GUI~=nil,epoch=epoch,selected=selected(),body=db and db.actor and trio_health_model.snapshot(),
+  busy=applying,locked_until=locked_until,key=key()}
+end
+local function on_key_press(dik)
+ if dik~=key() or key_conflict(dik) then return end
+ if time_global()-last_press<250 then return end
+ last_press=time_global()
+ if GUI then close() else open() end
+end
+local function update()
+ if GUI and refusal(true) then close() end
+end
+function on_game_start()
+ RegisterScriptCallback("on_key_press",on_key_press)
+ RegisterScriptCallback("actor_on_update",update)
+ for _,event in ipairs({"actor_on_before_death","actor_on_net_destroy","actor_on_first_update","on_before_level_changing"}) do RegisterScriptCallback(event,function() close() end) end
+ RegisterScriptCallback("on_option_change",function() close() end)
+end

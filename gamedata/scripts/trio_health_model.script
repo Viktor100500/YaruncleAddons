@@ -1,0 +1,142 @@
+-- Read-only view of the live BHS and consumable configuration. No healing here.
+parts = {"head","torso","leftarm","rightarm","leftleg","rightleg"}
+local kinds = {i_medical="medicine",i_food="food",i_drink="drink",i_mutant_cooked="food",i_mutant_raw="food"}
+effect_keys = {"eat_health","eat_satiety","eat_thirstiness","eat_sleepiness","eat_alcohol","eat_radiation",
+ "boost_health_restore","boost_bleeding_restore","boost_radiation_restore","boost_radiation_protection",
+ "boost_telepat_protection","boost_chemburn_protection","boost_wound_immunity","boost_fire_wound_immunity",
+ "boost_strike_immunity","boost_explosion_immunity","boost_burn_immunity","boost_shock_immunity","boost_power_restore","boost_max_weight"}
+function number(sec,key)
+ return ini_sys:r_float_ex(sec,key) or 0
+end
+function uses(obj)
+ return utils_item.get_item_remaining_uses(obj)
+end
+function owned(obj)
+ local a=db and db.actor
+ local parent=obj and obj:parent()
+ return a and parent and parent:id()==a:id() or false
+end
+function record(obj)
+ if not owned(obj) then return end
+ local sec=obj:section()
+ local kind=ini_sys:r_string_ex(sec,"kind")
+ if not IsItem("consumable",sec) then return end
+ local category=kinds[kind]
+ local count=uses(obj)
+ if not count or count<=0 then return end
+ local effects,protect={},false
+ for _,k in ipairs(effect_keys) do
+  local v=number(sec,k)
+  if v~=0 then effects[k]=v end
+  if k:find("protection",1,true) or k:find("immunity",1,true) then protect=protect or v>0 end
+ end
+ if not category then
+  local b=zzz_player_injuries
+  local treatment=b and ((b.medkits and b.medkits[sec]) or (b.healhelp and b.healhelp[sec]))
+  if not treatment and not next(effects) then return end
+  category="medicine"
+ end
+ return {id=obj:id(),sec=sec,uses=count,condition=obj:condition(),category=category,protect=protect,
+  effects=effects,duration=number(sec,"boost_time"),name=ui_item.get_obj_name(obj)}
+end
+function resolve(r)
+ if not r then return end
+ local obj=level.object_by_id(r.id)
+ if not IsItem("consumable",r.sec) or not owned(obj) or obj:section()~=r.sec or uses(obj)~=r.uses or obj:condition()~=r.condition then return end
+ return obj
+end
+function snapshot()
+ local a=db.actor
+ local b=zzz_player_injuries
+ local s={parts={},health=a.health,power=a.power,satiety=a.satiety,radiation=a.radiation,bleeding=a.bleeding,
+  thirst=actor_status_thirst and actor_status_thirst.get_water_deprivation(false),
+  sleep=actor_status_sleep and actor_status_sleep.get_sleep_deprivation(false),
+  psy=arszi_psy and arszi_psy.get_psy_health(),boosters={}}
+ if b and b.health and b.maxhp and b.timedhp then
+  for _,k in ipairs(parts) do
+   local hp=math.max(0,math.min(b.maxhp[k],b.health[k]))
+   local temp=math.max(0,math.min(hp,b.timedhp[k]))
+   s.parts[k]={hp=hp,max=b.maxhp[k],temp=temp,base=hp-temp}
+  end
+  local active=false
+  for _,p in pairs(s.parts) do active=active or p.temp>0 end
+  if active and b.medkits and b.medkits.lastregen and b.medkits.timedhealth then
+   s.decay_ms=math.max(0,b.medkits.lastregen+b.medkits.timedhealth-time_global())
+   s.interval_ms=b.medkits.timedhealth
+  end
+ end
+ local c=a:cast_Actor():conditions()
+ c:BoosterForEach(function(kind,seconds,value) s.boosters[#s.boosters+1]={kind=kind,seconds=seconds,value=value} end)
+ return s
+end
+function preview(r,s)
+ local b=zzz_player_injuries
+ local med=b and b.medkits and b.medkits[r.sec] or {}
+ local fix=b and b.healhelp and b.healhelp[r.sec] or {}
+ local out={parts={},changed=false}
+ for _,k in ipairs(parts) do
+  local p=s.parts[k]
+  if p then
+   local add=med[k] or 0
+   if not med.harming then add=math.min(add,p.max-p.hp) end
+   local hp=math.min(p.max,p.hp+add)
+   local temp=math.max(0,math.min(hp,p.temp+add-(fix[k] or 0)))
+   out.parts[k]={hp=hp,max=p.max,temp=temp,base=hp-temp}
+   if hp~=p.hp or temp~=p.temp then out.changed=true end
+  end
+ end
+ return out
+end
+function benefit(r,s,part)
+ local b=zzz_player_injuries
+ local med=b and b.medkits and b.medkits[r.sec] or {}
+ local fix=b and b.healhelp and b.healhelp[r.sec] or {}
+ if part then
+  if not med[part] and not fix[part] then return false,"part_unaffected" end
+  local p=preview(r,s).parts[part]
+  local old=s.parts[part]
+  if p and old and p.hp==old.hp and p.temp==old.temp then return false,fix[part] and "need_aid" or "healthy" end
+  return true
+ end
+ local e=r.effects
+ if preview(r,s).changed or r.protect then return true end
+ if ((e.eat_health or 0)>0 or (e.boost_health_restore or 0)>0) and (s.health or 1)<1 then return true end
+ if (e.boost_bleeding_restore or 0)>0 and (s.bleeding or 0)>0 then return true end
+ if (e.eat_satiety or 0)>0 and (s.satiety or 1)<1 then return true end
+ if (e.eat_thirstiness or 0)<0 and (s.thirst or 0)>0 then return true end
+ if (e.eat_sleepiness or 0)<0 and (s.sleep or 0)>0 then return true end
+ if (e.boost_radiation_restore or 0)>0 and (s.radiation or 0)>0 then return true end
+ if (e.boost_power_restore or 0)>0 or (e.boost_max_weight or 0)>0 then return true end
+ return false,(e.boost_radiation_restore or 0)>0 and "no_current_need" or "healthy"
+end
+function priority(r,s,part)
+ local e=r.effects
+ if (e.boost_bleeding_restore or 0)>0 and (s.bleeding or 0)>0 then return 0,"bleeding_now" end
+ if preview(r,s).changed then return 1,"injury_now" end
+ if ((e.boost_health_restore or 0)>0 or (e.eat_health or 0)>0) and (s.health or 1)<1 then return 1,"general_now" end
+ if (e.boost_radiation_restore or 0)>0 and (s.radiation or 0)>0 then return 2,"radiation_now" end
+ if (e.eat_thirstiness or 0)<0 and (s.thirst or 0)>0 then return 3,"thirst_now" end
+ if (e.eat_satiety or 0)>0 and (s.satiety or 1)<0.2 then return 3,"hunger_now" end
+ if r.protect then return 5,"protects" end
+ return r.helpful and 4 or 9,r.reason or "other_need"
+end
+function inventory(category,part,s)
+ local rows={}
+ db.actor:iterate_inventory(function(_,obj)
+  local r=record(obj)
+  if r and (category=="all" or category==r.category or category=="protection" and r.protect) then
+   r.helpful,r.reason=benefit(r,s,part)
+   local rank,reason=priority(r,s,part)
+   r.rank=rank
+   if r.helpful then r.reason=reason end
+   rows[#rows+1]=r
+  end
+ end)
+ table.sort(rows,function(a,b)
+  if a.helpful~=b.helpful then return a.helpful end
+  if a.rank~=b.rank then return a.rank<b.rank end
+  if a.name~=b.name then return a.name<b.name end
+  return a.id<b.id
+ end)
+ return rows
+end
