@@ -35,9 +35,14 @@ function attach(w,parent,x,y)
     xml:ParseFile("trio_nearby.xml")
     local check=xml:InitCheck("equipped",parent)
     w._trio_equipped_check=check
+    local label=xml:Init3tButton("equipped_label",parent)
+    w._trio_equipped_label=label
+    label:SetWndPos(vector2():set((x or 20)+40,y or 647))
     check:SetWndPos(vector2():set(x or 20,y or 647))
     reset(w)
     w:Register(check,"trio_equipped")
+    w:Register(label,"trio_equipped_label")
+    w:AddCallback("trio_equipped_label",ui_events.BUTTON_CLICKED,function() set(w,not only(w)) end,w)
     w:AddCallback("trio_equipped",ui_events.BUTTON_CLICKED,function() set(w,check:GetCheck()) end,w)
 end
 function update(w)
@@ -46,9 +51,10 @@ function update(w)
     local native=(w.dlg_repair and w.dlg_repair:IsShown()) or (w.dlg_upgrade and w.dlg_upgrade:IsShown())
     local service=w.trio_active==true
     check:Show(native or service)
+    w._trio_equipped_label:Show(native or service)
     check:Enable(not w.trio_tx and not (w.trio_panel and w.trio_panel.pending))
-    if native then check:SetWndPos(vector2():set(24,58))
-    else check:SetWndPos(vector2():set(20,647)) end
+    if native then check:SetWndPos(vector2():set(24,58));w._trio_equipped_label:SetWndPos(vector2():set(64,58))
+    else check:SetWndPos(vector2():set(20,647));w._trio_equipped_label:SetWndPos(vector2():set(60,647)) end
 end
 local function target_hook(cls,name,container,eligible)
     local old=cls[name]

@@ -4,7 +4,8 @@
         <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">trio_nearby_entry</text>
         <texture>ui_button_ordinary</texture>
     </furniture_entry>
-    <equipped x="20" y="647" width="220" height="20"><text x="20" font="letterica16">trio_nearby_equipped</text><texture>ui_inGame2_checkbox</texture></equipped>
+    <equipped x="20" y="647" width="35" height="23" stretch="1"><texture>ui_inGame2_checkbox</texture></equipped>
+    <equipped_label x="60" y="647" width="200" height="23"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_equipped</text></equipped_label>
     <!-- Local to the native left header; the existing 04 search row starts y119. -->
     <sources x="17" y="19" width="235" height="20" stretch="1" list_length="4" always_show_scroll="0">
         <list_font r="215" g="215" b="215" font="letterica16"/>
