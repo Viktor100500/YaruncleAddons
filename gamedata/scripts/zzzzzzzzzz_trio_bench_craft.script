@@ -1,12 +1,43 @@
 -- One late Craft owner. Never call the automatic low-condition wrapper after
 -- the player has selected concrete IDs. xrRazom's button still calls self.Craft.
 local installed,native,create
+local waiting=setmetatable({},{__mode="v"})
 local function stash(w) return w.stashId or w.owner.stashId end
 local function role()
     if XrrPeerWorldOrphaned then return nil end
     if XrrIsConnected and XrrIsConnected() and not XrrIsHost() then return "peer" end
     if XrrIsHosted and XrrIsHosted() then return "host" end
     return "solo"
+end
+local function clear_tx(w)
+    for id,owner in pairs(waiting) do if owner==w then waiting[id]=nil end end
+    w._bench_tx=nil
+end
+local function source_open(tx,r)
+    local src=trio_nearby_storage.scan(tx.stash).by_id[r.owner]
+    return src and src.access_id==r.access
+end
+local function skip_own_aggregation(obj,npc)
+    local id=obj and obj:id()
+    local w=id and waiting[id]
+    if not w then return false end
+    waiting[id]=nil -- exactly one callback, no lingering exclusion window
+    local tx=w._bench_tx
+    local r=tx and tx.waiting
+    local actor=db.actor
+    if not tx or not r or not actor or not actor:alive() or not w:IsShown()
+        or actor:id()~=tx.actor or stash(w)~=tx.stash or level.name()~=tx.level
+        or role()~=tx.role or not tx.role or time_continual()>=tx.deadline then return false end
+    local parent=obj:parent()
+    if not parent or parent:id()~=tx.actor or (npc and npc:id()~=tx.actor)
+        or r.id~=id or r.sec~=obj:section() or r.cond~=obj:condition()
+        or not r.rounds or r.rounds<=0 or r.rounds~=obj:ammo_get_count()
+        or r.rounds>=obj:ammo_box_size() or not source_open(tx,r) then return false end
+    -- Normalization precedes merging in GAMMA; never suppress that behavior.
+    if r.sec=="ammo_12x70_buck_self" or (_NO_DAMAGED_AMMO and
+        (string.find(r.sec,"_bad") or string.find(r.sec,"_verybad"))) then return false end
+    printf("[YaruncleAddons craft] preserved ammo TAKE #%s %s rounds=%s",tostring(id),r.sec,tostring(r.rounds))
+    return true
 end
 local function notice(w,reason)
     w._bench_reason=reason
@@ -53,7 +84,7 @@ end
 -- inventory count and toolkit checks; our assignment may only veto creation.
 local function selected(w,cont,idx)
     if cont~="list" then return native.select(w,cont,idx) end
-    w._bench_tx=nil
+    clear_tx(w)
     w._bench_plan,w._bench_recipe,w._bench_reason=nil,nil,nil
     w.craft_item_r,w.craft_allow_r,w.selected_index=nil,nil,nil
     w.btn_craft:Enable(false)
@@ -164,6 +195,7 @@ local function tool_ready(w,recipe,inv)
     return recipe and w.toolkits_state[recipe.tool] or false
 end
 local function advance(w,tx)
+    if tx.aggregation_error then return false,"changed" end
     if not w:IsShown() or not db.actor or not db.actor:alive() or db.actor:id()~=tx.actor
         or stash(w)~=tx.stash or level.name()~=tx.level or role()~=tx.role or not tx.role then return false,"cancelled" end
     local now=time_continual()
@@ -174,13 +206,14 @@ local function advance(w,tx)
     end
     if tx.waiting then
         local r=tx.waiting
-        if now>=tx.deadline then return false,"changed" end
+        if now>=tx.deadline or not source_open(tx,r) then return false,"changed" end
         local o=level.object_by_id(r.id)
         local owner=o and o:parent()
         if not o or o:section()~=r.sec or not owner then return false,"changed" end
         if owner:id()==r.owner then return nil end
         if owner:id()~=tx.actor then return false,"changed" end
         if not trio_service_logic.ownership_ready(r.id,tx.actor) then return nil end
+        waiting[r.id]=nil
         tx.moved[r.id]=true; tx.waiting=nil
     end
     local inv=trio_bench_craft_logic.scan(tx.stash)
@@ -194,6 +227,7 @@ local function advance(w,tx)
         if r.owner~=tx.actor and not tx.moved[r.id] then
             local o=level.object_by_id(r.id)
             tx.waiting,tx.deadline,tx.requested=r,now+6500,true
+            if r.rounds then waiting[r.id]=w end
             o:parent():transfer_item(o,db.actor)
             return nil
         end
@@ -212,7 +246,7 @@ local function poll(w)
     local ran,ok,reason=pcall(advance,w,tx)
     if not ran then printf("![YaruncleAddons craft] %s",tostring(ok)); ok,reason=false,"error" end
     if ok==nil then return end
-    w._bench_tx=nil
+    clear_tx(w)
     if not ok then
         -- Items already taken remain intact in the actor's bag. No resource
         -- debit occurs on a failed validation and no other ID is substituted.
@@ -250,8 +284,24 @@ function disassemble(w,row)
     begin(w,{cost=costs,stash=stash(w)}, {disassemble=true,target=row.item,tool=row.tool})
 end
 function on_game_start()
+    waiting=setmetatable({},{__mode="v"}) -- save/load cannot retain a pending take
     if installed then return end
     installed=true
+    local aggregate=item_weapon.ammo_aggregation
+    item_weapon.ammo_aggregation=function(obj,npc,...)
+        local id=obj and obj:id()
+        local w=id and waiting[id]
+        if not w then return aggregate(obj,npc,...) end
+        local tx=w._bench_tx
+        local ok,skip=pcall(skip_own_aggregation,obj,npc)
+        if ok and skip then return true end
+        if not ok then
+            waiting[id]=nil
+            if tx then tx.aggregation_error=true end
+            printf("![YaruncleAddons craft] TAKE exclusion failed: %s",tostring(skip))
+        end
+        return aggregate(obj,npc,...)
+    end
     local cls=ui_workshop.UIWorkshopCraft
     -- Script namespaces have separate environments in X-Ray. A missing saved
     -- handler is a visible fail-closed condition, never a fallback to auto IDs.
@@ -261,7 +311,7 @@ function on_game_start()
         keyboard=cls.OnKeyboard,close=cls.Close,list=cls.ListItems}
     function cls:InitControls(x,y) native.init(self,x,y); trio_bench_craft_ui.init(self); self._bench_pins={} end
     function cls:ListItems(...)
-        self._bench_tx=nil; self._bench_key=nil
+        clear_tx(self); self._bench_key=nil
         self._bench_pins={}; self._bench_plan=nil; self._bench_recipe=nil
         self.craft_item_r,self.craft_allow_r,self.selected_index=nil,nil,nil
         if self.ShowComponents then self:ShowComponents(false) end
@@ -276,11 +326,11 @@ function on_game_start()
         return true
     end
     function cls:Reset(...)
-        self._bench_tx=nil; self._bench_key=nil; trio_bench_craft_ui.reset(self)
+        clear_tx(self); self._bench_key=nil; trio_bench_craft_ui.reset(self)
         return native.reset(self,...)
     end
     function cls:Close(...)
-        self._bench_tx=nil; trio_bench_craft_ui.close(self)
+        clear_tx(self); trio_bench_craft_ui.close(self)
         return native.close(self,...)
     end
     function cls:Update(...)
