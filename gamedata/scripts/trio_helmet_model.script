@@ -21,8 +21,17 @@ function attachment_name() return NAME end
 local function live_ref(r)
     return (db and db.actor==r.obj) or (level and level.object_by_id(r.id)==r.obj)
 end
+local function marked(att,r)
+    -- userdata belongs to the native attachment, unlike a transient Lua wrapper.
+    return att and r.marker and att.userdata==r.marker
+end
 local function erase(r)
-    if live_ref(r) then pcall(function() r.obj:remove_attachment(NAME) end) end
+    if live_ref(r) then
+        pcall(function()
+            local att=r.obj:get_attachment(NAME)
+            if (r.installing and att) or marked(att,r) then r.obj:remove_attachment(NAME) end
+        end)
+    end
 end
 function clear(obj)
     if obj then
@@ -51,43 +60,72 @@ function supported(obj)
     return body and face and count==2
 end
 local function resource(row)
-    local ini=system_ini()
-    if path(ini:r_string("novice_outfit","actor_visual"))~=VISUAL
-       or path(ini:r_string(row.section,"visual"))~=row.model then return false end
-    if getFS then return getFS():exist("$game_meshes$",row.model..".ogf") end
-    return true
+    -- Missing r_string keys can assert in the engine, before Lua can recover.
+    -- Test both keys first; absent virtual filesystem/resource also means off.
+    local ok,available,reason=pcall(function()
+        if not system_ini or not getFS then return false,"resource_api_missing" end
+        local ini=system_ini()
+        if not ini or not ini:line_exist("novice_outfit","actor_visual")
+           or not ini:line_exist(row.section,"visual") then return false,"ini_key_missing" end
+        local fs=getFS()
+        if not fs or not fs:exist("$game_meshes$",row.model..".ogf") then return false,"mesh_missing" end
+        return path(ini:r_string("novice_outfit","actor_visual"))==VISUAL
+           and path(ini:r_string(row.section,"visual"))==row.model,"resource_config_mismatch"
+    end)
+    if not ok then return false,"resource_read_failed" end
+    return not not available,reason
 end
 function apply(obj,key)
-    if not obj then return false end
+    if not obj then return false,"object_missing" end
     local id=obj:id(); local r=owned[id]
     if r and r.obj~=obj then owned[id]=nil; r=nil end -- never call a recycled userdata
-    if not valid(key) or key=="0" or not supported(obj) then clear(obj); return false end
-    if r and r.key==key and obj:get_attachment(NAME) then return true end
+    if not valid(key) or key=="0" then clear(obj);return false,"off" end
+    if not supported(obj) then clear(obj);return false,"actor_unsupported" end
+    if r and r.key==key and marked(obj:get_attachment(NAME),r) then return true,"unchanged" end
     clear(obj)
+    -- Another script may already own this name (or have replaced our prop).
+    -- Never claim it and never remove it while recovering from add/set failure.
+    if obj:get_attachment(NAME) then return false,"attachment_name_busy" end
     local row=rows[key]
-    if not resource(row) then return false end
+    local available,reason=resource(row)
+    if not available then return false,reason end
     -- Only our unique name is touched; action props and the original head survive.
-    owned[id]={obj=obj,id=id,key=key}
+    local record={obj=obj,id=id,key=key,installing=true}
+    owned[id]=record
+    local stage="add"
     local ok=pcall(function()
         local att=obj:add_attachment(NAME,row.model)
         assert(att,"helmet attachment unavailable")
+        -- Until this assignment succeeds, rollback is limited to this same
+        -- synchronous constructor. No unmarked attachment is claimed later.
+        record.marker={}
+        stage="userdata_write"
+        att.userdata=record.marker
+        stage="userdata_readback"
+        assert(marked(obj:get_attachment(NAME),record),"attachment userdata unavailable")
+        record.installing=false
+        stage="set_type"
         att:set_type(1) -- script_attachment_type.World, never HUD/CamAttached
+        stage="set_parent_bone"
         att:set_parent_bone("bip01_head")
+        stage="set_position"
         att:set_position(row.pos[1],row.pos[2],row.pos[3])
         -- X-Ray XYZ uses HPB(y,x,z): Rz(-90)*Rx(5) = Ry(-5)*Rz(-90).
         -- Validate the actual attachment transform against calibration.json in-game.
+        stage="set_rotation"
         att:set_rotation(0,-5,-90)
+        stage="set_scale"
         att:set_scale(row.scale)
     end)
-    if not ok then clear(obj); return false end
-    return true
+    if not ok then clear(obj); return false,"attachment_setup_failed:"..stage end
+    return true,"attached"
 end
 function inspect(obj)
     -- Looking up an old userdata must never call even id() on it. The engine
     -- has already discarded its attachments when its object left the level.
     for _,r in pairs(owned) do
         if r.obj==obj and live_ref(r) then
-            local attached=obj:get_attachment(NAME)~=nil
+            local attached=not not marked(obj:get_attachment(NAME),r)
             return {attached=attached,key=attached and r.key or "0",
                 visual=obj:get_visual_name(),name=NAME}
         end
