@@ -1,0 +1,189 @@
+-- Ordinary meet silence is timed locally; installed meet/Co-op condlists run exactly once.
+local PAUSE_MS, CADENCE_MS, MAX_GAP_MS = 15000, 500, 1500
+local contacts, pending, eligible_cache = {}, {}, {}
+local greeting_hint
+local context
+local cls_installed, update_wrapper, state_wrapper, sound_wrapper
+local function pack(...) return {n=select('#',...),...} end
+local function returned(t,first) return unpack(t,first or 1,t.n) end
+
+local function ordinary(mm)
+    local a,n = mm.a,mm.npc
+    if not (a and n and n:alive()) or a.meet_section=='no_meet' or a.gtfo or a.commander_threat then return false end
+    if mm.startdialog and mm.startdialog~='' and mm.startdialog~='nil' then return false end
+    if get_object_story_id and get_object_story_id(n:id()) then return false end
+    local st=db.storage and db.storage[n:id()]
+    if st and st.ini and a.meet_section and a.meet_section~='nil' then
+        if st.ini:r_string_ex(a.meet_section,'far_snd')~=nil
+            or st.ini:r_string_ex(a.meet_section,'close_snd_hello')~=nil then return false end
+    end
+    return true
+end
+local function focus(mm)
+    if XrrHosting and XrrPeerCount and XrrPeerCount>0 and mm.xrr_focus_id then
+        return level.object_by_id(mm.xrr_focus_id)
+    end
+    return db.actor
+end
+local function is_speaking(who)
+    return trio_voice and type(trio_voice.is_speaking)=='function' and trio_voice.is_speaking(who:id())
+end
+local function observe(mm)
+    -- No per-frame INI/story/visibility/combat queries for distant NPCs.
+    if mm.current_distance~='close' then contacts[mm]=nil;pending[mm]=nil;return end
+    local now=time_global()
+    local n,who=mm.npc,focus(mm)
+    if not (who and who:alive() and n:see(who)) or n:best_enemy()
+        or state_mgr.is_npc_in_combat(n) then contacts[mm]=nil;pending[mm]=nil;return end
+    local s=contacts[mm]
+    if not s or s.who~=who:id() or not rawequal(s.profile,mm.a) or now<s.tick or now-s.tick>MAX_GAP_MS then
+        if s then pending[mm]=nil end
+        s={who=who:id(),profile=mm.a,since=now,tick=now};contacts[mm]=s
+    end
+    s.tick=now
+    if n:is_talking() or who:is_talking() or is_speaking(who) then
+        s.since,s.reminded,s.speaking=now,false,true;return
+    end
+    if s.speaking then s.since,s.speaking=now,false end
+    return s
+end
+local function accepted(id,theme,before)
+    local t=sound_theme and sound_theme.theme and sound_theme.theme[theme]
+    return t and not rawequal(before,t) and rawequal(xr_sound.sound_table[id],t)
+end
+local function request(mm,theme)
+    local id=mm.npc:id()
+    local t=sound_theme and sound_theme.theme and sound_theme.theme[theme]
+    if not t then return false end
+    local before=xr_sound.sound_table[id]
+    local delay=t.delay_sound
+    -- Native delay_sound=15000 is already measured as uninterrupted silence.
+    if theme=='meet_wait' then t.delay_sound=0 end
+    local result=pack(pcall(xr_sound.set_sound_play,id,theme))
+    t.delay_sound=delay
+    if not result[1] then error(result[2],0) end
+    return accepted(id,theme,before)
+end
+local function hello_available(npc)
+    local t=sound_theme and sound_theme.theme and sound_theme.theme.meet_hello
+    return t and t.npc and t.npc[npc:id()] ~= nil
+end
+local function update_contact(mm)
+    local p=pending[mm]
+    if not mm.current_distance and not contacts[mm] then return end
+    local s=observe(mm)
+    if not s then return end
+    local wish=p and p[s.who]
+    if wish and wish.hello then
+        -- Retry a native greeting refused because another ordinary sound was busy.
+        if request(mm,'meet_hello') then wish.hello=false;s.since=time_global() end
+        return
+    end
+
+end
+local function in_state(mm,original,...)
+    if XrrSessionActive and not XrrHosting then return original(mm,...) end
+    local previous=context
+    local ctx={mm=mm}
+    context=ctx
+    local result=pack(pcall(original,mm,...));context=previous
+    if not result[1] then error(result[2],0) end
+    -- Only a real installed meet action request can grant an ordinary reminder.
+    local s=contacts[mm]
+    if ctx.permitted and s and not s.reminded and time_global()-s.since>=PAUSE_MS then
+        local who=focus(mm)
+        if who and not mm.npc:is_talking() and not who:is_talking() and not is_speaking(who)
+            and not mm.npc:best_enemy() and not state_mgr.is_npc_in_combat(mm.npc) then
+            local wish=pending[mm] and pending[mm][s.who]
+            if not (wish and wish.hello) then
+                local theme=wish and wish.stop and 'meet_stop' or (ctx.wait and 'meet_wait')
+                if theme and request(mm,theme) then s.reminded=true end
+            end
+        end
+    end
+    return returned(result,2)
+end
+
+function install()
+    local cls=xr_meet and xr_meet.Cmeet_manager
+    if not (cls and xr_sound and xr_logic) then return false end
+    if rawequal(cls_installed,cls) and cls.update==update_wrapper then return true end
+    local orig_update,orig_state,orig_sound=cls.update,cls.update_state,xr_sound.set_sound_play
+    if not (type(orig_update)=='function' and type(orig_state)=='function' and type(orig_sound)=='function') then return false end
+    update_wrapper=function(mm,...)
+        local now=time_global()
+        local active=not mm.__stimer or now>=mm.__stimer
+        if not active then return orig_update(mm,...) end
+        if XrrSessionActive and not XrrHosting then return orig_update(mm,...) end
+        local picker=xr_logic.pick_section_from_condlist
+        local hint_before=greeting_hint
+        do
+            xr_logic.pick_section_from_condlist=function(who,npc,cond,...)
+                local result=pack(picker(who,npc,cond,...))
+                if npc and mm.npc and npc:id()==mm.npc:id() and rawequal(cond,mm.a.close_snd_hello) and who and ordinary(mm) then
+                    local snd=result[1]
+                    if snd=='meet_hello' or (snd=='meet_stop' and hello_available(npc)) then
+                        local p=pending[mm] or {};pending[mm]=p
+                        local wish=p[who:id()] or {};p[who:id()]=wish
+                        wish.hello=true
+                        greeting_hint={mm=mm,who=who:id()}
+                        wish.stop=snd=='meet_stop'
+                        if wish.stop then result[1]='meet_hello' end
+                    end
+                end
+                return returned(result)
+            end
+        end
+        local result=pack(pcall(orig_update,mm,...))
+        xr_logic.pick_section_from_condlist=picker
+        greeting_hint=hint_before
+        if not result[1] then error(result[2],0) end
+        if mm.current_distance or contacts[mm] then
+            eligible_cache[mm]=ordinary(mm)
+            if eligible_cache[mm] then update_contact(mm) else contacts[mm]=nil;pending[mm]=nil end
+        else eligible_cache[mm]=nil;pending[mm]=nil end
+        return returned(result,2)
+    end
+    state_wrapper=function(mm,...) return in_state(mm,orig_state,...) end
+    sound_wrapper=function(id,theme,...)
+        local ctx=context
+        local mm=ctx and ctx.mm
+        if mm and mm.npc:id()==id and theme=='meet_wait' then
+            -- Explicit/scripted profiles are excluded before even the far-range veto.
+            if eligible_cache[mm] then ctx.permitted,ctx.wait=true,true;return end
+        end
+        if mm and mm.npc:id()==id and theme=='meet_hide_weapon' and eligible_cache[mm] then
+            ctx.permitted=true
+        end
+        local before=xr_sound.sound_table[id]
+        local result=pack(orig_sound(id,theme,...))
+        if theme=='meet_hello' and accepted(id,theme,before) and greeting_hint then
+            local h=greeting_hint
+            if h.mm.npc:id()==id then
+                local wish=pending[h.mm] and pending[h.mm][h.who]
+                if wish then wish.hello=false end
+                local s=contacts[h.mm];if s then s.since,s.reminded=time_global(),false end
+            end
+        end
+        return returned(result)
+    end
+    cls.update,cls.update_state,xr_sound.set_sound_play=update_wrapper,state_wrapper,sound_wrapper
+    cls_installed=cls
+    return true
+end
+function reset()
+    contacts=setmetatable({}, {__mode='k'});pending=setmetatable({}, {__mode='k'});eligible_cache=setmetatable({}, {__mode='k'});context=nil;greeting_hint=nil
+end
+local function leave_dialog()
+    local now=time_global()
+    for _,s in pairs(contacts) do s.since,s.reminded=now,false end
+end
+function on_game_start()
+    reset()
+    RegisterScriptCallback('actor_on_first_update',install)
+    RegisterScriptCallback('actor_on_leave_dialog',leave_dialog)
+    RegisterScriptCallback('on_game_load',reset)
+    RegisterScriptCallback('actor_on_net_destroy',reset)
+    RegisterScriptCallback('on_before_level_changing',reset)
+    if type(_G.xrr_register_cleanup)=='function' then _G.xrr_register_cleanup(reset) end
+end
