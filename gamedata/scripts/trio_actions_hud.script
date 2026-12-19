@@ -18,9 +18,11 @@ function geometry(count, width, height)
     local ratio = (height / width) / 0.75
     local cols = math.min(count, 4)
     local rows = math.ceil(count / 4)
-    local w = (cols * 108 + 8) * ratio
+    -- General and hover hints need the full text width even for a single action.
+    local w = (4 * 108 + 8) * ratio
+    local buttons_x = (1024 - (cols * 108 + 8) * ratio) / 2
     local h = rows * 39 + 32
-    return { x=(1024-w)/2, y=746-h, w=w, h=h, ratio=ratio, cols=cols }
+    return { x=(1024-w)/2, y=746-h, w=w, h=h, ratio=ratio, cols=cols, buttons_x=buttons_x }
 end
 
 local function other_ui()
@@ -81,7 +83,7 @@ local function build(ids)
     for i,id in ipairs(ids) do
         local row = math.floor((i-1)/g.cols)
         local in_row = math.min(g.cols, #ids - row*g.cols)
-        local x = g.x + (6 + (g.cols-in_row)*54 + ((i-1)%g.cols)*108)*g.ratio
+        local x = g.buttons_x + (6 + (g.cols-in_row)*54 + ((i-1)%g.cols)*108)*g.ratio
         local y = g.y + 26 + row*39
         local button = xml:InitStatic('button',root)
         button:SetWndPos(v(x,y))
