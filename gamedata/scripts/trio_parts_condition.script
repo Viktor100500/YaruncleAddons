@@ -1,0 +1,106 @@
+-- GAMMA caches descriptions by ID, but a cooperative item can receive its
+-- condition later. Let the original hooks build the localized text as usual.
+local installed = false
+local desc_id, desc_section, desc_raw
+local displayed = setmetatable({}, {__mode = "k"})
+
+local function sample(obj)
+    if not obj or not XrrSessionActive then return end
+    local sec, id = obj:section(), obj:id()
+    -- Remember other sections too, so a reused ID cannot inherit their text.
+    if sec:sub(1, 6) ~= "prt_o_" or not ini_sys:r_bool_ex(sec, "cond_part") then return id, sec end
+    local raw = obj:condition()
+    if type(raw) == "number" and raw == raw then return id, sec, raw end
+    return id, sec
+end
+
+local function changed(old_id, old_section, old_raw, id, sec, raw)
+    return raw ~= nil and old_id == id and (old_section ~= sec or old_raw ~= raw)
+end
+
+-- Only redraw existing top cells. UpdateItem resolves the current native
+-- mapping and retains Utjan/grok/3DSS and any other installed cell hooks.
+local function redraw_bag(inv, name, owner, source)
+    local cc = inv.CC[name]
+    if not cc or not cc:IsShown() then return end
+    for idx, ci in pairs(cc.cell) do
+        local id = ci.ID
+        if ci.showcase == 0 and id and ci.section and ci.section:sub(1, 6) == "prt_o_"
+            and ci:IsShown() and cc.indx_id[id] == idx then
+            local obj = level.object_by_id(id)
+            local live_id, sec, raw = sample(obj)
+            local parent = raw ~= nil and obj:parent()
+            local member = not source or (source.cc.indx_id[id] == source.idx and
+                (source.cell.ID == id or (source.cell.childs and source.cell.childs[id])))
+            if member and live_id == id and sec == ci.section and parent and parent:id() == owner then
+                cc:UpdateItem(obj, sec)
+            end
+        end
+    end
+end
+
+local function redraw(inv)
+    if not XrrSessionActive or inv.mode ~= "loot" or not inv:IsShown() then return end
+    local npc = inv:GetPartner()
+    if not npc or not IsStalker(npc) or npc:alive() then return end
+    local actor = db.actor
+    if not actor then return end
+    redraw_bag(inv, "npc_bag", npc:id())
+    redraw_bag(inv, "actor_bag", actor:id())
+    local picker = inv.CC.picker
+    local from = picker and picker.parent
+    local name = from and from.bag
+    if name == "npc_bag" or name == "actor_bag" then
+        local cc = inv.CC[name]
+        local ci = cc and cc.cell[from.idx]
+        if ci then
+            redraw_bag(inv, "picker", name == "npc_bag" and npc:id() or actor:id(),
+                {cc = cc, cell = ci, idx = from.idx})
+        end
+    end
+end
+
+local function after_refresh(inv, ...)
+    redraw(inv)
+    return ...
+end
+
+function on_game_start()
+    if installed then return end
+    installed = true
+    local refresh = ui_inventory.UIInventory.LMode_RefreshInventories
+    ui_inventory.UIInventory.LMode_RefreshInventories = function(self, ...)
+        return after_refresh(self, refresh(self, ...))
+    end
+    local description = ui_item.item_description
+    ui_item.item_description = function(obj, ...)
+        local id, sec, raw = sample(obj)
+        if changed(desc_id, desc_section, desc_raw, id, sec, raw) and ui_item.last_d_id == id then
+            ui_item.last_d_id = nil
+        end
+        desc_id, desc_section, desc_raw = id, sec, raw
+        return description(obj, ...)
+    end
+
+    local pass = utils_ui.UIInfoItem.Pass
+    utils_ui.UIInfoItem.Pass = function(self, obj, ...)
+        -- First accept/reject the hover with GAMMA's original delay.
+        local accepted = pass(self, obj, ...)
+        local id, sec, raw
+        if accepted then id, sec, raw = sample(obj) end
+        local old = displayed[self]
+        if old and changed(old.id, old.section, old.raw, id, sec, raw) and self.id == id then
+            -- Update calls Pass before its same-ID fast path. Invalidate here
+            -- without resetting the timer of an already accepted tooltip.
+            self.id, self.section = nil, nil
+            if ui_item.last_d_id == id then ui_item.last_d_id = nil end
+        end
+        if id then
+            if not old then old = {}; displayed[self] = old end
+            old.id, old.section, old.raw = id, sec, raw
+        else
+            displayed[self] = nil
+        end
+        return accepted
+    end
+end
