@@ -25,11 +25,20 @@ function list()
 end
 
 -- Called ONCE by the sender; serialize the chosen sound, never randomize at peers.
-function choose(id, sound_key)
+function choose(id, sound_key, variant)
     local action = actions[id]
     if not action then return nil, "unknown_action" end
+    -- Variants are fixed clip sets, never caller-supplied paths or animation names.
+    if variant ~= nil and (variant ~= "standing" or id ~= "smoke") then
+        return nil, "incompatible_variant"
+    end
     local result = {id=id, loop=false, sound=""}
     for k, v in pairs(action) do result[k] = v end
+    if variant == "standing" then
+        -- state_mgr_animation_list.smoking_stand.rnd; stalker_animation.omf,
+        -- full body, speed=1, hip .968 m at both ends (seated smoke is .103 m).
+        result.clip, result.duration, result.variant = "stoya_kurit_2", 1261/30*1000, variant
+    end
     if id == "guitar" then
         if sound_key ~= nil then
             local valid = false

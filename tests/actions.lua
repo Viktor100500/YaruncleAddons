@@ -221,4 +221,12 @@ check(#audio==heard+2,"sender stamp memory expires")
 local before=#events
 trio_actions_sync.finish(motion.choose("smoke"),false)
 check(#events==before,"silent action has no audio stop packet")
+local standing = motion.choose("smoke", nil, "standing")
+check(standing and standing.clip=="stoya_kurit_2" and standing.duration==1261/30*1000
+    and standing.item=="sigaret_for_nps" and standing.sound=="", "standing smoke keeps matching prop and silent NPC sound")
+check(motion.choose("smoke").clip=="item_3_attack_0", "legacy seated smoke preserved")
+for _,id in ipairs(motion.list()) do
+    if id~="smoke" then check(not motion.choose(id,nil,"standing"), "standing rejects seated "..id) end
+end
+check(not motion.choose("smoke",nil,"arbitrary_clip"), "variant whitelist rejects arbitrary clip")
 print("PASS "..checks.." action, cancellation, spatial and callback checks")

@@ -40,6 +40,9 @@ local DEFAULT_ENTER_S, DEFAULT_EXIT_S = 2.37, 2.37
 
 local st = nil          -- nil when standing; else { api, base, clips, cam_prev, cam_mode, next_hb }
 local last_press = 0
+local HOLD_MS = 400
+local key_hold, pending_pose
+local start_pose
 
 -- Helpers
 
@@ -72,7 +75,7 @@ end
 local function furniture_clips(src)
     if type(src) ~= "table" or not src.idle then return nil end
     local c = { api = "anim" }
-    for _, phase in ipairs({"enter", "idle", "exit"}) do
+    for _, phase in ipairs({"enter_before", "enter", "idle", "exit", "exit_after"}) do
         local name, sec = src[phase], src[phase .. "_sec"]
         if name ~= nil then
             if type(name) ~= "string" or name == "" or type(sec) ~= "number"
@@ -80,6 +83,27 @@ local function furniture_clips(src)
             c[phase], c[phase .. "_sec"] = name, sec
         end
     end
+    if src.heading ~= nil then
+        if type(src.heading) ~= "number" or src.heading ~= src.heading or math.abs(src.heading) == math.huge then return nil end
+        c.heading = src.heading
+    end
+    if src.focus_height ~= nil then
+        if type(src.focus_height) ~= "number" or not (src.focus_height >= .2 and src.focus_height <= 2) then return nil end
+        c.focus_height = src.focus_height
+    end
+    if src.actions ~= nil then
+        if type(src.actions) ~= "table" then return nil end
+        c.actions, c.action_variants = {}, {}
+        for i, id in ipairs(src.actions) do
+            if type(id) ~= "string" then return nil end
+            c.actions[i] = id
+            local variant = src.action_variants and src.action_variants[id]
+            if variant ~= nil and type(variant) ~= "string" then return nil end
+            c.action_variants[id] = variant
+        end
+    end
+    if c.enter_before and not c.enter or c.exit_after and not c.exit then return nil end
+    c.pose_id = src.pose_id
     return c
 end
 
@@ -112,6 +136,11 @@ end
 -- CActor::cam_Update only applies actor effectors to the device in eacFirstEye.
 -- In that mode show_actor_body 1 draws the full model and its world attachments.
 -- The effector hides first-person hands only. Leave the HUD and zoom limits alone.
+local function other_ui()
+    return (type(_GUIs) == "table" and next(_GUIs) ~= nil)
+        or (level.is_input_captured and level.is_input_captured())
+end
+
 local function release_orbit(s)
     local v = s.orbit
     if not v then return end
@@ -123,17 +152,20 @@ local function release_orbit(s)
 end
 
 local function update_orbit(s, now)
+    if level.get_active_cam() ~= s.cam_mode then
+        s.view_owned = false
+        return release_orbit(s)
+    end
     local v = s.orbit
     if not v then return end
-    if level.get_active_cam() ~= CAM_FIRST_EYE then return release_orbit(s) end
 
     local standing = 0
     if s.phase == "enter" then
-        standing = 1 - math.min(1, (now - s.t0) / ((s.clips.enter_sec or DEFAULT_ENTER_S) * 1000))
+        standing = 1 - math.min(1, (now - s.t0) / (((s.clips.enter_before_sec or 0) + (s.clips.enter_sec or DEFAULT_ENTER_S)) * 1000))
     elseif s.phase == "exit" then
-        standing = math.min(1, (now - s.t0) / ((s.clips.exit_sec or DEFAULT_EXIT_S) * 1000))
+        standing = math.min(1, (now - s.t0) / ((s.exit_duration or (s.clips.exit_sec or DEFAULT_EXIT_S)) * 1000))
     end
-    local seat = s.kind == "ground" and 0.50 or 0.82
+    local seat = s.clips.focus_height or (s.kind == "ground" and 0.50 or 0.82)
     local focus = db.actor:position()
     focus.y = focus.y + seat + (0.98 - seat) * standing
     local distance = 1.85 + 0.40 * standing
@@ -148,6 +180,26 @@ local function update_orbit(s, now)
     level.set_cam_custom_position_direction(eye, vector():set(v.h, v.p, 0), 1, false, false)
 end
 
+-- A custom camera changes only the rendered eye. The actor skeleton still reads
+-- first-eye pitch in g_cl_Orientate, so level it before the first NPC cycle.
+-- Keep the snapshot separate from the orbit: orbiting must never bend the body.
+local function prepare_view(c, saved)
+    local dir = device().cam_dir
+    local v = saved and {mode=saved.mode, h=saved.h, p=saved.p}
+        or { mode = level.get_active_cam(), h = dir:getH(), p = dir:getP() }
+    if level.set_cam_custom_position_direction then
+        if v.mode ~= CAM_FIRST_EYE then level.set_active_cam(CAM_FIRST_EYE) end
+        db.actor:set_actor_direction(c.heading or -v.h, 0)
+        v.normalized = true
+    end
+    return v
+end
+
+local function restore_view(v)
+    if level.get_active_cam() ~= v.mode then level.set_active_cam(v.mode) end
+    if v.normalized then db.actor:set_actor_direction(-v.h, -v.p) end
+end
+
 local function begin_orbit(s)
     -- Use the original free camera if the executable has no custom effector.
     s.cam_mode = level.set_cam_custom_position_direction and CAM_FIRST_EYE or CAM_FREE_LOOK
@@ -160,11 +212,9 @@ local function begin_orbit(s)
     local console = get_console()
     local scale = console:get_float("mouse_sens") / 50
     local vertical = console:get_float("mouse_sens_vertical") * 0.75
-    local dir = device().cam_dir
-    -- Start on the open side of the hands. Preserve an existing free look.
-    local free = s.cam_prev == CAM_FREE_LOOK
-    local v = { h = dir:getH() + (free and 0 or 2.14),
-                p = free and math.min(0.20, dir:getP()) or -0.30,
+    -- Every entry has the same pitch and radius, irrespective of the prior view.
+    local v = { h = s.view.h,
+                p = -0.30,
                 body = console:get_integer("show_actor_body"),
                 dx = scale, dy = scale * vertical * (console:get_bool("mouse_invert") and -1 or 1),
                 ray = ray_pick() }
@@ -203,8 +253,8 @@ end
 
 local function send_enter(c)
     if c.api == "anim" then
-        local first = c.enter or c.idle
-        peer_clip(first, c.enter and (c.enter_sec or DEFAULT_ENTER_S) or ANIM_LIFE_S)
+        local first = c.enter_before or c.enter or c.idle
+        peer_clip(first, c.enter_before and c.enter_before_sec or c.enter and (c.enter_sec or DEFAULT_ENTER_S) or ANIM_LIFE_S)
         if not motion_call("play_local", c) then
             peer_clip(first, 0)
             return false
@@ -221,11 +271,14 @@ local function send_exit(s, forced)
         local c = s.clips
         if forced then
             -- An action already shortened its own clip and item deadlines.
-            if s.phase ~= "action" then peer_clip(c[s.phase] or c.idle, 0) end
+            if s.phase ~= "action" then peer_clip(c[s.stage or s.phase] or c.idle, 0) end
             motion_call("reset_local")
         elseif c.exit then
-            peer_clip(c.exit, c.exit_sec or DEFAULT_EXIT_S)
-            motion_call("stop_local", c)
+            local early = s.stage == "enter_before" and c.exit_after
+            s.stage = early and "exit_after" or "exit"
+            s.exit_duration = early and c.exit_after_sec or ((c.exit_sec or DEFAULT_EXIT_S) + (c.exit_after_sec or 0))
+            peer_clip(c[s.stage], c[s.stage .. "_sec"] or DEFAULT_EXIT_S)
+            motion_call("stop_local", c, s.stage)
         else
             peer_clip(c.idle, 0)
             motion_call("reset_local")
@@ -249,6 +302,7 @@ end
 -- Leave the pose. Keep the camera during a normal exit. Interruptions release it immediately.
 -- reason: "command" | "move" | "hit" | "wounded" | "level" | "disconnect" | "death" | "destroy" | ...
 function stop(reason)
+    if reason ~= "command" and reason ~= "complete" then pending_pose = nil end
     local s = st
     if not s then return false end
     local actor = db.actor
@@ -262,11 +316,14 @@ function stop(reason)
         local ok, err = pcall(send_exit, s, false)
         if ok then
             s.phase, s.t0, s.exit_reason = "exit", time_global(), reason
+            s.stage_t0 = s.t0
             return true
         end
         log_pose("exit failed: " .. tostring(err))
     end
     if s.phase == "exit" and not wounded and (reason == "command" or reason == "hit") then return false end
+    local next_pose = reason == "complete" and pending_pose or nil
+    pending_pose = nil
     st = nil
     release_orbit(s)
 
@@ -286,9 +343,9 @@ function stop(reason)
 
     -- The camera goes back only while it is still ours: not wounded, not dead, and not
     -- changed by the player or another system since we set it.
-    if s.cam_prev ~= s.cam_mode and alive and not wounded and reason ~= "destroy" and reason ~= "load"
-       and level.get_active_cam() == s.cam_mode then
-        level.set_active_cam(s.cam_prev)
+    if alive and not wounded and reason ~= "destroy" and reason ~= "load"
+       and s.view_owned and level.get_active_cam() == s.cam_mode then
+        restore_view(s.view)
     end
     if reason == "complete" then reason = s.exit_reason end
     if s.on_end then
@@ -296,17 +353,18 @@ function stop(reason)
         if not ok then log_pose("on_end failed: " .. tostring(err)) end
     end
     log_pose("stand (" .. tostring(reason) .. ")")
+    if next_pose and s.view_owned and not refusal() and not other_ui() then start_pose("ground", next_pose, nil, s.view) end
     return true
 end
 
-function start(pose_kind, clips, on_end)
+start_pose = function(pose_kind, clips, on_end, saved_view)
     if st or (on_end ~= nil and type(on_end) ~= "function") then return false end
     pose_kind = pose_kind or "ground"
     local custom
-    if pose_kind == "furniture" then
+    if pose_kind == "furniture" or (pose_kind == "ground" and clips ~= nil) then
         custom = furniture_clips(clips)
         if not custom then return false end
-    elseif pose_kind ~= "ground" or clips ~= nil then
+    elseif pose_kind ~= "ground" then
         return false
     end
     local why = refusal()
@@ -327,24 +385,71 @@ function start(pose_kind, clips, on_end)
     end
     c.base = base
 
+    local view = prepare_view(c, saved_view)
     local ok, started = pcall(send_enter, c)
     if not ok or not started then
         if c.api == "anim" then motion_call("reset_local") end
+        restore_view(view)
         log_pose("enter failed: " .. tostring(started))
         tip("st_trio_pose_no_motion")
         return false
     end
 
-    local prev = level.get_active_cam()
     local now = time_global()
-    st = { kind = pose_kind, on_end = on_end, api = c.api, base = base, clips = c, cam_prev = prev,
-           phase = c.enter and "enter" or "idle", t0 = now, next_hb = now + HEARTBEAT_MS }
-    begin_orbit(st)
+    st = { kind = pose_kind, api = c.api, base = base, clips = c, cam_prev = view.mode, view = view, view_owned = true,
+           phase = c.enter and "enter" or "idle", stage = c.enter_before and "enter_before" or c.enter and "enter" or "idle", t0 = now, stage_t0 = now, next_hb = now + HEARTBEAT_MS }
+    local camera_ok, camera_error = pcall(begin_orbit, st)
+    if not camera_ok then
+        stop("cancel")
+        log_pose("camera failed: " .. tostring(camera_error))
+        return false
+    end
+    st.on_end = on_end
     log_pose("sit " .. tostring(c.api) .. " " .. tostring(base or c.idle))
     return true
 end
 
+local function catalogue_clips(id)
+    local ok, spec = pcall(function() return trio_pose_catalog.get(id) end)
+    if not ok or type(spec) ~= "table" or type(spec.actions) ~= "table" then return nil end
+    local c = furniture_clips(spec)
+    if c then c.pose_id = id end
+    return c
+end
+
+-- Keep the original public entry point: free custom clips only come from the catalogue.
+function start(pose_kind, clips, on_end)
+    if pose_kind == nil or pose_kind == "ground" then
+        if clips ~= nil then return false end
+        if trio_pose_catalog and trio_pose_catalog.get then
+            local c = catalogue_clips("sit_2_idle_0")
+            if not c then return false end
+            return start_pose("ground", c, on_end)
+        end
+    end
+    return start_pose(pose_kind, clips, on_end)
+end
+
+function select_pose(id)
+    if type(id) ~= "string" or other_ui() or refusal() then return false end
+    if st and not ground_idle() then return false end
+    local c = catalogue_clips(id)
+    if not c then return false end
+    if st then
+        if st.clips.pose_id == id then return true end
+        if st.clips.exit then
+            pending_pose = c
+            return stop("command")
+        end
+        local view = st.view_owned and st.view or nil
+        stop("cancel")
+        return start_pose("ground", c, nil, view)
+    end
+    return start_pose("ground", c)
+end
+
 function toggle()
+    pending_pose = nil
     if st then return stop("command") end
     return start()
 end
@@ -366,12 +471,28 @@ function ground_idle()
 end
 
 function action_ids()
-    return trio_actions_motion.list()
+    if not ground_idle() then return {} end
+    local allowed = st.clips.actions
+    local result = {}
+    for _, id in ipairs(trio_actions_motion.list()) do
+        local include = allowed == nil
+        for _, candidate in ipairs(allowed or {}) do if candidate == id then include = true; break end end
+        if include then result[#result + 1] = id end
+    end
+    return result
+end
+
+function actions_ready()
+    return #action_ids() > 0
 end
 
 function play_action(id)
-    if not ground_idle() or refusal() or level.is_input_captured() then return false end
-    local spec, why = trio_actions_motion.choose(id)
+    if not ground_idle() or refusal() or other_ui() then return false end
+    local allowed = false
+    for _, candidate in ipairs(action_ids()) do if candidate == id then allowed = true; break end end
+    if not allowed then return false end
+    local variants = st.clips.action_variants
+    local spec, why = trio_actions_motion.choose(id, nil, variants and variants[id])
     if not spec then return false end
     local ok
     ok, why = trio_actions_motion.start(db.actor, spec)
@@ -406,17 +527,50 @@ end
 
 -- Callbacks
 
+local function complete_hold(held, now)
+    if held.long or now - held.since < HOLD_MS then return end
+    held.long = true
+    if not other_ui() and not refusal() and (not st or ground_idle())
+       and trio_pose_wheel and trio_pose_wheel.open_wheel then
+        trio_pose_wheel.open_wheel()
+    end
+end
+
 local function on_key_press(dik)
     local key = get_key()
-    if not key or key <= 0 or dik ~= key then return end
-    -- the press may arrive twice in a frame (key plus a rebound mouse button)
+    if not key or key <= 0 or dik ~= key or key_hold then return end
     local now = time_global()
     if now - last_press < 250 then return end
     last_press = now
-    toggle()
+    if other_ui() then return end
+    key_hold = {key=dik, since=now, long=false, session=in_session()}
+end
+
+local function on_key_release(dik)
+    local held = key_hold
+    if not held or held.key ~= dik then return end
+    key_hold = nil
+    if held.key ~= get_key() or other_ui() or held.session ~= in_session() then return end
+    complete_hold(held, time_global())
+    if not held.long then toggle() end
+end
+
+local function update_key(now)
+    local held = key_hold
+    if not held then return end
+    -- A modal window may consume on_key_release. Never carry a stale hold
+    -- into the next physical press after that window has closed.
+    if key_state and key_state(held.key) == 0 then key_hold = nil; return end
+    local why = refusal()
+    if held.key ~= get_key() or other_ui() or held.session ~= in_session()
+       or (why and why ~= "st_trio_pose_no_session") then key_hold = nil; return end
+    complete_hold(held, now)
 end
 
 local function on_update()
+    local now = time_global()
+    update_key(now)
+    if pending_pose and (other_ui() or refusal()) then pending_pose = nil end
     local s = st
     if not s then return end
     local actor = db.actor
@@ -431,20 +585,39 @@ local function on_update()
     if s.action then return update_action(s, now) end
     if s.api == "anim" then
         local c = s.clips
+        -- The controller owns all transitions. Each stage starts when it is
+        -- actually issued, so a delayed update cannot consume the next clip.
+        local age = now - s.stage_t0
         if s.phase == "exit" then
-            motion_call("tick_local", c)
-            if now - s.t0 >= (c.exit_sec or DEFAULT_EXIT_S) * 1000 then
-                return stop("complete")
+            if age >= math.floor((c[s.stage .. "_sec"] or DEFAULT_EXIT_S) * 1000 + .5) then
+                if s.stage == "exit" and c.exit_after then
+                    s.stage, s.stage_t0 = "exit_after", now
+                    motion_call("play_local", c, s.stage)
+                    pcall(peer_clip, c[s.stage], c[s.stage .. "_sec"])
+                else
+                    motion_call("reset_local")
+                    return stop("complete")
+                end
             end
             return
         end
-        motion_call("tick_local", c)
-        if s.phase == "enter" and now - s.t0 >= (c.enter_sec or DEFAULT_ENTER_S) * 1000 - PHASE_SLACK_MS then
-            s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
-            pcall(peer_clip, c.idle, ANIM_LIFE_S)
-        elseif s.phase == "idle" and now >= s.next_hb then
-            s.next_hb = now + HEARTBEAT_MS
-            pcall(peer_clip, c.idle, ANIM_LIFE_S)
+        if s.phase == "enter" and age >= (c[s.stage .. "_sec"] or DEFAULT_ENTER_S) * 1000 - PHASE_SLACK_MS then
+            if s.stage == "enter_before" then
+                s.stage, s.stage_t0 = "enter", now
+                motion_call("play_local", c, "enter")
+                pcall(peer_clip, c.enter, c.enter_sec)
+            else
+                s.stage, s.stage_t0 = "idle", now
+                s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
+                motion_call("play_local", c, "idle")
+                pcall(peer_clip, c.idle, ANIM_LIFE_S)
+            end
+        elseif s.phase == "idle" then
+            motion_call("tick_local", c, true)
+            if now >= s.next_hb then
+                s.next_hb = now + HEARTBEAT_MS
+                pcall(peer_clip, c.idle, ANIM_LIFE_S)
+            end
         end
     end
 end
@@ -454,25 +627,30 @@ local function on_hit(obj, damage)
 end
 
 local function on_before_death()
+    key_hold, pending_pose = nil, nil
     stop("death")
 end
 
 local function on_before_level_change()
+    key_hold, pending_pose = nil, nil
     stop("level")
 end
 
 local function on_net_destroy()
+    key_hold, pending_pose = nil, nil
     stop("destroy")
 end
 
 -- A fresh actor (load, new level) never inherits a pose.
 local function on_first_update()
+    key_hold, pending_pose = nil, nil
     stop("load")
 end
 
 function on_game_start()
     RegisterScriptCallback("on_before_mouse_move",      on_mouse_move)
     RegisterScriptCallback("on_key_press",              on_key_press)
+    RegisterScriptCallback("on_key_release",            on_key_release)
     RegisterScriptCallback("actor_on_update",           on_update)
     RegisterScriptCallback("actor_on_hit_callback",     on_hit)
     RegisterScriptCallback("actor_on_before_death",     on_before_death)

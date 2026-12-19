@@ -4,10 +4,10 @@
         <text>YaruncleAddons</text>
     </string>
     <string id="ui_mcm_trio_pose_keybind">
-        <text>Sit / stand key</text>
+        <text>Pose key</text>
     </string>
     <string id="ui_mcm_trio_pose_keybind_desc">
-        <text>Sits the character on the ground; press again or move to stand up. Co-op session only.</text>
+        <text>Tap to sit or stand. Hold to choose a category and pose. Move to stand up. Co-op session only.</text>
     </string>
     <string id="st_trio_pose_no_session">
         <text>Sitting works only in a co-op session.</text>
@@ -29,5 +29,89 @@
     </string>
     <string id="st_trio_pose_no_motion">
         <text>The sitting animation is unavailable.</text>
+    </string>
+    <string id="trio_pose_cat_sit">
+        <text>Crouching</text>
+    </string>
+    <string id="trio_pose_cat_sit_knee">
+        <text>Kneeling</text>
+    </string>
+    <string id="trio_pose_cat_sit_ass">
+        <text>Ground sitting</text>
+    </string>
+    <string id="trio_pose_cat_standing">
+        <text>Standing</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_0">
+        <text>Still</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_1">
+        <text>Straighten up</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_2">
+        <text>Lean down</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_3">
+        <text>Long pause</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_0">
+        <text>Still</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_1">
+        <text>Stir</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_2">
+        <text>Lean back</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_3">
+        <text>Pause</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_0">
+        <text>Still</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_1">
+        <text>Stir</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_2">
+        <text>Sway</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_3">
+        <text>Pause</text>
+    </string>
+    <string id="trio_pose_name_idle_0_idle_2">
+        <text>Shift weight</text>
+    </string>
+    <string id="trio_pose_name_idle_0_idle_4">
+        <text>Waiting</text>
+    </string>
+    <string id="trio_pose_cat_rest">
+        <text>Resting</text>
+    </string>
+    <string id="trio_pose_name_drink_idle_9">
+        <text>Lounge</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_0">
+        <text>Lie on side</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_2">
+        <text>Doze sitting</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_3">
+        <text>Nod off</text>
+    </string>
+    <string id="trio_pose_wheel_title">
+        <text>Choose a pose</text>
+    </string>
+    <string id="trio_pose_wheel_back">
+        <text>Back</text>
+    </string>
+    <string id="trio_pose_wheel_cancel">
+        <text>Cancel</text>
+    </string>
+    <string id="trio_pose_wheel_help">
+        <text>LMB: select   |   Esc / RMB: cancel</text>
+    </string>
+    <string id="trio_pose_wheel_unavailable">
+        <text>You cannot take this pose now.</text>
     </string>
 </string_table>
