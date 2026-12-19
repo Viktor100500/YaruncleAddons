@@ -1,26 +1,59 @@
 local function tr(k) return game.translate_string("st_trio_craft_"..k) end
+local function percent(value)
+    local text=string.format("%.2f",value*100):gsub("0+$",""):gsub("%.$","")
+    return text.."%"
+end
 local function state(r)
-    return string.format("%.1f%%",r.cond*100)..(r.rounds and " | "..r.rounds.." "..tr("rounds") or
+    return percent(r.cond)..(r.rounds and " | "..r.rounds.." "..tr("rounds") or
         (r.uses and " | "..r.uses.." "..tr("uses") or ""))
 end
 local function describe(r)
     return ui_item.get_sec_name(r.sec).." | "..state(r).." | "..r.source.." | #"..r.id
 end
-local function preview_text(w)
-    local p=w._bench_plan
+local function preview_text(w,p)
+    p=p or w._bench_plan
     if not p or not w._bench_recipe then return "" end
     local preview=trio_bench_craft_logic.preview(p,w._bench_recipe.sec)
     local text=ui_item.get_sec_name(w._bench_recipe.sec)..": "..tr("preview_"..preview.mode)
-    if preview.mode=="exact" then text=text..string.format(" %.2f%%",preview.condition*100)
+    if preview.mode=="exact" then text=text.." "..percent(preview.condition)
     elseif preview.mode=="random" then text=text.." "..preview.min.."-"..preview.max.."%" end
     return text
 end
+local function choice(w,r)
+    local s=w._bench_ui
+    local pins=w._bench_pins[s.row] or {}
+    local new,found={},false
+    for _,pin in ipairs(pins) do
+        if pin.id==r.id then found=true
+        elseif w._bench_inv.items[pin.id] then new[#new+1]=pin end
+    end
+    if not found then table.insert(new,1,r) end
+    local amount=w._bench_recipe[s.row][2]*(IsItem("ammo",r.sec) or 1)
+    local keep={}
+    for _,pin in ipairs(new) do
+        if amount<=0 then break end
+        keep[#keep+1]=pin; amount=amount-(pin.rounds or pin.uses or 1)
+    end
+    return keep,found
+end
 local function enable_native(w,value)
-    w.list_menu:Enable(value)
-    for _,cc in pairs(w.CC) do cc.prof:Enable(value) end
-    for _,b in ipairs(w._bench_ui.hit) do b:Enable(value) end
-    w._bench_ui.salvage:Enable(value)
-    if not value then w.btn_craft:Enable(false) end
+    local s=w._bench_ui
+    if value then
+        for o,enabled in pairs(s.native_enabled or {}) do o:Enable(enabled) end
+        s.native_enabled=nil
+        return
+    end
+    s.native_enabled=s.native_enabled or {}
+    local function block(o)
+        if not o then return end
+        if s.native_enabled[o]==nil then s.native_enabled[o]=o:IsEnabled() end
+        o:Enable(false)
+    end
+    block(w.list_menu); block(w.btn_back); block(w.btn_craft)
+    for _,cc in pairs(w.CC) do block(cc.prof) end
+    for _,button in ipairs(s.hit) do block(button) end
+    block(s.salvage)
+    for _,name in ipairs({"btn_tab_state","btn_tab_repair","btn_tab_upgrade","btn_tab_craft","trio_button"}) do block(w.owner[name]) end
 end
 function init(w)
     if w._bench_ui then return end
@@ -47,6 +80,7 @@ function init(w)
     xml:InitStatic("background",s.panel)
     s.title=xml:InitTextWnd("title",s.panel)
     s.preview_panel=xml:InitTextWnd("preview_panel",s.panel)
+    s.candidate=xml:InitTextWnd("candidate",s.panel)
     s.list=xml:InitListBox("list",s.panel); s.list:ShowSelectedItem(true)
     s.detail=xml:InitTextWnd("detail",s.panel)
     s.choose=xml:Init3tButton("choose",s.panel)
@@ -72,7 +106,7 @@ function paint(w)
     if not p or not recipe then s.preview:SetText(""); return end
     local preview=trio_bench_craft_logic.preview(p,recipe.sec)
     local text=ui_item.get_sec_name(w._bench_recipe.sec)..": "..tr("preview_"..preview.mode)
-    if preview.mode=="exact" then text=text..string.format(" %.2f%%",preview.condition*100)
+    if preview.mode=="exact" then text=text.." "..percent(preview.condition)
     elseif preview.mode=="random" then text=text.." "..preview.min.."-"..preview.max.."%" end
     s.preview:SetText(text)
     for n,row in pairs(p.rows) do
@@ -86,7 +120,7 @@ function close(w)
     if not s then return end
     s.panel:Show(false); s.open=false
     enable_native(w,true)
-    if w._bench_plan and not w._bench_plan.missing and not w._bench_reason and w.craft_allow_r and not w._bench_tx and not w._bench_done then w.btn_craft:Enable(true) end
+    w.btn_craft:Enable(w._bench_plan~=nil and not w._bench_plan.missing and not w._bench_reason and w.craft_allow_r and not w._bench_tx and not w._bench_done or false)
 end
 function open(w,n,disassemble,ammo_only)
     if w._bench_tx then return end
@@ -106,12 +140,15 @@ function open(w,n,disassemble,ammo_only)
     s.list:RemoveAll()
     for i,r in ipairs(s.rows) do
         local item=r.item or r
-        local label=describe(item)
+        local label=ui_item.get_sec_name(item.sec).." | "..state(item).." | #"..item.id.."\\n"..item.source
         if not disassemble then
             for _,pin in ipairs((w._bench_pins or {})[n] or {}) do if pin.id==item.id then label="[*] "..label end end
         end
         local entry=ui_workshop.list_element(i,label)
-        entry.text:SetWndSize(vector2():set(680,23)); entry.text:SetWndRect(Frect():set(0,0,680,23))
+        entry:SetWndSize(vector2():set(710,44))
+        entry:SetTextColor(GetARGB(255,225,225,216))
+        entry.text:SetTextComplexMode(true); entry.text:SetEllipsis(false)
+        entry.text:SetWndSize(vector2():set(700,44)); entry.text:SetWndRect(Frect():set(0,0,700,44))
         s.list:AddExistingItem(entry)
     end
     s.title:SetText(tr(disassemble and "sources" or "instances")..(sec and ": "..ui_item.get_sec_name(sec) or ""))
@@ -120,7 +157,8 @@ function open(w,n,disassemble,ammo_only)
     s.choose:Enable(false); s.breakdown:Enable(false)
     s.mode:Show(n~=nil)
     s.mode:TextControl():SetText(tr(disassemble and "instances" or "sources"))
-    s.preview_panel:SetText(preview_text(w))
+    s.preview_panel:SetText(tr("current_plan").." "..preview_text(w))
+    s.candidate:SetText(disassemble and "" or tr("candidate_hint"))
     s.panel:Show(true); enable_native(w,false)
 end
 function detail(w)
@@ -130,14 +168,22 @@ function detail(w)
     s.choose:Enable(r~=nil and not w._bench_tx)
     s.breakdown:Enable(r~=nil and r.tool~=nil and not w._bench_tx)
     if not r then return end
-    if not s.disassemble then s.detail:SetText(describe(r).."\\n"..tr("select_instance")); return end
-    local text=describe(r.item).."\\n"..tr("tool")..": "..(r.tool and describe(r.tool) or tr("no_tool")).."\\n"..tr("outputs")..": "
+    if not s.disassemble then
+        local pins={}
+        for n,rows in pairs(w._bench_pins) do pins[n]=rows end
+        local keep,unpin=choice(w,r); pins[s.row]=keep
+        local p,reason=trio_bench_craft_logic.plan(w._bench_inv,w._bench_recipe,pins)
+        s.candidate:SetText(tr(unpin and "candidate_unpin" or "candidate_plan").." "..(p and preview_text(w,p) or tr(reason or "changed")))
+        s.detail:SetText(describe(r).."\\n"..tr("select_instance")); return
+    end
+    local text=describe(r.item).."\\n"..tr("tool")..": "..(r.tool and describe(r.tool) or tr("no_tool")).."\\n"..tr(r.rate and "outputs_per_round" or "outputs")..": "
     local out={}
     for _,part in ipairs(r.outputs) do out[#out+1]=ui_item.get_sec_name(part.sec).." x"..part.amount end
     text=text..table.concat(out,", ")
     if r.rate then text=text.."\\n"..tr("salvage").." "..string.format("%.0f%%",r.rate*100) end
     if r.random then text=text.."\\n"..tr("random_outputs") end
     text=text.."\\n"..tr("native_gates")
+    if dit_mcm and ui_options.get("control/general/disassembly_warning") then text=text.."\\n"..tr("dit_key") end
     s.detail:SetText(text)
 end
 function choose(w)
@@ -145,20 +191,7 @@ function choose(w)
     local selected=s.list:GetSelectedItem()
     local r=selected and s.rows[selected.idx]
     if not r or s.disassemble or w._bench_tx then return end
-    local pins=w._bench_pins[s.row] or {}
-    local new,found={},false
-    for _,pin in ipairs(pins) do
-        if pin.id==r.id then found=true
-        elseif w._bench_inv.items[pin.id] then new[#new+1]=pin end
-    end
-    if not found then table.insert(new,1,r) end
-    local amount=w._bench_recipe[s.row][2]*(IsItem("ammo",r.sec) or 1)
-    local keep={}
-    for _,pin in ipairs(new) do
-        if amount<=0 then break end
-        keep[#keep+1]=pin
-        amount=amount-(pin.rounds or pin.uses or 1)
-    end
+    local keep=choice(w,r)
     w._bench_pins[s.row]=keep
     zzzzzzzzzz_trio_bench_craft.refresh(w)
     open(w,s.row,false)

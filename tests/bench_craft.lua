@@ -333,7 +333,7 @@ pass('preview names result and remains visible with another missing material',fu
  local ui=env(work..'trio_bench_craft_ui.script')
  ui.paint({_bench_plan=p,_bench_recipe=p.recipe,_bench_reason='missing',
   _bench_ui={hit={},preview={SetText=function(_,s) text=s end}}})
- assert(text:find('twist',1,true) and text:find('67.00',1,true) and text:find('missing',1,true))
+ assert(text:find('twist',1,true) and text:find('67%',1,true) and text:find('missing',1,true))
 end)
 pass('tool prediction observes active DIT outfit knife restriction',function()
  object(1,'outfit'); object(2,'grooming'); object(3,'swiss_knife')
@@ -349,8 +349,9 @@ pass('tool prediction observes active DIT outfit knife restriction',function()
 end)
 pass('registered missing-component button opens material sources directly',function()
  local function widget()
-  local o={}
-  for _,k in ipairs({'Show','Enable','SetWndPos','SetWndSize','SetWndRect','ShowSelectedItem','RemoveAll','SetText'}) do o[k]=noop end
+  local o={enabled=true}
+  for _,k in ipairs({'Show','SetWndPos','SetWndSize','SetWndRect','ShowSelectedItem','RemoveAll','SetText'}) do o[k]=noop end
+  function o:Enable(v) self.enabled=v end; function o:IsEnabled() return self.enabled end
   function o:GetWndPos() return {} end
   function o:GetWidth() return 100 end; function o:GetHeight() return 78 end
   function o:IsShown() return true end; function o:TextControl() return self end
@@ -367,9 +368,24 @@ pass('registered missing-component button opens material sources directly',funct
  local w={owner={stashId=90},itm_b={},btn_craft=widget(),list_menu=widget(),CC={},
   _bench_recipe=recipe('rag',{'rag',1}),_bench_plan={cost={},rows={{paid=0,need=1}}},
   AttachChild=noop,Register=noop,AddCallback=function(_,id,_,fn) callbacks[id]=fn end}
+ w.owner.btn_tab_craft=widget();w.owner.trio_button=widget();w.owner.trio_button:Enable(false)
  for n=1,4 do w.itm_b[n]=widget() end
  ui.init(w); assert(callbacks.bench_component_1==w._bench_ui.component[1]); callbacks.bench_component_1()
  assert(w._bench_ui.open and w._bench_ui.disassemble and w._bench_ui.row==1 and material=='rag')
+ assert(not w.list_menu:IsEnabled() and not w.owner.btn_tab_craft:IsEnabled()); ui.close(w)
+ assert(w.list_menu:IsEnabled() and w.owner.btn_tab_craft:IsEnabled() and not w.owner.trio_button:IsEnabled())
  logic.salvage=save
 end)
-print('29 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')
+pass('highlight candidate preview is distinct and cannot mutate confirmed pins',function()
+ object(1,'meat',.94);object(2,'meat',.67)
+ local inv=logic.scan(90);local r=recipe('twist',{'meat',1});local p=assert(logic.plan(inv,r))
+ local text
+ local ui=env(work..'trio_bench_craft_ui.script')
+ local s={row=1,list={GetSelectedItem=function() return {idx=1} end},rows={inv.items[2]},
+  choose={Enable=noop},breakdown={Enable=noop},detail={SetText=noop},candidate={SetText=function(_,s) text=s end}}
+ local w={_bench_ui=s,_bench_inv=inv,_bench_recipe=r,_bench_plan=p,_bench_pins={}}
+ ui.detail(w)
+ assert(text:find('candidate_plan',1,true) and text:find('67%',1,true),text)
+ assert(p.cost[1].item.id==1 and next(w._bench_pins)==nil)
+end)
+print('30 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')

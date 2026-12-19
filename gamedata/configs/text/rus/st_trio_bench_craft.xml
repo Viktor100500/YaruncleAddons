@@ -89,4 +89,10 @@
   </string>
   <string id="st_trio_craft_workshop_tool"><text>Необходимый инструмент верстака больше недоступен</text></string>
   <string id="st_trio_craft_partial_error"><text>Операция прервалась после расхода части материалов. Результат мог не появиться. Проверьте запасы и выберите материалы заново.</text></string>
+  <string id="st_trio_craft_current_plan"><text>Подтверждённый план:</text></string>
+  <string id="st_trio_craft_candidate_plan"><text>Если выбрать этот ID:</text></string>
+  <string id="st_trio_craft_candidate_unpin"><text>Если снять выбор этого ID:</text></string>
+  <string id="st_trio_craft_candidate_hint"><text>Подсветите экземпляр для прогноза. Кнопка выбора закрепит его ID.</text></string>
+  <string id="st_trio_craft_dit_key"><text>Удерживайте левый Alt при нажатии «Разобрать» (клавиша подтверждения DIT).</text></string>
+  <string id="st_trio_craft_outputs_per_round"><text>Выход компонента за успешный бросок одного патрона</text></string>
 </string_table>
