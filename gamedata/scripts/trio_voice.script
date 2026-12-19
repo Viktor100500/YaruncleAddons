@@ -18,6 +18,7 @@ local TAIL_MS    = 2000     -- запас сверх length(), после кот
 local MAX_PART_MS = 300000  -- предел одной части, если length() неизвестна
 local TICK_MS    = 100
 local REMOTE_DISTANCE_SCALE = 2.0 -- only this listener emitter; world/NPC settings stay untouched
+local REMOTE_GAIN = 1.25
 
 local cat_set = { fight = true, joke = true, story = true }
 
@@ -417,6 +418,12 @@ local function start_remote_part(r)
         snd.volume = 1.0
     end)
     if not ok then stop_snd(snd); return false end
+    -- Boost only the already-playing remote source. A rejected setter/readback
+    -- must not cancel normal 3D speech, restart it, or affect the local speaker.
+    local gain_ok, gain_err = pcall(function() snd.volume = REMOTE_GAIN end)
+    if not gain_ok then log("remote gain setter unavailable: %s", tostring(gain_err)) end
+    local read_ok, gain = pcall(function() return snd.volume end)
+    log("remote gain requested=%s setter_ok=%s readback=%s", tostring(REMOTE_GAIN), tostring(gain_ok), read_ok and tostring(gain) or "unavailable")
     -- Some engines expose attenuation only on an active emitter. A missing API
     -- must leave the normal 3D playback running instead of silencing the line.
     pcall(function()

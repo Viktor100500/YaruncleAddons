@@ -56,17 +56,29 @@ local sounds = {}               -- все созданные объекты
 local starts = {}               -- запуски: {key, kind=2d|3d, obj}
 local lengths = {}              -- key -> мс
 E.sound_object = setmetatable({ s2d = 1, s3d = 2 }, { __call = function(_, key)
-    local s = { key = key, is_playing = false, volume = 0, min_distance = 2, max_distance = 30 }
+    local s = { key = key, is_playing = false, gain = 0, min_distance = 2, max_distance = 30 }
     function s:play(obj) self.is_playing = true; self.kind = "2d"; self.obj = obj; starts[#starts + 1] = self end
     function s:play_at_pos(obj, pos) self.is_playing = true; self.kind = "3d"; self.obj = obj; self.pos = pos; starts[#starts + 1] = self end
     function s:set_position(pos) self.pos = pos end
     function s:stop() self.is_playing = false; self.stopped = true end
     function s:playing() return self.is_playing end
     function s:length() return lengths[key] or 5000 end
-    if E.attenuation_fault then
-        s.min_distance=nil
-        setmetatable(s,{__index=function(_,key) if key == "min_distance" then error("unsupported attenuation API") end end})
-    end
+    if E.attenuation_fault then s.min_distance=nil end
+    setmetatable(s,{
+        __index=function(o,key)
+            if key == "volume" then
+                if E.gain_read_fault then error("unsupported gain getter") end
+                return rawget(o,"gain")
+            end
+            if key == "min_distance" and E.attenuation_fault then error("unsupported attenuation API") end
+        end,
+        __newindex=function(o,key,value)
+            if key == "volume" then
+                if E.gain_fault and value > 1 then error("unsupported extra gain") end
+                rawset(o,"gain",value)
+            else rawset(o,key,value) end
+        end,
+    })
     sounds[#sounds + 1] = s
     return s
 end })
@@ -123,6 +135,31 @@ local function finish_all()      -- звук закончился сам, вре
     for _, s in ipairs(sounds) do s.is_playing = false end
     clock = clock + 10000
     V.tick()
+end
+
+-- Gain checks also run in the normal suite. The flag only ends execution here
+-- for a narrow follow-up without repeating the existing unrelated checks.
+do
+    reset_world();V.on_game_start();add_avatar("12345",50)
+    local key="characters_voice\\human\\bandit_1\\fight\\attack\\attack_1"
+    V.handle_event("1|bandit_1|fight|"..key,"12345")
+    check("remote source получает gain1.25 после штатного 3D старта",#starts==1 and starts[1].is_playing and starts[1].kind=="3d" and starts[1].volume==1.25)
+    check("gain не дублирует звук/сеть и сохраняет x2 distance",#sounds==1 and #sent==0 and starts[1].min_distance==4 and starts[1].max_distance==60)
+    V.play("fight","stalker_1")
+    check("локальная реплика сохраняет gain1 и прежнюю дальность",#starts==2 and starts[2].kind=="2d" and starts[2].volume==1 and starts[2].min_distance==2 and starts[2].max_distance==30)
+    reset_world();E.gain_fault=true
+    V.handle_event("1|bandit_1|fight|"..key,"12345");E.gain_fault=false
+    check("отказ extra gain setter оставляет штатный звук с gain1",#starts==1 and #sounds==1 and starts[1].is_playing and not starts[1].stopped and starts[1].volume==1)
+    check("отказ gain setter не отменяет x2 attenuation",starts[1].min_distance==4 and starts[1].max_distance==60)
+    reset_world();E.gain_read_fault=true
+    V.handle_event("1|bandit_1|fight|"..key,"12345");E.gain_read_fault=false
+    check("отказ readback не останавливает и не перезапускает звук",#starts==1 and #sounds==1 and starts[1].is_playing and starts[1].volume==1.25)
+    reset_world();E.attenuation_fault=true
+    V.handle_event("1|bandit_1|fight|"..key,"12345");E.attenuation_fault=false
+    check("отказ attenuation не отменяет gain1.25 или штатный 3D звук",#starts==1 and starts[1].is_playing and starts[1].volume==1.25)
+    print(("%d целевых проверок gain, провалено %d"):format(total,failures))
+    if os.getenv("TRIO_VOICE_GAIN_ONLY") == "1" then os.exit(failures==0 and 0 or 1) end
+    reset_world() -- no playing source or state leaks into the existing checks
 end
 
 -- ---------------------------------------------------------------- каталог
@@ -274,7 +311,7 @@ check("приём не занимает собственную блокиров�
 h("1|bandit_1|fight|" .. good, "12345")
 check("дубликат во время фразы не прерывает её", #starts == 1 and not sounds[1].stopped and sounds[1].is_playing)
 check("только удалённая кривая затухания расширена", starts[1].min_distance == 4 and starts[1].max_distance == 60
-    and starts[1].volume == 1)
+    and starts[1].volume == 1.25)
 check("read-only is_speaking видит аватар", V.is_speaking(50) and not V.is_speaking(999))
 starts[1].is_playing = false; clock = clock + 1200
 h("1|bandit_1|fight|" .. good, "12345")
