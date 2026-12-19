@@ -7,7 +7,7 @@
     <text>Items nearby</text>
   </string>
   <string id="st_trio_service_tool_heading">
-    <text>Repair tool</text>
+    <text>Tool / battery</text>
   </string>
   <string id="st_trio_service_bonus_heading">
     <text>Material · optional</text>
@@ -82,7 +82,7 @@
     <text>Choose an item on the left.</text>
   </string>
   <string id="st_trio_service_tool_required">
-    <text>Choose a repair tool.</text>
+    <text>Choose a tool or battery.</text>
   </string>
   <string id="st_trio_service_part_required">
     <text>Choose an installed part.</text>
@@ -100,7 +100,7 @@
     <text>Tool is exhausted.</text>
   </string>
   <string id="st_trio_service_no_tool">
-    <text>No suitable repair tool.</text>
+    <text>No suitable tool or battery.</text>
   </string>
   <string id="st_trio_service_invalid_bonus">
     <text>Material is no longer compatible. Select again.</text>
@@ -169,6 +169,17 @@
     <text>No artifact repair recipe is available at this workbench.</text>
   </string>
   <string id="st_trio_service_artifact_melter">
-    <text>To empower artifacts, use the melter in your inventory.</text>
+    <text>To empower artifacts, select a melter and a donor artifact.</text>
   </string>
+  <string id="st_trio_service_action"><text>Service</text></string>
+  <string id="st_trio_service_category_devices"><text>Devices</text></string>
+  <string id="st_trio_service_battery_weaker"><text>The battery has less power than the device.</text></string>
+  <string id="st_trio_service_melter_charge"><text>Empowerment requires more than one melter charge.</text></string>
+  <string id="st_trio_service_donor_required"><text>Choose a donor artifact.</text></string>
+  <string id="st_trio_service_donor_heading"><text>Donor artifact</text></string>
+  <string id="st_trio_service_partial_error"><text>Failed. Some materials were already consumed.</text></string>
+  <string id="st_trio_service_charge"><text>Charge</text></string>
+  <string id="st_trio_service_charging"><text>Charging</text></string>
+  <string id="st_trio_service_recovery"><text>Restoration</text></string>
+  <string id="st_trio_service_equipped"><text>Equipped</text></string>
 </string_table>

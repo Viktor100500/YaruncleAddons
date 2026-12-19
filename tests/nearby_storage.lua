@@ -137,4 +137,46 @@ local missing=item(104,10,1); table.remove(a.content)
 obj,reason=storage.check_item(10,10,104,false)
 check("parent without actual inventory membership rejected",not obj and reason=="stale")
 check("read-only scan has no transfer API",a.use==nil and a.transfer_item==nil)
+-- Deferred UI scan has exactly the same sources/owners/mass as transaction scan.
+local job=storage.begin_scan(10)
+local deferred,steps=nil,0
+repeat deferred=storage.step_scan(job,1);steps=steps+1;assert(steps<200) until deferred
+local direct=storage.scan(10)
+check("incremental scan needs multiple bounded steps",steps>1 and deferred.id_only)
+check("incremental source count and weights match",#deferred.sources==#direct.sources and deferred.by_id[10].weight==direct.by_id[10].weight)
+local match=true
+for id,owner in pairs(direct.owner_by_id) do if deferred.owner_by_id[id]~=owner then match=false end end
+check("incremental IDs match synchronous authoritative scan",match and #deferred.items==#direct.items)
+local userdata=false
+for _,source in ipairs(deferred.sources) do
+    if source.box then userdata=true end
+    for _,entry in ipairs(source.items) do if type(entry)~="number" then userdata=true end end
+end
+check("deferred scan retains only IDs for engine objects",not userdata)
+-- Change an ID's owner after the native enumeration but before metadata is read.
+job=storage.begin_scan(10)
+assert(not storage.step_scan(job,1))
+i.owner=11
+repeat deferred=storage.step_scan(job,1) until deferred
+check("deferred item owner revalidated after frame boundary",deferred.owner_by_id[100]~=10)
+i.owner=10
+function i:condition() return self.cond or .5 end
+local before=storage.scan(10).item_state_by_id[100]
+i.cond=.7
+check("same ID and weight carries condition change",storage.scan(10).item_state_by_id[100]~=before)
+function IsWeapon(o) return o==i end
+function i:get_ammo_in_magazine() return self.rounds or 3 end
+before=storage.scan(10).item_state_by_id[100]
+i.rounds=2
+check("real weapon API fingerprint tracks magazine rounds",storage.scan(10).item_state_by_id[100]~=before)
+local ammo=item(105,10,1)
+function IsAmmo(o) return o==ammo end
+function ammo:ammo_get_count() return self.rounds or 20 end
+local mixed=storage.scan(10)
+check("mixed weapon ammo and ordinary IDs scanned",mixed.owner_by_id[100]==10 and mixed.owner_by_id[105]==10 and mixed.owner_by_id[101]~=nil)
+before=mixed.item_state_by_id[105]
+ammo.rounds=19
+check("same ammo pack ID tracks rounds",storage.scan(10).item_state_by_id[105]~=before)
+i.get_ammo_in_magazine=nil;ammo.ammo_get_count=nil
+check("incompatible object without ammo methods remains scannable",storage.scan(10).owner_by_id[105]==10)
 print(string.format("%d storage checks passed",count))

@@ -117,10 +117,16 @@ local function paint(inv)
         end
     end
     local reason = s.reason and time_global() < s.reason_until and s.reason
-    local message = reason or (s.pending and "pending")
+    local message = reason or (s.loading and "loading") or (s.pending and "pending")
     s.message:SetText(message and tr(message) or "")
     s.message:Show(message ~= nil and message ~= false and s.combo:GetHeight() <= 20)
-    s.empty:Show(#s.snap.sources == 0)
+    s.empty:Show(#s.snap.sources == 0 and not s.loading)
+end
+
+-- Progress-only updates preserve refusal expiry and native search capture.
+function pending(inv,value,loading)
+    local s=state(inv)
+    if s then s.pending,s.loading=value==true,loading==true end
 end
 
 function refresh(inv,snap,selected_id,pending,reason)
@@ -162,7 +168,7 @@ end
 function open(inv,snap,selected_id)
     local s = state(inv)
     assert(s,"trio_nearby_ui.init must precede open")
-    s.enabled,s.reason,s.reason_until = true,nil,0
+    s.enabled,s.reason,s.reason_until,s.loading = true,nil,0,false
     s.saved = {}
     for _,name in ipairs(hidden) do
         if inv[name] then s.saved[name] = inv[name]:IsShown() end

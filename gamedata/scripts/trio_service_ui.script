@@ -4,6 +4,7 @@ local function tr(key)
 end
 local function pct(n)
     if n == nil then return "-" end
+    n=trio_service_logic.display_percent(n/100)
     return string.format(math.abs(n-math.floor(n+0.5)) < 0.005 and "%.0f%%" or "%.1f%%", n)
 end
 local function state(n)
@@ -14,8 +15,10 @@ local function name(row)
 end
 local function source(row)
     if not row then return "" end
+    local key=row.source
+    if key=="actor" and trio_nearby_equipped and trio_nearby_equipped.filter({_trio_equipped=true},get_object_by_id(row.id)) then key="equipped" end
     local container = row.source=="actor" and "" or " #" .. tostring(row.owner)
-    return tr(row.source) .. container .. "\\nID " .. tostring(row.id)
+    return tr(key) .. container .. "\\nID " .. tostring(row.id)
 end
 local function stock(row,kind)
     if not row then return "" end
@@ -24,7 +27,7 @@ local function stock(row,kind)
     end
     if kind == "bonus" and not IsItem("part",row.sec) then return "1 " .. tr("pcs") end
     local condition = row.display or (row.cond or 0) * 100
-    return tr("condition") .. " " .. state(condition)
+    return tr((row.category=="devices" or (item_device and row.sec==item_device.device_battery)) and "charge" or "condition") .. " " .. state(condition)
 end
 local function find(rows, id, part)
     for _, row in ipairs(rows or {}) do
@@ -50,7 +53,7 @@ local function fingerprint(inv)
     return table.concat(list, "|")
 end
 
-local categories = {"armor", "weapon", "weapon_parts", "armor_parts", "artifacts"}
+local categories = {"armor", "weapon", "weapon_parts", "armor_parts", "artifacts", "devices"}
 
 class "TrioServicePanel" (CUIScriptWnd)
 function TrioServicePanel:__init(owner, back_fn) super()
@@ -127,7 +130,7 @@ function TrioServicePanel:__init(owner, back_fn) super()
     owner.dialog:AttachChild(self)
     self:Show(false)
 end
-function TrioServicePanel:open()
+function TrioServicePanel:open(target_id)
     self.epoch = self.epoch + 1
     self.active, self.pending, self.receipt = true, false, nil
     self.sel, self.cursor, self.focus, self.shift = {}, {}, 1, false
@@ -136,7 +139,14 @@ function TrioServicePanel:open()
     self.filter_check:SetCheck(false)
     self:hide_info()
     self:Show(true)
-    self:refresh(false)
+    if target_id then
+        self.sel.target=target_id
+        local inv=trio_service_logic.scan(self.owner.stashId)
+        local view=trio_service_logic.view(inv,self.sel)
+        local row=find(view.targets,target_id)
+        if row then self.category=row.category end
+        self:refresh(true,inv)
+    else self:refresh(false) end
 end
 function TrioServicePanel:close()
     self:hide_info()
@@ -152,7 +162,8 @@ end
 function TrioServicePanel:target_rows(v)
     local rows = {}
     for _,row in ipairs(v.targets or {}) do
-        if row.category == self.category and (not self.hide_unavailable or row.available) then rows[#rows+1] = row end
+        local equipped=not trio_nearby_equipped or trio_nearby_equipped.filter(self.owner,get_object_by_id(row.id))
+        if row.category == self.category and equipped and (not self.hide_unavailable or row.available) then rows[#rows+1] = row end
     end
     return rows
 end
@@ -213,12 +224,23 @@ function TrioServicePanel:fill(kind, rows)
     local cc = self.CC[kind]
     local pos = cc.scroll_pos
     cc:Reset()
+    if kind=="bonus" then
+        local size=self.v.operation=="melter" and 50 or 35
+        cc:SetGridSpecs(size,2)
+        -- Existing cells cache these values at construction. Refresh both when
+        -- switching modes so icon, shadow and layer scaling use the same grid.
+        for _,ci in pairs(cc.cell) do ci.grid_size=size;ci.grid_line=2 end
+    end
     cc.deferred = false
     cc.ignore_scroll = true
     for _, row in ipairs(rows or {}) do
         local obj = get_object_by_id(row.id)
         if obj then
-            local idx = cc:AddItem(obj)
+            local idx = cc:AddItem(obj,nil,kind=="bonus" and row.gain or nil)
+            if idx and cc.cell[idx] then
+                local cell=cc.cell[idx];cell._trio_gain=nil
+                if cell._trio_bonus_text then cell._trio_bonus_text:Show(false);cell._trio_bonus_bg:Show(false) end
+            end
             if idx and not row.available and cc.cell[idx] then
                 cc.cell[idx].ico:SetTextureColor(GetARGB(120,160,150,140))
             end
@@ -229,6 +251,53 @@ function TrioServicePanel:fill(kind, rows)
     if pos and pos>0 then cc:Scroll_SetPos(pos) end
     cc:Show(true)
     cc:On_Select(cc:GetCell_ID(self.sel[kind],true) or false)
+    if kind=="bonus" then self:bonus_labels() end
+end
+function TrioServicePanel:bonus_labels()
+    for _,ci in pairs(self.CC.bonus.cell) do
+        local visible=ci.ID and ci:IsShown() and ci.flags.info~=nil
+        if visible then
+            if not ci._trio_bonus_text then
+                ci._trio_bonus_bg=self.xml:InitStatic("bonus_badge:bg",ci.cell)
+                ci._trio_bonus_text=self.xml:InitTextWnd("bonus_badge:text",ci.cell)
+            end
+            local gain=ci.flags.info
+            if ci._trio_gain~=gain or not ci._trio_bonus_text:IsShown() then
+                ci._trio_bonus_text:SetText("+" .. tostring(gain))
+                ci._trio_bonus_text:AdjustWidthToText()
+                ci._trio_bonus_bg:SetWndSize(vector2():set(ci._trio_bonus_text:GetWidth()+4,18))
+                ci._trio_bonus_bg:Show(true);ci._trio_bonus_text:Show(true)
+                ci._trio_gain=gain
+            end
+        elseif ci._trio_bonus_text then
+            ci._trio_bonus_text:Show(false);ci._trio_bonus_bg:Show(false)
+        end
+    end
+end
+function TrioServicePanel:grid_percentages()
+    -- Touch only the condition text of cells owned by this service panel.
+    -- Preserve native condition bars, dots, charge counters and other overlays.
+    for kind,cc in pairs(self.CC) do
+        for _,ci in pairs(cc.cell) do
+            if ci.ID and ci:IsShown() and ci.cond_text and ci.cond_text:IsShown() then
+                local row=self.inv.items[ci.ID]
+                if row and row.uses==nil then
+                    local text=pct(trio_service_logic.display_percent(row.cond))
+                    if ci.cond_text:GetText()~=text then ci.cond_text:SetText(text) end
+                    if kind=="bonus" and self.v and self.v.operation=="melter" then
+                        -- The larger donor grid reserves a distinct middle row.
+                        -- Native condition and all lower artifact icons stay visible.
+                        local pos=ci.cond_text:GetWndPos()
+                        if pos.x~=3 or pos.y~=21 then ci.cond_text:SetWndPos(vector2():set(3,21)) end
+                        if ci.cond_text_bg and ci.cond_text_bg:IsShown() then
+                            local bg=ci.cond_text_bg:GetWndPos()
+                            if bg.x~=1 or bg.y~=21 then ci.cond_text_bg:SetWndPos(vector2():set(1,21)) end
+                        end
+                    end
+                end
+            end
+        end
+    end
 end
 function TrioServicePanel:detail(kind, row)
     if self.drawn[kind] == (row or false) then return end
@@ -238,7 +307,11 @@ function TrioServicePanel:detail(kind, row)
     d.source:SetText(source(row))
     d.stock:SetText(stock(row,kind))
     local effect = ""
-    if row and kind == "tool" and row.available then effect = tr("gain") .. " +" .. pct(row.gain) end
+    if row and kind == "tool" and row.available then
+        if self.v.operation=="battery" or (item_device and row.sec==item_device.device_battery) then effect=tr("charging") .. " +" .. pct(row.gain)
+        elseif row.sec=="itm_artefactskit" then effect=tr("recovery")
+        else effect=tr("gain") .. " +" .. pct(row.gain) end
+    end
     if row and kind == "bonus" and row.gain then effect = utils_xml.get_color("pda_blue") .. tr("bonus_gain") .. " +" .. pct(row.gain) end
     d.effect:SetText(effect)
     local reason = row and row.reason and row.reason ~= "ok" and tr(row.reason) or ""
@@ -257,8 +330,12 @@ end
 function TrioServicePanel:summary(v,completed)
     local lines = {}
     if v.before then
-        local result = tr("condition") .. " " .. state(v.before) .. " > " .. state(v.after)
+        local before=v.display_before or v.before
+        local after=v.ok and v.after or before
+        local device=v.operation=="battery" or self.category=="devices"
+        local result = tr(device and "charge" or "condition") .. " " .. state(before) .. " > " .. state(after)
         if v.part_before then result = result .. " | " .. tr("part") .. " " .. state(v.part_before) .. " > " .. state(v.part_after)
+        elseif v.operation=="melter" then result=result .. " | " .. tr("recovery")
         elseif v.bonus>0 then result = result .. "   +" .. pct(v.base) .. "  " .. utils_xml.get_color("pda_blue") .. tr("bonus_gain") .. " +" .. pct(v.bonus) end
         lines[#lines+1] = result
     end
@@ -339,6 +416,7 @@ function TrioServicePanel:render()
         self:detail(kind,find(rows,self.sel[kind]))
     end
     if has_parts then self.details.bonus.icon:Show(false) end
+    self:grid_percentages()
     self.confirm_button:Enable((v.ok or self.receipt ~= nil) and not self.pending)
     self:show_summary(self.receipt or self:summary(v))
     self:update_focus()
@@ -387,7 +465,7 @@ function TrioServicePanel:confirm()
     end
     if not self.v.ok then return end
     local fresh = trio_service_logic.scan(self.owner.stashId)
-    if fingerprint(fresh) ~= self.signature then
+    if not trio_service_logic.validate(fresh,self.v.plan) then
         self.receipt = tr("changed")
         self:refresh(false,fresh)
         return
@@ -415,7 +493,7 @@ end
 function TrioServicePanel:update_focus()
     local zones = self:zones()
     for i,kind in ipairs(zones) do
-        if self.headings[kind] then self.headings[kind]:SetText((self.keyboard_active and self.focus == i and "> " or "") .. tr(kind .. "_heading")) end
+        if self.headings[kind] then self.headings[kind]:SetText((self.keyboard_active and self.focus == i and "> " or "") .. tr(kind=="bonus" and self.v.operation=="melter" and "donor_heading" or (kind .. "_heading"))) end
     end
     self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr(self.receipt and "continue" or "confirm"))
     self.back_button:TextControl():SetText((self.keyboard_active and self.focus == 5 and "> " or "") .. tr("back"))
@@ -495,6 +573,7 @@ function TrioServicePanel:Update()
             self:refresh(false,inv)
         else self.next_scan = time_global()+1000 end
     end
+    self:bonus_labels() -- includes cells newly exposed by scrolling
     local info_hover = false
     for kind,cc in pairs(self.CC) do
         if cc:IsShown() then
@@ -506,6 +585,7 @@ function TrioServicePanel:Update()
             end
         end
     end
+    self:grid_percentages()
     if self.keyboard_active then
         local kind = self:zones()[self.focus]
         local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or kind == "bonus" and self.v.bonuses or {}

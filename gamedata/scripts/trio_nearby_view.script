@@ -1,0 +1,263 @@
+-- Bounded, main-thread presentation. Queue only IDs, resolve before every use.
+local function object(id) return level.object_by_id(id) end
+local function now() return time_continual() end
+-- profile_timer measures elapsed timestamp-counter microseconds inside a frame.
+-- time_continual is a frame snapshot; it cannot enforce a sub-frame budget.
+local function budget_start()
+    if not profile_timer then return nil end -- count ceilings remain the fallback
+    local timer=profile_timer();timer:start();return timer
+end
+local function budget_expired(timer)
+    if not timer then return false end
+    timer:stop();local elapsed=timer:time();timer:start()
+    return elapsed>=3000
+end
+local project, install_search
+function category(obj,kind,ignore)
+    -- Active FDDA ParseInventory excludes this animation-only placeholder.
+    if obj:section()=="items_anm_dummy" then return false end
+    local k=SYS_GetParam(0,obj:section(),"kind") or "na"
+    return ignore or kind.s_all or kind[k] or false
+end
+function changed(a,b,selected)
+    local function relevant(owner) return not selected or owner==selected end
+    for id,owner in pairs(a.owner_by_id) do
+        if relevant(owner) and (b.owner_by_id[id]~=owner or
+            (a.item_state_by_id or {})[id]~=(b.item_state_by_id or {})[id]) then return true end
+    end
+    for id,owner in pairs(b.owner_by_id) do
+        if relevant(owner) and a.owner_by_id[id]~=owner then return true end
+    end
+    local x,y=selected and a.by_id[selected],selected and b.by_id[selected]
+    if selected and (not x or not y or x.section~=y.section or x.access_id~=y.access_id) then return true end
+    return false
+end
+function remember(inv)
+    local s,cc=inv._trio_nearby,inv.CC.npc_bag
+    if not s or s.anchor then return end
+    local pitch=cc.grid_size+cc.grid_line
+    local scroll=cc.scroll:GetCurrentScrollPos()
+    local rows={}
+    for _,cell in pairs(cc.cell) do
+        if cell.ID and cell.area and cc.indx_id[cell.ID] then
+            rows[#rows+1]={id=cell.ID,y=cell.area.y*pitch,x=cell.area.x}
+        end
+    end
+    table.sort(rows,function(a,b) if a.y==b.y then return a.x<b.x end return a.y<b.y end)
+    local anchor=1
+    for i,row in ipairs(rows) do if row.y>=scroll then anchor=i;break end end
+    local ordered={}
+    for i=anchor,#rows do ordered[#ordered+1]=rows[i] end
+    for i=anchor-1,1,-1 do ordered[#ordered+1]=rows[i] end
+    s.anchor={rows=ordered,scroll=scroll}
+end
+function restore(inv)
+    local s,cc=inv._trio_nearby,inv.CC.npc_bag
+    if not s or not s.anchor or s.build or trio_search_lists.pending(inv,"npc_bag") then return end
+    local anchor=s.anchor
+    s.anchor=nil
+    local pitch=cc.grid_size+cc.grid_line
+    for _,old in ipairs(anchor.rows) do
+        local cell=cc.cell[cc.indx_id[old.id]]
+        if cell and cell.area then
+            cc:Scroll_SetPos(cell.area.y*pitch-(old.y-anchor.scroll))
+            return
+        end
+    end
+    cc:Scroll_SetPos(anchor.scroll)
+end
+-- Stable mergesort yields after each comparison. Neither table.sort nor a C++
+-- inventory callback may yield, so both would defeat a frame budget.
+local function sorted(ids,compare)
+    local width=1
+    while width<#ids do
+        local result={}
+        for base=1,#ids,2*width do
+            local a,b,last=base,base+width,math.min(base+2*width-1,#ids)
+            local ae=math.min(base+width-1,#ids)
+            while a<=ae or b<=last do
+                if a<=ae and (b>last or not compare(ids[b],ids[a])) then
+                    result[#result+1]=ids[a];a=a+1
+                else result[#result+1]=ids[b];b=b+1 end
+                coroutine.yield()
+            end
+        end
+        ids=result;width=width*2
+    end
+    return ids
+end
+function install(inv)
+    local cc=inv.CC.npc_bag
+    if cc._trio_nearby_reinit then return end
+    install_search()
+    local reinit=cc.Reinit
+    cc._trio_nearby_reinit=reinit
+    cc.Reinit=function(self,items,...)
+        local s=inv._trio_nearby
+        if not s then return reinit(self,items,...) end
+        local ids={}
+        for _,obj in pairs(items or {}) do ids[#ids+1]=obj:id() end
+        -- Preserve native reset/setup, but never let Antifreeze retain userdata.
+        reinit(self,{})
+        self.deferred=true
+        self.sorter=nil
+        local cmp=self:GetSortMethod()
+        local function compare(a,b)
+            local x,y=object(a),object(b)
+            if not x then return false end
+            if not y then return true end
+            local t={[a]=x,[b]=y}
+            return cmp(t,a,b)
+        end
+        s.search_full=nil
+        s.build={full=true,generation=s.generation,started=now(),index=1,
+            sort=coroutine.create(function() return sorted(ids,compare) end)}
+    end
+end
+function step(inv)
+    local s,cc=inv._trio_nearby,inv.CC.npc_bag
+    local job=s and s.build
+    if not job then return end
+    if job.generation~=s.generation then cc.deferred=false;s.build=nil;return end
+    local budget=budget_start()
+    if job.sort then
+        for i=1,192 do
+            local ok,value=coroutine.resume(job.sort)
+            if not ok then error(value) end
+            if coroutine.status(job.sort)=="dead" then job.ids=value;job.sort=nil;break end
+            if budget_expired(budget) then return end
+        end
+        if job.sort then return end
+    end
+    cc.ignore_scroll=true
+    local room,method=cc.IsFreeRoom,cc.sort_method
+    if job.weighted then
+        cc.sort_method="sizekind"
+        cc.IsFreeRoom=function(self,y,x,w,h)
+            if y<(job.last_y or 0) or (y==(job.last_y or 0) and x<(job.last_x or 0)) then return false end
+            return room(self,y,x,w,h)
+        end
+    end
+    for i=1,24 do
+        local id=job.ids[job.index]
+        if not id then
+            cc.IsFreeRoom,cc.sort_method=room,method
+            cc.ignore_scroll=false
+            cc.deferred=false
+            cc:Scroll_Reinit(true)
+            s.build=nil
+            if job.full then
+                local rows,seen={},{}
+                for i=1,(cc.idxer or #cc.cell) do
+                    local cell=cc.cell[i]
+                    if cell and cell.ID and cc.indx_id[cell.ID]==i then
+                        local row={ids={},order=#rows+1}
+                        for id in pairs(cell.childs or {}) do
+                            if not seen[id] then row.ids[#row.ids+1]=id;seen[id]=true end
+                        end
+                        if not seen[cell.ID] then row.ids[#row.ids+1]=cell.ID;seen[cell.ID]=true end
+                        table.sort(row.ids)
+                        rows[#rows+1]=row
+                    end
+                end
+                s.search_full=rows
+                if (s.query and s.query~="") or s.weighted then project(inv) end
+            end
+            s.projection_ready=true
+            return
+        end
+        job.index=job.index+1
+        local obj=object(id)
+        local parent=obj and obj:parent()
+        if parent and s.snap.owner_by_id[id]==parent:id() and (not s.selected or s.selected==parent:id()) then
+            cc.deferred=false -- use the installed native AddItem, no second queue
+            local index=cc:AddItem(obj)
+            local cell=index and cc.cell[index]
+            if job.weighted and cell and cell.area then job.last_y,job.last_x=cell.area.y,cell.area.x end
+            cc.deferred=true
+        end
+        if budget_expired(budget) then break end
+    end
+    cc.IsFreeRoom,cc.sort_method=room,method
+    cc.ignore_scroll=false
+end
+function cancel(inv)
+    local s,cc=inv._trio_nearby,inv.CC.npc_bag
+    if s then s.build,s.scan_job,s.anchor=nil,nil,nil end
+    cc.deferred=false
+end
+
+-- Nearby owns only its left projection. The shared search API still handles
+-- the actor bag and every ordinary inventory/loot dialog unchanged.
+project=function(inv)
+    local s,cc=inv._trio_nearby,inv.CC.npc_bag
+    if not s.search_full then return end
+    local rows=s.search_full
+    cc:Reset();cc.deferred=true;cc.sorter=nil
+    s.projection_ready=nil
+    s.build={generation=s.generation,index=1,weighted=s.weighted,
+        sort=coroutine.create(function()
+            local selected={}
+            for _,row in ipairs(rows) do
+                local r={ids={},mass=0,order=row.order}
+                for _,id in ipairs(row.ids) do
+                    local obj=object(id)
+                    if obj and trio_search_lists.predicate(ui_item.get_obj_name(obj),s.query or "") then
+                        r.ids[#r.ids+1]=id;r.mass=r.mass+obj:weight()
+                    end
+                    coroutine.yield()
+                end
+                if #r.ids>0 then selected[#selected+1]=r end
+            end
+            if s.weighted then selected=sorted(selected,function(a,b)
+                if a.mass==b.mass then return a.order<b.order end
+                return a.mass>b.mass
+            end) end
+            local ids={}
+            for _,row in ipairs(selected) do
+                for _,id in ipairs(row.ids) do ids[#ids+1]=id;coroutine.yield() end
+            end
+            return ids
+        end)}
+end
+local search_installed
+install_search=function()
+    if search_installed then return end
+    search_installed=true
+    local api=trio_search_lists
+    for _,name in ipairs({"before_native","after_native","settle","pending","reset"}) do
+        local old=api[name]
+        api[name]=function(inv,bag,...)
+            local s=inv and inv._trio_nearby
+            if not s or bag=="actor_bag" then return old(inv,bag,...) end
+            local result
+            if not bag then result=old(inv,"actor_bag",...) end
+            if name=="pending" then return result or s.build~=nil end
+            if name=="settle" then
+                local ready=s.projection_ready and not s.build
+                if ready then s.projection_ready=nil end
+                return ready or result
+            end
+            if name=="reset" then s.query,s.weighted,s.search_full=nil,nil,nil end
+            return result
+        end
+    end
+    local change=api.change
+    api.change=function(inv,bag,query,weighted)
+        local s=inv and inv._trio_nearby
+        if not s or bag~="npc_bag" then return change(inv,bag,query,weighted) end
+        query,weighted=api.fold(query),weighted==true
+        if s.query==query and s.weighted==weighted then return true end
+        s.query,s.weighted=query,weighted
+        s.anchor=nil -- intentional search edit starts at the top
+        if not s.build or not s.build.full then project(inv) end
+        return true
+    end
+    local counts=api.counts
+    api.counts=function(inv)
+        local a,b,c,d=counts(inv)
+        local s=inv and inv._trio_nearby
+        if s then d=(s.query and s.query~="") or s.weighted or false end
+        return a,b,c,d
+    end
+end

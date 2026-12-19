@@ -3,6 +3,7 @@ local installed
 local take_timeout = 5000
 
 local function native_page(w)
+    if w.trio_standalone then return false end
     return w.dlg_state:IsShown() or w.dlg_repair:IsShown()
         or w.dlg_upgrade:IsShown() or w.dlg_craft:IsShown()
 end
@@ -47,7 +48,7 @@ local function advance(w, tx, now)
         local holder = obj:parent()
         if not holder or holder:id() == item.owner then return nil end
         if holder:id() ~= tx.actor then return false, "transfer_failed" end
-        if tx.role == "peer" and XrrWorld():IsItemIntentPending(item.id) then return nil end
+        if not trio_service_logic.ownership_ready(item.id,tx.actor) then return nil end
         tx.moved[item.id] = true
         tx.waiting = nil
     end
@@ -66,10 +67,19 @@ local function advance(w, tx, now)
             if not holder or holder:id() ~= item.owner or obj:section() ~= item.sec then
                 return false, "changed"
             end
+            local permitted=trio_nearby_storage.check_item(w.stashId,item.owner,item.id,false,inv.storage)
+            if not permitted then return false,"changed" end
             tx.waiting = item
             tx.deadline = now + take_timeout
             tx.requested = true
             holder:transfer_item(obj, actor)
+            return nil
+        end
+    end
+    for _,item in ipairs(tx.inputs) do
+        if not logic.ownership_ready(item.id,tx.actor) then
+            tx.ready_deadline=tx.ready_deadline or (now+take_timeout)
+            if now>=tx.ready_deadline then return false,"timeout" end
             return nil
         end
     end
@@ -88,8 +98,9 @@ local function on_success(w, plan)
         news_manager.send_tip(db.actor, msg .. "\\n" .. left, nil, "swiss_knife", 6000)
     else
         -- Keep Crafting Window Opened defers one animation until leaving the UI.
-        w.trio_fx = ini_sys:r_bool_ex(plan.tool.sec, "repair_use_actor_effects", false)
-            and (plan.tool.sec .. "_dummy") or nil
+        w.trio_fx = plan.operation=="battery" and item_device.device_battery or
+            (ini_sys:r_bool_ex(plan.tool.sec,"repair_use_actor_effects",false) and
+            (plan.operation=="melter" and "artefacts_melter_dummy" or (plan.tool.sec .. "_dummy")) or nil)
         if kit and itms_manager.play_use_sound and not ui_options.get("video/player/animations") then
             itms_manager.play_use_sound(kit)
         end
@@ -138,37 +149,123 @@ local function leave(w)
     w.trio_tx = nil
     w.trio_active = false
     w.trio_panel:close()
-    w.trio_button:Show(true)
+    if w.trio_button then w.trio_button:Show(true) end
     if tx and tx.requested and db.actor and db.actor:alive() then
         news_manager.send_tip(db.actor, game.translate_string("st_trio_service_moved"), nil, "swiss_knife", 6000)
     end
 end
 
 local function back(w)
+    if w.trio_standalone then return w:Close() end
     leave(w)
     w:OnButton_state()
 end
 
-function open(w)
+function open(w,target_id)
     if w.trio_active then return end
     if not w.trio_panel then
         w.trio_panel = trio_service_ui.create(w, function() back(w) end)
     end
-    w.dlg_state:Show(false)
-    w.dlg_repair:Show(false)
-    w.dlg_upgrade:Show(false)
-    w.dlg_craft:Show(false)
+    if not w.trio_standalone then
+        w.dlg_state:Show(false)
+        w.dlg_repair:Show(false)
+        w.dlg_upgrade:Show(false)
+        w.dlg_craft:Show(false)
+    end
     w.item_info:Update()
     w.upgr_info:Update()
     w.trio_active = true
-    w.trio_button:Show(false)
+    if w.trio_button then w.trio_button:Show(false) end
     w.cap_tab:SetText(game.translate_string("st_trio_service_title"))
-    w.trio_panel:open()
+    w.trio_panel:open(target_id)
+end
+
+local standalone
+function source_context(inv)
+    return (inv._trio_nearby and inv._trio_nearby.stash) or inv.npc_id
+end
+function open_target(inv,id)
+    local obj=level.object_by_id(id)
+    if not obj or not trio_service_logic.supports(obj:section()) then return end
+    -- This is an accessibility check, never a grant based on npc_id alone.
+    local stashId=source_context(inv)
+    local snap=trio_service_logic.scan(stashId)
+    if not snap.items[id] then return end
+    if not standalone then
+        class "TrioServiceDialog" (CUIScriptWnd)
+        function TrioServiceDialog:__init() super()
+            self.trio_standalone=true
+            self:SetWndRect(Frect():set(0,0,1024,768))
+            local xml=CScriptXmlInit();xml:ParseFile("ui_workshop.xml")
+            self.background=xml:InitStatic("background",self)
+            self.dialog=xml:InitStatic("workshop:frame",self)
+            self.cap_tab=xml:InitTextWnd("workshop:cap_tab",self.dialog)
+            self.item_info=utils_ui.UIInfoItem(self,500)
+            self.upgr_info=utils_ui.UIInfoUpgr(self,500)
+            if trio_nearby_equipped then trio_nearby_equipped.attach(self,self.dialog) end
+        end
+        function TrioServiceDialog:Update()
+            CUIScriptWnd.Update(self)
+            if self.trio_tx then poll(self) end
+        end
+        function TrioServiceDialog:OnKeyboard(dik,action)
+            if action==ui_events.WINDOW_KEY_PRESSED and dik==DIK_keys.DIK_ESCAPE then self:Close();return true end
+            if self.trio_panel and self.trio_panel:key(dik,action) then return true end
+            return CUIScriptWnd.OnKeyboard(self,dik,action)
+        end
+        function TrioServiceDialog:Close()
+            local origin,fx=self.trio_origin,self.trio_fx
+            self.trio_origin,self.trio_fx=nil,nil
+            leave(self)
+            self:HideDialog();self:Show(false)
+            Unregister_UI("TrioServiceDialog")
+            if origin and db.actor and db.actor:alive() then
+                origin.trio_service_suspended=nil
+                if origin._trio_nearby then
+                    origin._trio_nearby.dirty=true
+                    origin:UpdateSlots()
+                else
+                    origin:UpdateInventories();origin:UpdateSlots()
+                end
+                origin:Show(true)
+            end
+            if fx and actor_effects and db.actor and db.actor:alive() then actor_effects.play_item_fx(fx) end
+        end
+        standalone=TrioServiceDialog()
+    end
+    if standalone:IsShown() then return end
+    standalone.stashId,standalone.trio_origin=stashId,inv
+    if trio_nearby_equipped then trio_nearby_equipped.reset(standalone) end
+    inv.trio_service_suspended=true
+    if inv.item_props:IsShown() then inv.item_props:OnHide() end
+    inv:Show(false) -- preserve the original dialog, filters and list anchors
+    standalone:ShowDialog(true)
+    Register_UI("TrioServiceDialog","zzzzzzzz_trio_service")
+    open(standalone,id)
+end
+
+local function install_property()
+    local cls=ui_inventory and ui_inventory.UIInventory
+    if not cls then return end
+    local init=cls.InitProperties
+    function cls:TrioServiceAvailable(obj)
+        if not obj or not trio_service_logic.supports(obj:section()) then return false end
+        return trio_service_logic.scan(source_context(self)).items[obj:id()]~=nil
+    end
+    function cls:TrioServiceOpen(id) return open_target(self,id) end
+    function cls:InitProperties(obj,bag,...)
+        self.properties.trio_service={index=10.5,name="st_trio_service_action",
+            mode={inventory=true,loot=true,repair=true},
+            cont={actor_bag=true,actor_equ=true,actor_belt=true,npc_bag=true},
+            precondition1={"TrioServiceAvailable"},action={"TrioServiceOpen"}}
+        return init(self,obj,bag,...)
+    end
 end
 
 function on_game_start()
     if installed then return end
     installed = true
+    install_property()
     local cls = ui_workshop.UIWorkshop
     local init, close = cls.InitCallBacks, cls.Close
     local update, keyboard = cls.Update or CUIScriptWnd.Update, cls.OnKeyboard or CUIScriptWnd.OnKeyboard
@@ -217,5 +314,9 @@ function on_game_start()
     xrr_register_cleanup(function()
         local w = ui_workshop.GUI
         if w then w.trio_tx, w.trio_fx = nil, nil end
+        if standalone then
+            standalone.trio_tx,standalone.trio_fx=nil,nil
+            if standalone:IsShown() then standalone:Close() end
+        end
     end)
 end

@@ -116,10 +116,12 @@ local function status(row)
 end
 
 function request_contents(snap,selected)
-    if role() ~= "peer" then return end
+    if role() ~= "peer" then return {} end
+    local ids={}
     for _,src in ipairs(snap.sources) do
-        if not selected or src.id == selected then XrrWorld():RequestContainerContents(src.id,0) end
+        if not selected or src.id == selected then ids[#ids+1]=src.id;XrrWorld():RequestContainerContents(src.id,0) end
     end
+    return ids
 end
 
 local function in_ruck()

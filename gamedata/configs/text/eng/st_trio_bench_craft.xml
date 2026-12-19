@@ -1,0 +1,100 @@
+<?xml version='1.0' encoding='utf-8'?>
+<string_table>
+  <string id="st_trio_craft_actor">
+    <text>Backpack</text>
+  </string>
+  <string id="st_trio_craft_rounds">
+    <text>rounds</text>
+  </string>
+  <string id="st_trio_craft_uses">
+    <text>uses</text>
+  </string>
+  <string id="st_trio_craft_pending">
+    <text>Waiting for transfer confirmation…</text>
+  </string>
+  <string id="st_trio_craft_preview_exact">
+    <text>Result condition:</text>
+  </string>
+  <string id="st_trio_craft_preview_random">
+    <text>Random condition:</text>
+  </string>
+  <string id="st_trio_craft_preview_standard">
+    <text>Standard result condition</text>
+  </string>
+  <string id="st_trio_craft_preview_unknown">
+    <text>Condition cannot be predicted</text>
+  </string>
+  <string id="st_trio_craft_changed">
+    <text>Selected instance changed or disappeared. Select again.</text>
+  </string>
+  <string id="st_trio_craft_missing">
+    <text>Not enough accessible materials</text>
+  </string>
+  <string id="st_trio_craft_handler">
+    <text>Native crafting handler is unavailable</text>
+  </string>
+  <string id="st_trio_craft_cancelled">
+    <text>Action cancelled</text>
+  </string>
+  <string id="st_trio_craft_error">
+    <text>Action could not finish</text>
+  </string>
+  <string id="st_trio_craft_moved">
+    <text>Items were taken into your backpack without spending resources. Select materials again.</text>
+  </string>
+  <string id="st_trio_craft_ammo">
+    <text>Disassemble ammo</text>
+  </string>
+  <string id="st_trio_craft_sources">
+    <text>Get material by disassembly</text>
+  </string>
+  <string id="st_trio_craft_instances">
+    <text>Choose an instance</text>
+  </string>
+  <string id="st_trio_craft_empty">
+    <text>No suitable accessible items</text>
+  </string>
+  <string id="st_trio_craft_select_source">
+    <text>Select an item to see its source, tool and possible results. Only the button starts disassembly.</text>
+  </string>
+  <string id="st_trio_craft_select_instance">
+    <text>Select pins this ID first; select it again to unpin. For multiple items pin each instance in turn.</text>
+  </string>
+  <string id="st_trio_craft_tool">
+    <text>Tool</text>
+  </string>
+  <string id="st_trio_craft_no_tool">
+    <text>No suitable tool</text>
+  </string>
+  <string id="st_trio_craft_outputs">
+    <text>Results</text>
+  </string>
+  <string id="st_trio_craft_salvage">
+    <text>Salvage chance per round:</text>
+  </string>
+  <string id="st_trio_craft_random_outputs">
+    <text>Yield or part condition is random. Listed results are possibilities, not guarantees.</text>
+  </string>
+  <string id="st_trio_craft_native_gates">
+    <text>Native disassembly restrictions and configured confirmation keys apply. If blocked, hold those keys and click again.</text>
+  </string>
+  <string id="st_trio_craft_choose">
+    <text>Select / unpin</text>
+  </string>
+  <string id="st_trio_craft_breakdown">
+    <text>Disassemble selected</text>
+  </string>
+  <string id="st_trio_craft_back">
+    <text>Done</text>
+  </string>
+  <string id="st_trio_craft_workshop_tool"><text>Required workshop tool is no longer accessible</text></string>
+  <string id="st_trio_craft_partial_error"><text>The action stopped after spending some ingredients. A result may not have been created. Check your supplies and select materials again.</text></string>
+  <string id="st_trio_craft_current_plan"><text>Confirmed plan:</text></string>
+  <string id="st_trio_craft_candidate_plan"><text>If you select this ID:</text></string>
+  <string id="st_trio_craft_candidate_unpin"><text>If you unpin this ID:</text></string>
+  <string id="st_trio_craft_candidate_hint"><text>Highlight an instance to preview its result. Confirm selects the ID.</text></string>
+  <string id="st_trio_craft_dit_key"><text>Hold Left Alt while clicking Disassemble (active DIT confirmation key).</text></string>
+  <string id="st_trio_craft_outputs_per_round"><text>Amount per successful roll, for each round and component</text></string>
+  <string id="st_trio_craft_spent_selection"><text>Inputs spent. Select the marked ingredient again.</text></string>
+  <string id="st_trio_craft_spent_detail"><text>Inputs spent. For the next craft, select these ingredients again:</text></string>
+</string_table>
