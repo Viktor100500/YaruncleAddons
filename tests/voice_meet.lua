@@ -1,10 +1,15 @@
 local now,talk,voice,visible,enemy=0,false,false,true,false
+local distance,wounded,greet_far=1.6,false,false
 local events,checks={},0
 local function eq(a,b,msg)checks=checks+1;assert(a==b,(msg or '')..': '..tostring(a)..' ~= '..tostring(b))end
 function time_global()return now end
 local function who(id)return {id=function()return id end,alive=function()return true end,is_talking=function()return talk end}end
 local actor,peer=who(0),who(11)
+function actor:position()return {}end
+function peer:position()return {}end
 local npc={id=function()return 5 end,alive=function()return true end,see=function()return visible end,is_talking=function()return talk end,best_enemy=function()return enemy and actor or nil end}
+function npc:position()return {distance_to=function()return distance end}end
+xr_wounded={is_wounded=function()return wounded end}
 db={actor=actor,storage={}}
 level={object_by_id=function(id)return id==11 and peer or actor end}
 state_mgr={is_npc_in_combat=function()return enemy end}
@@ -25,7 +30,7 @@ local condition_count=0
 xr_logic={pick_section_from_condlist=function(who,npc,cond)condition_count=condition_count+1;return cond[1],nil,'tail'end}
 local hello_theme='meet_stop';local fail_update=false;local far_theme='meet_wait'
 local nested_foreign=false;local foreign_cond={'quest'};local foreign_result
-local m={npc=npc,a={close_snd_hello={'meet_stop'}},current_distance=nil,hello_passed=false}
+local m={npc=npc,a={close_snd_hello={'meet_stop'},close_snd_distance={'3'}},current_distance=nil,hello_passed=false}
 db.storage[5]={meet={meet_manager=m}}
 xr_meet={Cmeet_manager={update=function(mm)
  if mm.__stimer and now<mm.__stimer then return 'throttled' end
@@ -36,9 +41,11 @@ xr_meet={Cmeet_manager={update=function(mm)
   local who=nested_foreign=='missing' and {} or {id=0}
   foreign_result={xr_logic.pick_section_from_condlist(who,{id=5},cond)}
  end
- if mm.current_distance=='close' and not mm.hello_passed then
+ local sender=greet_far and XrrHosting and XrrPeerCount and XrrPeerCount>0 and mm.xrr_focus_id==11 and peer or actor
+ if greet_far then xr_logic.pick_section_from_condlist(sender,npc,mm.a.close_snd_distance)end
+ if (mm.current_distance=='close' or greet_far and mm.current_distance=='far') and not mm.hello_passed then
   mm.hello_passed=true
-  local snd,none,tail=xr_logic.pick_section_from_condlist(actor,npc,mm.a.close_snd_hello)
+  local snd,none,tail=xr_logic.pick_section_from_condlist(sender,npc,mm.a.close_snd_hello)
   eq(none,nil,'picker nil preserved');eq(tail,'tail','picker tail preserved');xr_sound.set_sound_play(5,snd)
  end
  return 'updated'
@@ -156,5 +163,71 @@ nested_foreign='missing';local missing_ok=pcall(function()tick()end)
 eq(missing_ok,true,'missing caller id safely ignored')
 eq(foreign_result[1],'meet_stop','missing caller retains stock result')
 nested_foreign=false;eq(eq_calls,0,'foreign numeric-id object avoids userdata eq')
+
+-- A native unarmed greeting is selected within the sound radius while still far.
+-- Its accepted token or busy retry must cross only the same continuous approach.
+local function begin_far(initial_busy,stock_choice)
+ mod.reset();XrrSessionActive=false;XrrHosting=false;XrrPeerCount=0;m.xrr_focus_id=nil
+ visible=true;enemy=false;wounded=false;talk=false;voice=false;greet_far=true;distance=2.5
+ busy=initial_busy;hello_ends=nil;reminder_ends=nil;xr_sound.sound_table[5]=nil
+ m.a={close_snd_hello={stock_choice or 'meet_hello'},close_snd_distance={'3'}}
+ m.current_distance='far';m.hello_passed=false;m.__stimer=nil
+end
+begin_far(false)
+local far_hellos,far_waits=count('meet_hello'),count('meet_wait')
+local ordinary_stops=count('meet_stop')
+sound_tick(0);eq(count('meet_stop'),ordinary_stops,'unarmed far hello never immediate stop');m.current_distance='close';distance=1.6
+for t=500,16000,500 do sound_tick(t)end
+eq(count('meet_hello'),far_hellos+1,'far accepted hello survives close without duplicate')
+eq(count('meet_wait'),far_waits,'far hello ends before the close silence window')
+sound_tick(16500);eq(count('meet_wait'),far_waits+1,'full silence after far selected hello')
+for t=17000,40000,500 do sound_tick(t)end
+eq(count('meet_wait'),far_waits+1,'far selected hello does not re-arm complaint')
+begin_far(true);far_hellos=count('meet_hello');far_waits=count('meet_wait')
+sound_tick(0);m.current_distance='close';distance=1.6;sound_tick(500)
+busy=false;sound_tick(1000);eq(count('meet_stop'),ordinary_stops,'unarmed busy retry never immediate stop')
+for t=1500,17000,500 do sound_tick(t)end
+eq(count('meet_hello'),far_hellos+1,'busy native far hello retried once after close')
+eq(count('meet_wait'),far_waits,'busy far hello retry owns its full silence window')
+sound_tick(17500);eq(count('meet_wait'),far_waits+1,'one complaint after busy far hello ends')
+-- A proxy owns its own captured radius and greeting; it uses the same end clock.
+for _,initial_busy in ipairs({false,true})do
+ begin_far(initial_busy);XrrHosting=true;XrrPeerCount=1;m.xrr_focus_id=11
+ far_hellos=count('meet_hello');far_waits=count('meet_wait')
+ sound_tick(0);m.current_distance='close';distance=1.6;sound_tick(500)
+ busy=false
+ for t=1000,17000,500 do sound_tick(t)end
+ eq(count('meet_hello'),far_hellos+1,'proxy far greeting exactly once busy='..tostring(initial_busy))
+ if initial_busy then eq(count('meet_wait'),far_waits,'proxy busy greeting holds its full pause')end
+ sound_tick(17500);eq(count('meet_wait'),far_waits+1,'proxy reminder after actual hello end')
+end
+-- A selected stop guard remains separate: far time is never credited.
+begin_far(false,'meet_stop');local far_stops=count('meet_stop')
+for t=0,20000,500 do sound_tick(t)end
+eq(count('meet_stop'),far_stops,'no silence credit or complaint while far')
+m.current_distance='close';distance=1.6
+for t=20500,35000,500 do sound_tick(t)end
+eq(count('meet_stop'),far_stops,'far elapsed time cannot shorten close pause')
+sound_tick(35500);eq(count('meet_stop'),far_stops+1,'fresh pause from entering close')
+-- Every loss invalidates the busy greeting, deferred stop and old contact clock.
+for _,reason in ipairs({'visibility','radius','focus','profile','combat','wounded','gap','leave'})do
+ begin_far(true,'meet_stop');local hs,ss,ws=count('meet_hello'),count('meet_stop'),count('meet_wait')
+ sound_tick(0)
+ if reason=='visibility'then visible=false
+ elseif reason=='radius'then distance=3.5
+ elseif reason=='focus'then XrrHosting=true;XrrPeerCount=1;m.xrr_focus_id=11
+ elseif reason=='profile'then m.a={close_snd_hello={'meet_stop'},close_snd_distance={'3'}}
+ elseif reason=='combat'then enemy=true
+ elseif reason=='wounded'then wounded=true
+ elseif reason=='leave'then m.current_distance=nil end
+ local broken_at=reason=='gap' and 2000 or 500;sound_tick(broken_at)
+ visible=true;distance=1.6;enemy=false;wounded=false;busy=false;m.current_distance='close'
+ sound_tick(broken_at+500)
+ for t=broken_at+1000,broken_at+16500,500 do sound_tick(t)end
+ eq(count('meet_hello'),hs,'interrupted far retry discarded '..reason)
+ eq(count('meet_stop'),ss,'interrupted deferred stop discarded '..reason)
+ eq(count('meet_wait'),ws+1,'fresh native close request only '..reason)
+end
+greet_far=false
 
 print('voice_meet PASS checks='..checks)

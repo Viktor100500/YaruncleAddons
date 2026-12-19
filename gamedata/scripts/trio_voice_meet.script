@@ -48,23 +48,49 @@ local function remember_hello(mm,who)
     if s and (s.who~=who or not rawequal(s.profile,mm.a)) then contacts[mm]=nil;s=nil end
     if s then s.since,s.tick,s.reminded=time_global(),time_global(),false end
 end
-local function observe(mm)
-    -- No per-frame INI/story/visibility/combat queries for distant NPCs.
-    if mm.current_distance~='close' then contacts[mm]=nil;pending[mm]=nil;return end
+local function observe(mm,hello_radii)
+    -- Only a native selected hello may survive a continuous far -> close approach.
+    -- A far contact never earns silence or carries a deferred complaint.
+    if mm.current_distance~='close' and mm.current_distance~='far' then contacts[mm]=nil;pending[mm]=nil;return end
+    local p=pending[mm]
+    local far_wish
+    if p then
+        for _,wish in pairs(p) do
+            if wish.hello or wish.greeting then far_wish=wish;break end
+        end
+    end
+    if mm.current_distance=='far' and not (far_wish and (far_wish.hello or far_wish.greeting)) then
+        contacts[mm]=nil;pending[mm]=nil;return
+    end
     local now=time_global()
     local n,who=mm.npc,focus(mm)
     if not (who and who:alive() and n:see(who)) or n:best_enemy()
+        or (xr_wounded and xr_wounded.is_wounded(n))
         or state_mgr.is_npc_in_combat(n) then contacts[mm]=nil;pending[mm]=nil;return end
+    local wish=p and p[who:id()]
+    if p and (not wish or not rawequal(wish.profile,mm.a) or now<wish.tick or now-wish.tick>MAX_GAP_MS) then
+        pending[mm]=nil;p=nil;wish=nil
+    end
+    if wish then p={[who:id()]=wish};pending[mm]=p end
+    local hello_radius=hello_radii and hello_radii[who:id()]
+    if mm.current_distance=='far' then
+        contacts[mm]=nil
+        if not (wish and (wish.hello or wish.greeting) and hello_radius
+            and n:position():distance_to(who:position())<=hello_radius) then pending[mm]=nil;return end
+        wish.tick=now
+        if n:is_talking() or who:is_talking() or is_speaking(who) then return end
+        return nil,wish,who:id()
+    end
     local s=contacts[mm]
     if not s or s.who~=who:id() or not rawequal(s.profile,mm.a) or now<s.tick or now-s.tick>MAX_GAP_MS then
-        if s then pending[mm]=nil end
+        if s then pending[mm]=nil;p=nil;wish=nil end
         s={who=who:id(),profile=mm.a,since=now,tick=now};contacts[mm]=s
     end
     s.tick=now
+    if wish then wish.tick=now end
     if n:is_talking() or who:is_talking() or is_speaking(who) then
         s.since,s.reminded,s.speaking=now,false,true;return
     end
-    local wish=pending[mm] and pending[mm][s.who]
     local greeting=wish and wish.greeting
     if greeting then
         -- Only this contact's accepted hello holds the clock. The initial
@@ -79,7 +105,7 @@ local function observe(mm)
         wish.greeting=nil -- first observation after the real greeting ended
     end
     if s.speaking then s.since,s.speaking=now,false end
-    return s
+    return s,wish,s.who
 end
 local function accepted(id,theme,before)
     local t=sound_theme and sound_theme.theme and sound_theme.theme[theme]
@@ -102,15 +128,12 @@ local function hello_available(npc)
     local t=sound_theme and sound_theme.theme and sound_theme.theme.meet_hello
     return t and t.npc and t.npc[npc:id()] ~= nil
 end
-local function update_contact(mm)
-    local p=pending[mm]
+local function update_contact(mm,hello_radii)
     if not mm.current_distance and not contacts[mm] then return end
-    local s=observe(mm)
-    if not s then return end
-    local wish=p and p[s.who]
+    local _,wish,who=observe(mm,hello_radii)
     if wish and wish.hello then
         -- Retry a native greeting refused because another ordinary sound was busy.
-        if request(mm,'meet_hello') then remember_hello(mm,s.who) end
+        if request(mm,'meet_hello') then remember_hello(mm,who) end
         return
     end
 
@@ -151,16 +174,24 @@ function install()
         if XrrSessionActive and not XrrHosting then return orig_update(mm,...) end
         local picker=xr_logic.pick_section_from_condlist
         local hint_before=greeting_hint
+        local hello_radii={}
         do
             xr_logic.pick_section_from_condlist=function(who,npc,cond,...)
                 local result=pack(picker(who,npc,cond,...))
+                if mm.a.close_snd_distance and rawequal(cond,mm.a.close_snd_distance) then
+                    local who_id,npc_id=object_id(who),object_id(npc)
+                    if who_id and npc_id==object_id(mm.npc) then hello_radii[who_id]=tonumber(result[1]) end
+                end
                 if rawequal(cond,mm.a.close_snd_hello) then
                     local who_id,npc_id=object_id(who),object_id(npc)
                     if who_id and npc_id and npc_id==object_id(mm.npc) and ordinary(mm) then
                         local snd=result[1]
                         if snd=='meet_hello' or (snd=='meet_stop' and hello_available(mm.npc)) then
                             local p=pending[mm] or {};pending[mm]=p
-                            local wish=p[who_id] or {};p[who_id]=wish
+                            local wish=p[who_id]
+                            if not wish or not rawequal(wish.profile,mm.a) or now<wish.tick or now-wish.tick>MAX_GAP_MS then
+                                wish={profile=mm.a,tick=now};p[who_id]=wish
+                            end
                             wish.hello=true
                             wish.greeting=nil
                             greeting_hint={mm=mm,who=who_id}
@@ -178,7 +209,7 @@ function install()
         if not result[1] then error(result[2],0) end
         if mm.current_distance or contacts[mm] then
             eligible_cache[mm]=ordinary(mm)
-            if eligible_cache[mm] then update_contact(mm) else contacts[mm]=nil;pending[mm]=nil end
+            if eligible_cache[mm] then update_contact(mm,hello_radii) else contacts[mm]=nil;pending[mm]=nil end
         else eligible_cache[mm]=nil;pending[mm]=nil end
         return returned(result,2)
     end
