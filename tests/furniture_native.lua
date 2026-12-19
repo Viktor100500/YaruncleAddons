@@ -11,11 +11,22 @@ local function v(x,y,z)
 end
 E.vector=function()return v()end;E.vector2=E.vector
 E.GetARGB=function()return 1 end
+-- Luabind-derived windows and game objects are userdata, not ordinary tables.
+-- Any accidental == between distinct wrappers must expose the missing __eq.
+local equality = {}
+local function proxy(kind,fields,fallback)
+ local object=newproxy(true);local mt=getmetatable(object)
+ equality[kind]=equality[kind] or function() error('No such operator [__eq] defined in class ['..kind..']') end
+ mt.__eq=equality[kind]
+ mt.__index=function(_,k) local value=fields[k];if value~=nil then return value end;return fallback and fallback[k] end
+ mt.__newindex=function(_,k,value)fields[k]=value end
+ return object
+end
 local function class_for(env)
  return function(name)
   local c={};c.__index=c
   env[name]=setmetatable(c,{__call=function(cls,...)
-   local o=setmetatable({},cls);o:__init(...);return o end})
+   local o=proxy(name,{},cls);o:__init(...);return o end})
   return function()end
  end
 end
@@ -60,13 +71,21 @@ local objects,target={},nil
 local function obj(id,section)
  local o={id=function()return id end,section=function()return section end,parent=function()end,
   name=function()return section..id end,position=function()return v()end,angle=function()return v()end}
- objects[id]=o;return o
+ o=proxy("game_object",o);objects[id]=o;return o
 end
 local bag=obj(11,'ph_sleepbag');local bench=obj(12,'child_bench');local compression=obj(13,'compression_bag')
 local other=obj(14,'other_prop'); other.binded_object=function()end;bench.binded_object=function()end
-E.db={actor={id=function()return 1 end,alive=function()return true end,position=function()return v()end}}
+local actor_binder={}
+E.db={actor=proxy('game_object',{id=function()return 1 end,alive=function()return true end,
+ position=function()return v()end,name=function()return 'actor1'end,binded_object=function()return actor_binder end})}
+local inventory={compression}
+local index_calls=0
+local function inventory_iterator(_,fn,context)
+ for _,item in ipairs(inventory)do if fn(context,item)==true then break end end
+end
+E.db.actor.iterate_inventory=inventory_iterator
 compression.parent=function()return E.db.actor end
-E.db.actor.object=function(_,id)return objects[id]end
+E.db.actor.object=function(_,index)index_calls=index_calls+1;return inventory[index+1]end
 E.level={object_by_id=function(id)return objects[id]end,get_target_dist=function()return 1 end,get_target_obj=function()return target end}
 E.game={translate_string=function(s)return s end}
 E.key_bindings={kUSE=1,kFWD=10,kBACK=11,kL_STRAFE=12,kR_STRAFE=13,kCROUCH=14,kACCEL=15,kWPN_FIRE=16,kWPN_ZOOM=17,kL_LOOKOUT=18,kR_LOOKOUT=19,kJUMP=20,kQUIT=21,kCONSOLE=22};E.bind_to_dik=function(k)return k end;E.dik_to_bind=E.bind_to_dik
@@ -77,7 +96,7 @@ E.hide_hud_inventory=function()end;E.Register_UI=function()end;E._GUIs_keyfree={
 E.printf=function()end
 local connected=true;E.XrrIsHosted=function()return connected end
 E.xrr_use_intent={}
-local use_count,pack_count,pack_error=0,0,false
+local use_count,pack_count,pack_error,pack_attempts=0,0,false,0
 E.SendScriptCallback=function(k,o,who)emit(k,o,who)end
 E.bind_physic_object={generic_physics_binder={}}
 local bs=read(base..'/scripts/bind_physic_object.script')
@@ -89,7 +108,7 @@ local bags={[11]=true}
 local item=setmetatable({spawned_sleepbags=bags,SleepBagEnable=true,SleepBagPlaceableSections={ph_sleepbag=true},
  ui_sleep_dialog={sleep_bag=function()use_count=use_count+1 end},
  alife_object=function(id)return objects[id]end,
- alife_create_item=function()if pack_error then error("fixture pack error")end;pack_count=pack_count+1 end,
+ alife_create_item=function()pack_attempts=pack_attempts+1;if pack_error then error("fixture pack error")end;pack_count=pack_count+1 end,
  alife_release=function(o)objects[o:id()]=nil end},{__index=E})
 local its=read(base..'/scripts/item_tent.script')
 a=assert(its:find('function use_compression_bag',1,true));b=assert(its:find('function get_spawned_tents',a,true))
@@ -116,6 +135,40 @@ local function tick(ms)
  for id,e in pairs(events)do if e.at<=now then events[id]=nil;e.f(unpack(e.args))end end
  emit('actor_on_update')
 end
+if arg[3]=='--ui-eq' then
+ local chair=obj(18,'placeable_chair');local wrapper={object=chair,is_frozen=true,is_pickupable=function()return true end}
+ chair.binded_object=function()return {wrapper=wrapper}end
+ target=chair;hf.open_interact_gui(wrapper)
+ target=bench;hf.open_interact_gui(hf.get_wrapper_at_crosshair())
+ assert(hf.RadialGUI:GetOption('trio_furniture_pose'))
+ print('PASS actual HF -> native bench with luabind userdata lacking __eq');return
+end
+if arg[3]=='--actor-fallback' then
+ local actor=E.db.actor;actor.binded_object=nil
+ local attempts,leases=pack_attempts,released
+ grant=true;pack_error=true
+ assert(item.use_compression_bag(compression,1.5));tick(1)
+ assert(pack_attempts==attempts+1 and released==leases+1,'same actor without binder retains strict fallback')
+ attempts,leases=pack_attempts,released
+ assert(item.use_compression_bag(compression,1.5))
+ E.db.actor=proxy('game_object',{},actor);tick(1)
+ assert(pack_attempts==attempts and released==leases+1,'different actor wrapper without lifetime binder fails closed')
+ print('PASS absent-binder fallback accepts exact actor only, different wrapper refused');return
+end
+if arg[3]=='--inventory-collision' then
+ local tiny=obj(2,'compression_bag');tiny.parent=function()return E.db.actor end
+ inventory={compression,other,other} -- object(2) names another item, not tiny's engine ID.
+ grant=true;assert(item.use_compression_bag(tiny,1.5));tick(1)
+ assert(pack_count==0 and objects[11] and objects[2] and index_calls==0,'inventory slot collision must not grant membership')
+ inventory={tiny};assert(item.use_compression_bag(tiny,1.5));tick(1)
+ assert(pack_count==1 and not objects[2] and index_calls==0,'small ID in inventory is valid regardless of slot')
+ print('PASS small ID/slot collision refused, actual small-ID inventory member packs');return
+end
+if arg[3]=='--inventory-index' then
+ grant=true;assert(item.use_compression_bag(compression,1.5));tick(1)
+ assert(pack_count==1 and index_calls==0,'packing must find inventory ID through iteration, never object(index)')
+ print('PASS actual pack uses ID membership, no numeric index lookup');return
+end
 -- Actual HF key callback -> actual MCM delayed single -> original physics -> item_tent sleep.
 target=bag
 emit('on_key_press',1)
@@ -128,6 +181,8 @@ emit('on_key_press',1);emit('on_key_hold',1);tick(300);emit('on_key_hold',1);tic
 local menu=hf.RadialGUI
 assert(menu and menu:IsShown() and #menu.option_data==2 and use_count==1)
 mcm.release(1);menu:OnButtonHover(2);menu:Close()
+-- The menu can expose another wrapper for the same callback option.
+menu.option_data[1]=proxy('OptionData',{},menu.trio_sleep_option)
 -- Reuse the exact arm instance in both directions after hovered index 2.
 target=bench;hf.open_interact_gui(hf.get_wrapper_at_crosshair())
 assert(#menu.option_data==1 and menu.hovered_option_i==1)
@@ -176,8 +231,8 @@ end
 refused(function()objects[13]=nil end,function()objects[13]=compression end)
 refused(function()compression.parent=function()return other end end,
  function()compression.parent=function()return E.db.actor end end)
-refused(function()E.db.actor.object=function()end end,
- function()E.db.actor.object=function(_,id)return objects[id]end end)
+refused(function()E.db.actor.iterate_inventory=function()end end,
+ function()E.db.actor.iterate_inventory=inventory_iterator end)
 refused(function()bags[11]=nil end,function()bags[11]=true end)
 refused(function()objects[11]=nil end,function()objects[11]=bag end)
 refused(function()bag.binded_object=function()return {}end end,
@@ -195,7 +250,22 @@ refused(function()now=now+5001 end,function()end)
 local replacement=obj(13,'compression_bag');replacement.name=function()return 'changed' end
 objects[13]=compression
 refused(function()objects[13]=replacement end,function()objects[13]=compression end)
-print('PASS deferred packing: lost item/owner/inventory/bag/binder/placement/registry, actor change/death, disconnect, teardown, timeout, replaced id')
+refused(function()E.db.actor.binded_object=function()return {}end end,
+ function()E.db.actor.binded_object=function()return actor_binder end end)
+refused(function()E.db.actor.binded_object=function()end end,
+ function()E.db.actor.binded_object=function()return actor_binder end end)
+print('PASS deferred packing: lost item/owner/inventory/bag/binder/placement/registry, actor change/death/binder replacement/binder loss, disconnect, teardown, timeout, replaced id')
+-- Rewrapping the same engine actor and inventory item must not cancel authority.
+local actor_wrapper=proxy('game_object',{},original_actor)
+local inventory_wrapper=proxy('game_object',{},compression)
+grant=true;pack_error=true
+local attempts,leases=pack_attempts,released
+assert(item.use_compression_bag(compression,1.5))
+E.db.actor=actor_wrapper;inventory={inventory_wrapper}
+tick(1)
+assert(pack_attempts==attempts+1 and released==leases+1 and objects[11] and objects[13], 'same actor binder and inventory ID survive different wrappers')
+E.db.actor=original_actor;inventory={compression};pack_error=false
+print('PASS same actor binder and inventory object ID accepted through distinct userdata wrappers')
 -- Preserve every other registry entry even when the actual native pack raises.
 local neighbouring=obj(16,'ph_sleepbag');bags[16]=true;bags[17]=false
 local leases=released;grant=true;pack_error=true
@@ -215,7 +285,7 @@ E.trio_furniture_motion.occupied=function(o)return o:id()==15 end
 grant=true
 leases=released
 assert(item.use_compression_bag(compression,1.5))
-objects[13]=replacement
+objects[13]=replacement;inventory={replacement}
 old_compression.id=function()error('stale consumable pointer touched')end
 old_compression.section=old_compression.id;old_compression.parent=old_compression.id
 compression=replacement

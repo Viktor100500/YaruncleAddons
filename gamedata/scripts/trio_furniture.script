@@ -361,6 +361,28 @@ function on_game_start()
  if item_tent and item_tent.use_compression_bag and item_tent.get_spawned_sleepbags then
   local pack=item_tent.use_compression_bag
   local pending
+  local function same_actor(s)
+   local actor=db.actor
+   if not actor or not actor.id or actor:id()~=s.actor_id then return false end
+   -- A binder is a Lua lifetime token shared by wrappers of the same actor.
+   -- Losing an initially present binder must not fall back to a reused id.
+   if s.actor_binder then
+    return actor.binded_object and rawequal(actor:binded_object(),s.actor_binder)
+   end
+   return rawequal(actor,s.actor)
+  end
+  local function in_inventory(actor,expected)
+   if not actor.iterate_inventory then return false end
+   local found=false
+   actor:iterate_inventory(function(_,item)
+    if item:id()~=expected.id then return false end
+    local owner=item:parent()
+    found=item:section()==expected.section and item:name()==expected.name
+     and owner and owner:id()==actor:id() or false
+    return true
+   end,nil)
+   return found
+  end
   local function cancel_pack()
    if pending and pending.token then trio_furniture_motion.release(pending.token) end
    pending=nil
@@ -385,7 +407,7 @@ function on_game_start()
    if obj:section()~="compression_bag" or not owner or owner:id()~=db.actor:id() then return false end
    -- Keep values, never a consumable game_object pointer, across the host wait.
    local s={compression={id=obj:id(),section=obj:section(),name=obj:name()},
-    actor=db.actor,actor_id=db.actor:id(),dist=dist or 1.5,args={...},candidates={}}
+    actor=db.actor,actor_id=db.actor:id(),actor_binder=db.actor.binded_object and db.actor:binded_object(),dist=dist or 1.5,args={...},candidates={}}
    for id,enabled in pairs(item_tent.get_spawned_sleepbags()) do
     local bag=enabled and level.object_by_id(id)
     if bag and bag:section()=="ph_sleepbag" and bag:position():distance_to(db.actor:position())<s.dist then
@@ -402,10 +424,10 @@ function on_game_start()
    local bag=level.object_by_id(s.id)
    local compression=level.object_by_id(s.compression.id)
    local owner=compression and compression:parent()
-   if not session() or not db.actor or not rawequal(db.actor,s.actor) or not db.actor:alive()
+   if not session() or not db.actor or not same_actor(s) or not db.actor:alive()
     or db.actor:id()~=s.actor_id or not compression or compression:section()~=s.compression.section
     or compression:name()~=s.compression.name or not owner or owner:id()~=s.actor_id
-    or not db.actor:object(s.compression.id) or not valid(s.bag)
+    or not in_inventory(db.actor,s.compression) or not valid(s.bag)
     or item_tent.get_spawned_sleepbags()[s.id]~=true
     or not bag or bag:section()~="ph_sleepbag"
     or bag:position():distance_to(db.actor:position())>=s.dist then cancel_pack(); return end
@@ -446,9 +468,9 @@ function on_game_start()
      if target and target:section()=="ph_sleepbag" then sleep(target) end
     end)
    end
-   if placeable_furniture.RadialGUI~=native_menu then hf_menu=placeable_furniture.RadialGUI end
+   if not rawequal(placeable_furniture.RadialGUI,native_menu) then hf_menu=placeable_furniture.RadialGUI end
    placeable_furniture.RadialGUI=native_menu
-  elseif placeable_furniture.RadialGUI==native_menu and native_menu then
+  elseif rawequal(placeable_furniture.RadialGUI,native_menu) and native_menu then
    placeable_furniture.RadialGUI=hf_menu
   end
   return open(wrapper,...)
@@ -484,7 +506,7 @@ function on_game_start()
     if obj:section()=="ph_sleepbag" and not existing then table.insert(menu.option_data,1,sleep_option)
     elseif obj:section()~="ph_sleepbag" and existing then
      for i=#menu.option_data,1,-1 do
-      if menu.option_data[i]==sleep_option then table.remove(menu.option_data,i) end
+      if menu.option_data[i].callback_id=="trio_furniture_sleep" then table.remove(menu.option_data,i) end
      end
     end
     if sleep_option then sleep_option:SetState(occupied(obj) and arm.States.DISABLED or arm.States.ENABLED) end
