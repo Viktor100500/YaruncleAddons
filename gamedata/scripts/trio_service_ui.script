@@ -15,8 +15,10 @@ local function name(row)
 end
 local function source(row)
     if not row then return "" end
+    local key=row.source
+    if key=="actor" and trio_nearby_equipped and trio_nearby_equipped.filter({_trio_equipped=true},get_object_by_id(row.id)) then key="equipped" end
     local container = row.source=="actor" and "" or " #" .. tostring(row.owner)
-    return tr(row.source) .. container .. "\\nID " .. tostring(row.id)
+    return tr(key) .. container .. "\\nID " .. tostring(row.id)
 end
 local function stock(row,kind)
     if not row then return "" end
@@ -222,6 +224,13 @@ function TrioServicePanel:fill(kind, rows)
     local cc = self.CC[kind]
     local pos = cc.scroll_pos
     cc:Reset()
+    if kind=="bonus" then
+        local size=self.v.operation=="melter" and 50 or 35
+        cc:SetGridSpecs(size,2)
+        -- Existing cells cache these values at construction. Refresh both when
+        -- switching modes so icon, shadow and layer scaling use the same grid.
+        for _,ci in pairs(cc.cell) do ci.grid_size=size;ci.grid_line=2 end
+    end
     cc.deferred = false
     cc.ignore_scroll = true
     for _, row in ipairs(rows or {}) do
@@ -268,13 +277,23 @@ end
 function TrioServicePanel:grid_percentages()
     -- Touch only the condition text of cells owned by this service panel.
     -- Preserve native condition bars, dots, charge counters and other overlays.
-    for _,cc in pairs(self.CC) do
+    for kind,cc in pairs(self.CC) do
         for _,ci in pairs(cc.cell) do
             if ci.ID and ci:IsShown() and ci.cond_text and ci.cond_text:IsShown() then
                 local row=self.inv.items[ci.ID]
                 if row and row.uses==nil then
                     local text=pct(trio_service_logic.display_percent(row.cond))
                     if ci.cond_text:GetText()~=text then ci.cond_text:SetText(text) end
+                    if kind=="bonus" and self.v and self.v.operation=="melter" then
+                        -- The larger donor grid reserves a distinct middle row.
+                        -- Native condition and all lower artifact icons stay visible.
+                        local pos=ci.cond_text:GetWndPos()
+                        if pos.x~=3 or pos.y~=21 then ci.cond_text:SetWndPos(vector2():set(3,21)) end
+                        if ci.cond_text_bg and ci.cond_text_bg:IsShown() then
+                            local bg=ci.cond_text_bg:GetWndPos()
+                            if bg.x~=1 or bg.y~=21 then ci.cond_text_bg:SetWndPos(vector2():set(1,21)) end
+                        end
+                    end
                 end
             end
         end

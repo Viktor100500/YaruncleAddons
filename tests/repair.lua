@@ -578,4 +578,41 @@ pass("service grid normalizes visible snapshot text without world reads or charg
     p:grid_percentages();assert(cell.cond_text.value=="98%" and charge.cond_text.value=="4 charges" and writes==1)
     p:grid_percentages();assert(writes==1)
 end)
+pass("donor grid expands cached cells then restores ordinary material dimensions",function()
+    local env=panel_env()
+    local cell={grid_size=35,grid_line=2}
+    local cc={cell={cell},Reset=noop,SetGridSpecs=function(self,size,line) self.grid_size=size;self.grid_line=line end,
+        Scroll_Reinit=noop,Show=noop,On_Select=noop,GetCell_ID=function() return false end}
+    local p=setmetatable({CC={bonus=cc},v={operation="melter"},sel={},bonus_labels=noop},{__index=env.TrioServicePanel})
+    p:fill("bonus",{});assert(cc.grid_size==50 and cell.grid_size==50 and cell.grid_line==2)
+    p.v.operation="repair";p:fill("bonus",{});assert(cc.grid_size==35 and cell.grid_size==35 and cell.grid_line==2)
+    p.v.operation="melter";p:fill("bonus",{});assert(cell.grid_size==50)
+end)
+pass("donor condition has its own middle row while ordinary condition position stays native",function()
+    local env=panel_env()
+    local function control(text,x,y) return {text=text,pos={x=x,y=y},IsShown=function() return true end,
+        GetText=function(self) return self.text end,SetText=function(self,v) self.text=v end,
+        GetWndPos=function(self) return self.pos end,SetWndPos=function(self,v) self.pos=v end} end
+    local ordinary={ID=1,IsShown=function() return true end,cond_text=control("70%",0,25)}
+    local donor={ID=2,IsShown=function() return true end,cond_text=control("67%",20,0),cond_text_bg=control("",19,0)}
+    local p=setmetatable({v={operation="melter"},CC={target={cell={ordinary}},bonus={cell={donor}}},
+        inv={items={[1]={cond=.7},[2]={cond=.67}}}},{__index=env.TrioServicePanel})
+    p:grid_percentages()
+    assert(donor.cond_text.pos.x==3 and donor.cond_text.pos.y==21 and donor.cond_text_bg.pos.y==21)
+    assert(ordinary.cond_text.pos.y==25 and donor.cond_text.text=="67%")
+end)
+pass("service equipped label uses shared filter without changing owner or shared flag",function()
+    local env=panel_env();local wearable=true;local object={}
+    env.get_object_by_id=function(id) assert(id==7);return object end
+    env.trio_nearby_equipped={filter=function(mode,obj) assert(mode._trio_equipped==true and obj==object);return wearable end}
+    env.utils_xml.set_upgr_icon=noop
+    env.ui_item={get_sec_name=function(s) return s end}
+    local d={};for _,key in ipairs({"name","source","stock","effect","reason","icon","temp"}) do
+        d[key]={SetText=function(self,t) self.text=t end,Show=noop}
+    end
+    local row={id=7,source="actor",owner=0,sec="novice_outfit",cond=.82}
+    local p=setmetatable({drawn={},details={target=d},v={},owner={_trio_equipped=false}},{__index=env.TrioServicePanel})
+    p:detail("target",row);assert(d.source.text:find("st_trio_service_equipped") and row.owner==0 and row.source=="actor" and p.owner._trio_equipped==false)
+    wearable=false;p.drawn={};p:detail("target",row);assert(d.source.text:find("st_trio_service_actor"))
+end)
 print("Service logic and dialog checks passed; engine/UI/network require separate acceptance")

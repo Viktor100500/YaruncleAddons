@@ -181,4 +181,5 @@
   <string id="st_trio_service_charge"><text>Заряд</text></string>
   <string id="st_trio_service_charging"><text>Зарядка</text></string>
   <string id="st_trio_service_recovery"><text>Восстановление</text></string>
+  <string id="st_trio_service_equipped"><text>На персонаже</text></string>
 </string_table>

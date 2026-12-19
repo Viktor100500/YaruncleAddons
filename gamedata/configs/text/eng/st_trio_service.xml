@@ -181,4 +181,5 @@
   <string id="st_trio_service_charge"><text>Charge</text></string>
   <string id="st_trio_service_charging"><text>Charging</text></string>
   <string id="st_trio_service_recovery"><text>Restoration</text></string>
+  <string id="st_trio_service_equipped"><text>Equipped</text></string>
 </string_table>
