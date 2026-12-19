@@ -107,8 +107,8 @@ local function fingerprint(item)
     local multi = IsItem and IsItem("multiuse",item:section())
     return table.concat({item:section(), tostring(item.condition and item:condition()),
         tostring(multi and item:get_remaining_uses()),
-        tostring(IsWeapon and IsWeapon(item) and item:ammo_elapsed()),
-        tostring(IsAmmo and IsAmmo(item) and item:ammo_get_count()), tostring(item:weight())},"|")
+        tostring(IsWeapon and IsWeapon(item) and item.get_ammo_in_magazine and item:get_ammo_in_magazine()),
+        tostring(IsAmmo and IsAmmo(item) and item.ammo_get_count and item:ammo_get_count()), tostring(item:weight())},"|")
 end
 local function source_for(snap,state,anchors,id,id_only)
     local box,anchor=online(id),online(anchors[id].id)

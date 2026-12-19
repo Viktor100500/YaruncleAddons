@@ -164,4 +164,19 @@ function i:condition() return self.cond or .5 end
 local before=storage.scan(10).item_state_by_id[100]
 i.cond=.7
 check("same ID and weight carries condition change",storage.scan(10).item_state_by_id[100]~=before)
+function IsWeapon(o) return o==i end
+function i:get_ammo_in_magazine() return self.rounds or 3 end
+before=storage.scan(10).item_state_by_id[100]
+i.rounds=2
+check("real weapon API fingerprint tracks magazine rounds",storage.scan(10).item_state_by_id[100]~=before)
+local ammo=item(105,10,1)
+function IsAmmo(o) return o==ammo end
+function ammo:ammo_get_count() return self.rounds or 20 end
+local mixed=storage.scan(10)
+check("mixed weapon ammo and ordinary IDs scanned",mixed.owner_by_id[100]==10 and mixed.owner_by_id[105]==10 and mixed.owner_by_id[101]~=nil)
+before=mixed.item_state_by_id[105]
+ammo.rounds=19
+check("same ammo pack ID tracks rounds",storage.scan(10).item_state_by_id[105]~=before)
+i.get_ammo_in_magazine=nil;ammo.ammo_get_count=nil
+check("incompatible object without ammo methods remains scannable",storage.scan(10).owner_by_id[105]==10)
 print(string.format("%d storage checks passed",count))
