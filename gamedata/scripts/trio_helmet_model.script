@@ -1,0 +1,90 @@
+-- Cosmetic world attachments only. Fixed matrix accepted in 7.2.1; no mesh edits.
+local NAME = "trio_helmet_world"
+local VISUAL = "actors\\stalker_neutral\\stalker_neutral_1"
+local rows = {
+    a={section="helm_hardhat", model="dynamics\\outfit\\helm_hardhat", scale=1.25,
+       pos={0.004431102143,-0.000007105254,-0.013202644418}},
+    b={section="helm_battle", model="dynamics\\outfit\\helm_battle", scale=1.32,
+       pos={-0.040568897388,-0.005007091427,-0.008202626373}},
+}
+local owned = {}
+local function path(s)
+    return type(s)=="string" and s:lower():gsub("/","\\"):gsub("%.ogf$","") or ""
+end
+function token(section)
+    for key,row in pairs(rows) do if section==row.section then return key end end
+    return "0"
+end
+function valid(key) return key=="0" or rows[key]~=nil end
+function visual_name() return VISUAL end
+function attachment_name() return NAME end
+local function live_ref(r)
+    return (db and db.actor==r.obj) or (level and level.object_by_id(r.id)==r.obj)
+end
+local function erase(r)
+    if live_ref(r) then pcall(function() r.obj:remove_attachment(NAME) end) end
+end
+function clear(obj)
+    if obj then
+        for id,r in pairs(owned) do
+            if r.obj==obj then erase(r); owned[id]=nil end
+        end
+    else
+        for id,r in pairs(owned) do erase(r); owned[id]=nil end
+    end
+end
+function supported(obj)
+    if not obj or not obj:alive() or path(obj:get_visual_name())~=VISUAL then return false end
+    local bone=obj:bone_id("bip01_head")
+    if not bone or bone==65535 then return false end
+    local shaders=obj:get_default_shaders(false)
+    if type(shaders)~="table" then return false end
+    local body,face,count=false,false,0
+    for _,s in pairs(shaders) do
+        if type(s)~="table" then return false end
+        local texture=path(s.texture)
+        if texture=="act\\act_stalker_neutral_1" then body=true
+        elseif texture=="act\\act_face_mask_03" then face=true
+        else return false end
+        count=count+1
+    end
+    return body and face and count==2
+end
+local function resource(row)
+    local ini=system_ini()
+    if path(ini:r_string("novice_outfit","actor_visual"))~=VISUAL
+       or path(ini:r_string(row.section,"visual"))~=row.model then return false end
+    if getFS then return getFS():exist("$game_meshes$",row.model..".ogf") end
+    return true
+end
+function apply(obj,key)
+    if not obj then return false end
+    local id=obj:id(); local r=owned[id]
+    if r and r.obj~=obj then owned[id]=nil; r=nil end -- never call a recycled userdata
+    if not valid(key) or key=="0" or not supported(obj) then clear(obj); return false end
+    if r and r.key==key and obj:get_attachment(NAME) then return true end
+    clear(obj)
+    local row=rows[key]
+    if not resource(row) then return false end
+    -- Only our unique name is touched; action props and the original head survive.
+    owned[id]={obj=obj,id=id,key=key}
+    local ok=pcall(function()
+        local att=obj:add_attachment(NAME,row.model)
+        assert(att,"helmet attachment unavailable")
+        att:set_type(1) -- script_attachment_type.World, never HUD/CamAttached
+        att:set_parent_bone("bip01_head")
+        att:set_position(row.pos[1],row.pos[2],row.pos[3])
+        -- X-Ray XYZ uses HPB(y,x,z): Rz(-90)*Rx(5) = Ry(-5)*Rz(-90).
+        -- Validate the actual attachment transform against calibration.json in-game.
+        att:set_rotation(0,-5,-90)
+        att:set_scale(row.scale)
+    end)
+    if not ok then clear(obj); return false end
+    return true
+end
+function inspect(obj)
+    if not obj then return {attached=false} end
+    local r=owned[obj:id()]
+    return {attached=r~=nil and r.obj==obj and obj:get_attachment(NAME)~=nil,
+        key=r and r.key or "0",visual=obj:get_visual_name(),name=NAME}
+end

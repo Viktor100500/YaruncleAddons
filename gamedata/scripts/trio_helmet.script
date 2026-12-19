@@ -1,0 +1,156 @@
+-- One fixed outfit/two real helmets. Sender-owned snapshots use the existing
+-- xrRazom SCRIPT_EVENT, never remote slot12 or received paths/object IDs.
+local EVENT="trio:helmet"
+local HEARTBEAT,LEASE,POLL=2000,7000,100
+local peers,requests={},{}
+local seq,last_key,last_send,next_poll=0,nil,-100000,0
+local suspended,started=false,false
+local last_local,was_session=nil,false
+local function now() return time_global() end
+local function active()
+    return (XrrIsHosted and XrrIsHosted()) or (XrrIsConnected and XrrIsConnected()) or false
+end
+local function list()
+    local result={}
+    if not active() or not XrrPlayers then return result end
+    local p=XrrPlayers()
+    for i=1,p:GetPeerCount() do
+        local id=p:GetPeerNetidAt(i)
+        if type(id)=="string" and id:match("^%d+$") then
+            result[id]={id=id,host=p:IsPeerHostAt(i),outfit=p:GetPeerOutfitAt(i)}
+        end
+    end
+    return result
+end
+local function identity(sender,known)
+    if sender=="host" then
+        for id,r in pairs(known) do if r.host then return id end end
+    elseif type(sender)=="string" and known[sender] then return sender end
+end
+local function local_key()
+    local a=db and db.actor
+    if suspended or not a or not a:alive() then return "0" end
+    local outfit=a:item_in_slot(7)
+    if not outfit or outfit:section()~="novice_outfit" or not trio_helmet_model.supported(a) then return "0" end
+    local item=a:item_in_slot(12)
+    return trio_helmet_model.token(item and item:section())
+end
+local function third_person(a)
+    -- A pose effector can be third person while the engine still reports cam=0.
+    -- Inspect physical eye/camera separation, without changing pose or camera.
+    if level.get_active_cam and level.get_active_cam()~=0 then return true end
+    local eye=a:bone_position("eye_left"); local cam=device().cam_pos
+    if not eye or not cam then return false end
+    local x,y,z=cam.x-eye.x,cam.y-eye.y,cam.z-eye.z
+    return x*x+y*y+z*z>0.45*0.45
+end
+local function send(payload,target)
+    if not active() or not xrr_script_event then return false end
+    local ok,sent=pcall(xrr_script_event.send,EVENT,target,payload)
+    return ok and sent
+end
+local function snapshot(target)
+    local key=local_key()
+    if key~=last_key then seq=seq+1;last_key=key end
+    local sent=send("1|s|"..seq.."|"..key,target)
+    if not target and sent then last_send=now() end
+    return sent
+end
+local function release(r)
+    if r.obj then trio_helmet_model.clear(r.obj);r.obj=nil end
+end
+local function receive(payload,sender)
+    if suspended or not active() or type(payload)~="string" or #payload>48 then return end
+    local known=list();local id=identity(sender,known)
+    if not id then return end
+    if payload=="1|q" then
+        if not requests[id] or now()-requests[id]>=500 then
+            requests[id]=now();snapshot(sender)
+        end
+        return
+    end
+    local n,key=payload:match("^1|s|(%d+)|([0ab])$")
+    n=tonumber(n)
+    if not n or n>2147483647 then return end
+    local r=peers[id] or {seq=-1};peers[id]=r
+    if n<r.seq or (n==r.seq and r.key~=nil and key~=r.key) then return end
+    r.seq,r.key,r.received=n,key,now()
+    if key=="0" then release(r) end
+end
+local function reset_network()
+    for _,r in pairs(peers) do release(r) end
+    peers,requests={},{}
+    last_send=-100000;was_session=false;next_poll=0
+end
+function clear()
+    -- Gameplay lifecycle clear; prevent a late pre-load update recreating the prop.
+    if active() then seq=seq+1;last_key="0";send("1|s|"..seq.."|0") end
+    suspended=true;reset_network();trio_helmet_model.clear();last_local=nil
+end
+local function loaded() suspended=false;last_key=nil;next_poll=0 end
+local function disconnected()
+    reset_network();trio_helmet_model.clear();last_local=nil;last_key=nil
+end
+function update()
+    local a=db and db.actor
+    if last_local and last_local~=a then trio_helmet_model.clear(last_local);last_local=nil end
+    if suspended then return end
+    local key=local_key()
+    if a then
+        last_local=a
+        trio_helmet_model.apply(a,key~="0" and third_person(a) and key or "0")
+    end
+    if not active() then
+        if was_session or next(peers) then reset_network() end
+        return
+    end
+    was_session=true
+    if key~=last_key or now()-last_send>=HEARTBEAT then snapshot() end
+    if now()<next_poll then return end
+    next_poll=now()+POLL
+    local known=list();local p=XrrPlayers()
+    for id,r in pairs(peers) do
+        if not known[id] then release(r);peers[id]=nil;requests[id]=nil end
+    end
+    for id,info in pairs(known) do
+        local r=peers[id]
+        if not r then
+            r={seq=-1};peers[id]=r
+            send("1|q",info.host and "host" or id);snapshot(info.host and "host" or id)
+        end
+        local aid=p:PeerAvatarId(id)
+        local obj=type(aid)=="number" and aid>0 and aid<65535 and level.object_by_id(aid) or nil
+        if r.obj and r.obj~=obj then release(r) end
+        local fresh=r.received and now()-r.received<=LEASE
+        if obj and fresh and info.outfit=="novice_outfit" then
+            r.obj=obj;trio_helmet_model.apply(obj,r.key)
+        else release(r) end
+        -- Heartbeat handles loss and late join; request a fresh snapshot on visibility entry.
+        if obj and not r.visible then send("1|q",info.host and "host" or id) end
+        r.visible=obj~=nil
+    end
+end
+function inspect()
+    local rem={}
+    for id,r in pairs(peers) do rem[id]={key=r.key,seq=r.seq,visible=r.visible,
+        age=r.received and now()-r.received or nil,attached=r.obj and trio_helmet_model.inspect(r.obj).attached or false} end
+    return {local_state=trio_helmet_model.inspect(db and db.actor),key=last_key,
+        suspended=suspended,peers=rem,event=EVENT}
+end
+function on_game_start()
+    if started then return end
+    started=true
+    xrr_script_event.register(EVENT,receive)
+    RegisterScriptCallback("actor_on_update",function()
+        local ok,err=pcall(update)
+        if not ok then
+            trio_helmet_model.clear()
+            if printf then printf("[trio_helmet] update failed: %s",tostring(err)) end
+        end
+    end)
+    RegisterScriptCallback("actor_on_net_destroy",clear)
+    RegisterScriptCallback("on_before_level_changing",clear)
+    RegisterScriptCallback("on_game_load",loaded)
+    RegisterScriptCallback("actor_on_first_update",loaded)
+    if _G.xrr_register_cleanup then _G.xrr_register_cleanup(disconnected) end
+end

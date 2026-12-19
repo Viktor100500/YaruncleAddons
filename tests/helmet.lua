@@ -1,0 +1,106 @@
+-- Functional contract, not a game/network/geometry simulation claim.
+local t,cam,session=10000,2,true
+local callbacks,handlers,sent,objects,cleanup={},{},{},{},nil
+local ids={"7"};local visible=true;local outfit="novice_outfit"
+function time_global() return t end
+function printf() end
+function RegisterScriptCallback(n,f) callbacks[n]=f end
+function xrr_register_cleanup(f) cleanup=f end
+function XrrIsHosted() return session end
+function XrrIsConnected() return false end
+local function obj(id)
+    local a={n=id,live=true,v="actors\\stalker_neutral\\stalker_neutral_1.ogf",gear={[7]="novice_outfit",[12]="helm_hardhat"},atts={},removed=0,added=0}
+    function a:id() return self.n end
+    function a:alive() return self.live end
+    function a:get_visual_name() return self.v end
+    function a:bone_id(name) assert(name=="bip01_head");return 15 end
+    function a:bone_position(name) assert(name=="eye_left");return {x=0,y=1.73,z=.07} end
+    function a:get_default_shaders(hud)
+        assert(hud==false)
+        return {{texture="act\\act_stalker_neutral_1"},{texture="act\\act_face_mask_03"}}
+    end
+    function a:item_in_slot(slot)
+        assert(self.n==0,"remote inventory must not be trusted")
+        local s=self.gear[slot];return s and {section=function() return s end} or nil
+    end
+    function a:get_attachment(name) return self.atts[name] end
+    function a:add_attachment(name,model)
+        assert(name=="trio_helmet_world");assert(not self.atts[name]);self.added=self.added+1
+        local at={model=model}
+        function at:set_type(v) assert(v==1);self.type=v end
+        function at:set_parent_bone(v) assert(v=="bip01_head");self.bone=v end
+        function at:set_position(x,y,z) self.pos={x,y,z} end
+        function at:set_rotation(x,y,z) self.rot={x,y,z} end
+        function at:set_scale(s) self.scale=s end
+        self.atts[name]=at;return at
+    end
+    function a:remove_attachment(name) assert(name=="trio_helmet_world");self.atts[name]=nil;self.removed=self.removed+1 end
+    a.atts.foreign={keep=true};objects[id]=a;return a
+end
+local a=obj(0);local remote=obj(2)
+db={actor=a};local camera={x=0,y=1.7,z=-2}
+function device() return {cam_pos=camera} end
+level={get_active_cam=function() return cam end,object_by_id=function(id) return objects[id] end}
+function system_ini()
+ return {r_string=function(_,s,k)
+  if s=="novice_outfit" and k=="actor_visual" then return "actors\\stalker_neutral\\stalker_neutral_1.ogf" end
+  if k=="visual" then return "dynamics\\outfit\\"..s end
+  error("unexpected config")
+ end}
+end
+function getFS() return {exist=function(_,root,file) return root=="$game_meshes$" and file:match("%.ogf$") end} end
+local facade={GetPeerCount=function() return #ids end,GetPeerNetidAt=function(_,i) return ids[i] end,
+ IsPeerHostAt=function() return true end,GetPeerOutfitAt=function() return outfit end,
+ PeerAvatarId=function(_,netid) assert(netid=="7");return visible and 2 or -1 end}
+function XrrPlayers() return facade end
+xrr_script_event={register=function(n,f) handlers[n]=f end,send=function(n,target,payload)
+ assert(n=="trio:helmet");sent[#sent+1]={target=target,payload=payload};return true end}
+local function module(n)
+ local e=setmetatable({},{__index=_G});setfenv(assert(loadfile("gamedata/scripts/"..n..".script")),e)();_G[n]=e;return e
+end
+module("trio_helmet_model");local h=module("trio_helmet");h.on_game_start()
+local n=0
+local function check(x,msg) assert(x,msg);n=n+1 end
+local function tick(ms) t=t+(ms or 150);callbacks.actor_on_update() end
+local function receive(s,sender) handlers['trio:helmet'](s,sender or 'host') end
+local function att(o) return o.atts.trio_helmet_world end
+-- Local A/B/off, unchanged body/foreign props, idempotence and real slot reads.
+tick();check(att(a).model=='dynamics\\outfit\\helm_hardhat' and att(a).scale==1.25,'A')
+local added=a.added;tick();check(a.added==added,'stable update does not reattach')
+check(att(a).rot[1]==0 and att(a).rot[2]==-5 and att(a).rot[3]==-90,'head-local XYZ rotation')
+check(math.abs(att(a).pos[1]-.004431102143)<1e-10,'head-local translation')
+a.gear[12]='helm_battle';tick();check(att(a).model=='dynamics\\outfit\\helm_battle' and att(a).scale==1.32,'B')
+a.gear[12]=nil;tick();check(not att(a) and a.atts.foreign.keep,'unequip only own prop')
+a.gear[12]='helm_hardhat';cam=0;camera={x=0,y=1.73,z=.07};tick();check(not att(a),'real first person')
+-- Pose uses cam0 but an external camera; no coupling to pose/camera mutations.
+camera={x=0,y=.9,z=-1.85};tick();check(att(a),'external pose camera with cam0')
+camera={x=0,y=1.73,z=.07};tick();check(not att(a),'return to first person')
+cam=2;tick();a.v='actors\\stalker_neutral\\other';tick();check(not att(a),'visual swap clears')
+a.v='actors\\stalker_neutral\\stalker_neutral_1';tick();check(att(a),'supported visual restore')
+a.gear[7]='novice_outfit_camo';tick();check(not att(a),'same visual wrong outfit refused');a.gear[7]='novice_outfit'
+-- Remote state before visibility, canonical host sender and late appearance.
+visible=false;receive('1|s|10|a');tick();check(not att(remote),'snapshot before visibility retained')
+visible=true;tick();check(att(remote).model=='dynamics\\outfit\\helm_hardhat','late visibility')
+receive('1|s|11|b');tick();check(att(remote).model=='dynamics\\outfit\\helm_battle','remote A to B')
+receive('1|s|10|a');tick();check(att(remote).model=='dynamics\\outfit\\helm_battle','stale state refused')
+receive('1|s|11|a');tick();check(att(remote).model=='dynamics\\outfit\\helm_battle','conflicting duplicate refused')
+receive('1|s|12|0');check(not att(remote),'remote off immediate')
+receive('1|s|13|a','999');tick();check(not att(remote),'unknown sender refused')
+for _,bad in ipairs({'1|s|13|../../file','1|s|13|a|2','1|s|-1|a','1|s|99999999999999999|a','1|s|13|helm_battle'}) do receive(bad) end
+tick();check(not att(remote),'strict small catalogue payload')
+receive('1|s|13|b');tick();outfit='other';tick();check(not att(remote),'remote wrong outfit refused');outfit='novice_outfit';tick();check(att(remote),'outfit state catches up')
+remote.live=false;tick();check(not att(remote),'remote death');remote.live=true;tick();check(att(remote),'same state live again')
+visible=false;tick();check(not att(remote),'out of visibility clean');visible=true;tick();check(att(remote),'return to visibility reattached')
+-- Replace object under a reused ID: no calls on the destroyed userdata.
+local old=remote;objects[2]=nil;remote=obj(2);tick();check(att(remote) and not att(old),'avatar recycled ID')
+receive('1|s|14|b');tick();tick(7100);check(not att(remote),'lost updates expire instead of stale helmet')
+receive('1|s|14|b');tick();check(att(remote),'heartbeat refresh reapplies')
+ids={};tick();check(not att(remote),'peer departure cleanup');ids={'7'};tick();receive('1|s|1|a');tick();check(att(remote),'reconnect accepts new sequence')
+local before=#sent;receive('1|q');receive('1|q');check(#sent==before+1,'snapshot request reply throttled')
+callbacks.on_before_level_changing();check(not att(a) and not att(remote),'level cleanup');tick();check(not att(a),'suspended until loaded')
+callbacks.on_game_load();tick();check(att(a),'load resumes local state')
+receive('1|s|2|b');tick();session=false;cleanup();check(not att(remote),'disconnect cleanup');tick();check(att(a),'solo local gear retained')
+a.live=false;tick();check(not att(a),'local death');check(a.atts.foreign.keep and remote.atts.foreign.keep,'foreign attachments preserved')
+-- The runtime only reads equipment and visuals; all mutation stubs are attachment-local.
+check(a.v=='actors\\stalker_neutral\\stalker_neutral_1' and a.gear[7]=='novice_outfit','body and gear unchanged')
+print('helmets '..n..' checks PASS')
