@@ -28,6 +28,15 @@ end
 local function is_speaking(who)
     return trio_voice and type(trio_voice.is_speaking)=='function' and trio_voice.is_speaking(who:id())
 end
+local function remember_hello(mm,who)
+    local wish=pending[mm] and pending[mm][who]
+    if not wish then return end
+    wish.hello=false
+    wish.greeting={theme=sound_theme.theme.meet_hello,at=time_global()}
+    local s=contacts[mm]
+    if s and (s.who~=who or not rawequal(s.profile,mm.a)) then contacts[mm]=nil;s=nil end
+    if s then s.since,s.tick,s.reminded=time_global(),time_global(),false end
+end
 local function observe(mm)
     -- No per-frame INI/story/visibility/combat queries for distant NPCs.
     if mm.current_distance~='close' then contacts[mm]=nil;pending[mm]=nil;return end
@@ -43,6 +52,20 @@ local function observe(mm)
     s.tick=now
     if n:is_talking() or who:is_talking() or is_speaking(who) then
         s.since,s.reminded,s.speaking=now,false,true;return
+    end
+    local wish=pending[mm] and pending[mm][s.who]
+    local greeting=wish and wish.greeting
+    if greeting then
+        -- Only this contact's accepted hello holds the clock. The initial
+        -- request can precede observe and the NPC's actual playback start.
+        local playing=now<=greeting.at
+        if not playing and rawequal(xr_sound.sound_table[n:id()],greeting.theme) then
+            local ok,value=pcall(function() return greeting.theme:is_playing(n:id()) end)
+            playing=not ok or value -- an unavailable observer must not admit an early complaint
+        end
+        s.since=now
+        if playing then return end
+        wish.greeting=nil -- first observation after the real greeting ended
     end
     if s.speaking then s.since,s.speaking=now,false end
     return s
@@ -76,7 +99,7 @@ local function update_contact(mm)
     local wish=p and p[s.who]
     if wish and wish.hello then
         -- Retry a native greeting refused because another ordinary sound was busy.
-        if request(mm,'meet_hello') then wish.hello=false;s.since=time_global() end
+        if request(mm,'meet_hello') then remember_hello(mm,s.who) end
         return
     end
 
@@ -95,7 +118,7 @@ local function in_state(mm,original,...)
         if who and not mm.npc:is_talking() and not who:is_talking() and not is_speaking(who)
             and not mm.npc:best_enemy() and not state_mgr.is_npc_in_combat(mm.npc) then
             local wish=pending[mm] and pending[mm][s.who]
-            if not (wish and wish.hello) then
+            if not (wish and (wish.hello or wish.greeting)) then
                 local theme=wish and wish.stop and 'meet_stop' or (ctx.wait and 'meet_wait')
                 if theme and request(mm,theme) then s.reminded=true end
             end
@@ -126,6 +149,7 @@ function install()
                         local p=pending[mm] or {};pending[mm]=p
                         local wish=p[who:id()] or {};p[who:id()]=wish
                         wish.hello=true
+                        wish.greeting=nil
                         greeting_hint={mm=mm,who=who:id()}
                         wish.stop=snd=='meet_stop'
                         if wish.stop then result[1]='meet_hello' end
@@ -160,9 +184,7 @@ function install()
         if theme=='meet_hello' and accepted(id,theme,before) and greeting_hint then
             local h=greeting_hint
             if h.mm.npc:id()==id then
-                local wish=pending[h.mm] and pending[h.mm][h.who]
-                if wish then wish.hello=false end
-                local s=contacts[h.mm];if s then s.since,s.reminded=time_global(),false end
+                remember_hello(h.mm,h.who)
             end
         end
         return returned(result)

@@ -84,4 +84,52 @@ xr_sound.sound_table[5]=sound_theme.theme.meet_stop
 eq(pcall(function()xr_sound.set_sound_play(5,'meet_hello')end),true,'distinct theme wrappers use raw identity')
 local saved_picker_npc=npc;npc=nil;m.hello_passed=false;eq(pcall(tick),true,'nil picker NPC guarded');npc=saved_picker_npc
 eq(eq_calls,0,'nil and distinct wrappers never invoke eq')
+-- A real 1.16 s hello must finish before the 15 s silence window starts.
+-- This also covers acceptance before contacts exist and a refused/retried hello.
+mod.reset();XrrSessionActive=false;XrrHosting=false;visible=true;enemy=false;talk=false;voice=false
+m.current_distance='close';m.hello_passed=false;m.__stimer=nil;busy=false;fail_sound=false
+xr_sound.sound_table[5]=nil
+local hello_ends,reminder_ends
+local hello=sound_theme.theme.meet_hello
+function hello:is_playing()return hello_ends and now<hello_ends end
+local dispatch=xr_sound.set_sound_play
+xr_sound.set_sound_play=function(id,theme,...)
+ local before=xr_sound.sound_table[id];local result=dispatch(id,theme,...)
+ local after=xr_sound.sound_table[id]
+ if not rawequal(before,after) and rawequal(after,sound_theme.theme[theme])then
+  if theme=='meet_hello'then hello_ends=now+1160 end
+  if theme=='meet_stop' or theme=='meet_wait'then reminder_ends=now+3000 end
+ end
+ return result
+end
+local function sound_tick(t)
+ now=t;local current=xr_sound.sound_table[5]
+ local playing=rawequal(current,hello) and hello_ends and now<hello_ends
+ if not playing and reminder_ends and now<reminder_ends then playing=true end
+ if not playing then xr_sound.sound_table[5]=nil end
+ xr_meet.Cmeet_manager.update(m);xr_meet.Cmeet_manager.update_state(m)
+end
+local stops_before=count('meet_stop')
+sound_tick(0);eq(count('meet_stop'),stops_before,'accepted hello before first contact observation')
+for t=500,15000,500 do sound_tick(t)end
+eq(count('meet_stop'),stops_before,'long hello leaves 14 real seconds for O')
+voice=true;sound_tick(15160);sound_tick(15500);sound_tick(16000)
+voice=false;sound_tick(16760)
+for t=17000,31000,500 do sound_tick(t)end
+sound_tick(31759);eq(count('meet_stop'),stops_before,'14999 ms after actual O end')
+sound_tick(31760);eq(count('meet_stop'),stops_before+1,'15 seconds after actual O end')
+for t=32260,92260,500 do sound_tick(t)end
+eq(count('meet_stop'),stops_before+1,'own complaint never re-arms itself')
+-- No greeting_hint is active during the retry; its accepted theme still needs a token.
+mod.reset();m.hello_passed=false;m.__stimer=nil;xr_sound.sound_table[5]=nil;reminder_ends=nil
+busy=true;sound_tick(100000);busy=false;sound_tick(100500)
+local retry_before=count('meet_stop')
+for t=101000,115500,500 do sound_tick(t)end
+eq(count('meet_stop'),retry_before,'retry also measures silence after the long hello ends')
+-- A still-playing greeting cannot leak a reminder through update_state before observe.
+mod.reset();m.hello_passed=false;m.__stimer=nil;xr_sound.sound_table[5]=nil
+sound_tick(200000);hello_ends=220000
+for t=200500,215000,500 do sound_tick(t)end
+eq(count('meet_stop'),retry_before,'active hello blocks original state request')
+
 print('voice_meet PASS checks='..checks)
