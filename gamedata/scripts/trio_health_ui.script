@@ -1,8 +1,14 @@
 -- Separate native dialog: stock inventory, item hooks and BHS preview state stay untouched.
 local function tr(k) return game.translate_string("trio_health_"..k) end
+local function line(text) return ((text or ""):gsub("\n","\\n")) end
+-- InitTextWnd returns CUITextWnd; buttons/static expose CUILines instead.
 local function set(c,text)
- local line=(text or ""):gsub("\n","\\n")
- c:SetText(line) -- exactly one argument crosses the luabind boundary
+ local value=line(text)
+ c:SetText(value)
+end
+local function set_button(c,text)
+ local value=line(text)
+ c:TextControl():SetText(value)
 end
 local function pos(c,x,y) c:SetWndPos(vector2():set(x,y)) end
 local function txt(xml,path,parent,text) local c=xml:InitTextWnd(path,parent);set(c,text);return c end
@@ -21,16 +27,16 @@ function TrioHealthWindow:__init() super()
  self.page,self.category,self.part=1,"all",nil
  self.filters={};self.parts={};self.rows={};self.buttons={}
  local function button(path,name,label,fn)
-  local c=x:Init3tButton(path,self);set(c,label);self:Register(c,name);self:AddCallback(name,ui_events.BUTTON_CLICKED,fn,self);return c
+  local c=x:Init3tButton(path,self);set_button(c,label);self:Register(c,name);self:AddCallback(name,ui_events.BUTTON_CLICKED,fn,self);return c
  end
  for i,k in ipairs({"all","medicine","food","drink","protection"}) do
   local category=k
-  local c=button("filter","health_filter_"..k,tr(k),function() trio_health.clear_selection();self.category=category;self.part=nil;self.page=1;self:Refresh(true) end)
+  local c=button("filter","health_filter_"..k,tr(k),function() trio_health.clear_selection(self);self.category=category;self.part=nil;self.page=1;self:Refresh(true) end)
   pos(c,24+(i-1)*195,65);self.filters[k]=c
  end
  for i,k in ipairs(trio_health_model.parts) do
   local part=k
-  local c=button("part","health_part_"..k,"",function() trio_health.clear_selection();self.part=part;self.category="medicine";self.page=1;self:Refresh(true) end)
+  local c=button("part","health_part_"..k,"",function() trio_health.clear_selection(self);self.part=part;self.category="medicine";self.page=1;self:Refresh(true) end)
   pos(c,24,158+(i-1)*49);self.parts[k]=c
   local temp=x:InitProgressBar("bar_temporary",c);temp:Enable(false)
   local base=x:InitProgressBar("bar_base",c);base:Enable(false)
@@ -41,7 +47,7 @@ function TrioHealthWindow:__init() super()
   local index=i
   local b=button("item","health_item_"..i,"",function()
    local r=self.visible_rows[index]
-   if r then trio_health.select_item(r.id) end
+   if r then trio_health.select_item(r.id,self) end
   end)
   pos(b,270,140+(i-1)*69)
   local icon=x:InitStatic("icon",b);icon:Enable(false)
@@ -49,16 +55,16 @@ function TrioHealthWindow:__init() super()
   local status=txt(x,"item_reason",b,"");status:Enable(false)
   self.buttons[i]={button=b,icon=icon,label=label,status=status,layers={}}
  end
- self.prev=button("page_button","health_prev",tr("previous"),function() trio_health.clear_selection();self.page=math.max(1,self.page-1);self:Refresh(true) end);pos(self.prev,270,634)
- self.next=button("page_button","health_next",tr("next"),function() trio_health.clear_selection();self.page=self.page+1;self:Refresh(true) end);pos(self.next,472,634)
+ self.prev=button("page_button","health_prev",tr("previous"),function() trio_health.clear_selection(self);self.page=math.max(1,self.page-1);self:Refresh(true) end);pos(self.prev,270,634)
+ self.next=button("page_button","health_next",tr("next"),function() trio_health.clear_selection(self);self.page=self.page+1;self:Refresh(true) end);pos(self.next,472,634)
  self.pages=txt(x,"pages",self,"")
  self.detail=x:InitScrollView("detail",self)
  self.detail_text=txt(x,"detail_text",nil,"");self.detail_text:SetAutoDelete(true);self.detail:AddWindow(self.detail_text,true)
  self.apply=button("apply","health_apply",tr("apply"),function()
-  local ok,reason=trio_health.apply_selected()
+  local ok,reason=trio_health.apply_selected(self)
   if not ok and self:IsShown() then set(self.note,tr(reason)) end
  end)
- self.cancel=button("cancel","health_cancel",tr("cancel"),function() trio_health.close() end)
+ self.cancel=button("cancel","health_cancel",tr("cancel"),function() self:Close() end)
  self.hint=utils_ui.UIHint(self)
  self:Refresh(true)
 end
@@ -96,18 +102,18 @@ function TrioHealthWindow:Refresh(force)
   local chosen=trio_health.selected()
   local visible=false
   for _,r in pairs(self.visible_rows) do if chosen and r.id==chosen.id then visible=true end end
-  if chosen and not visible then trio_health.clear_selection() end
+  if chosen and not visible then trio_health.clear_selection(self) end
   set(self.pages,tostring(self.page).." / "..pages)
   self.prev:Enable(self.page>1);self.next:Enable(self.page<pages)
  end
  for _,k in ipairs(trio_health_model.parts) do
   local c=self.parts[k]
   local p=self.snap.parts[k]
-  set(c,(self.part==k and "> " or "")..tr(k)..(p and string.format("  %g/%g\n%s %g  +  %s %g",p.hp,p.max,tr("base"),p.base,tr("temporary"),p.temp) or "  --"))
+  set_button(c,(self.part==k and "> " or "")..tr(k)..(p and string.format("  %g/%g\n%s %g  +  %s %g",p.hp,p.max,tr("base"),p.base,tr("temporary"),p.temp) or "  --"))
   c:Enable(p~=nil)
   if p then self.parts[k.."_bars"].temp:SetProgressPos(p.hp/p.max*100);self.parts[k.."_bars"].base:SetProgressPos(p.base/p.max*100) end
  end
- for k,c in pairs(self.filters) do set(c,(self.category==k and "> " or "")..tr(k)) end
+ for k,c in pairs(self.filters) do set_button(c,(self.category==k and "> " or "")..tr(k)) end
  local key=ui_mcm and ui_mcm.display_key and ui_mcm.display_key(trio_health.key()) or tostring(trio_health.key())
  set(self.context,tr(self.category)..(self.part and (" / "..tr(self.part)) or "").."  |  "..key.." / Esc")
  local lines={}
@@ -174,6 +180,11 @@ function TrioHealthWindow:Update()
  self.hint:Update()
 end
 function TrioHealthWindow:OnKeyboard(dik,action)
- if action==ui_events.WINDOW_KEY_PRESSED and (dik==DIK_keys.DIK_ESCAPE or dik==trio_health.key()) then trio_health.close();return true end
+ if action==ui_events.WINDOW_KEY_PRESSED and (dik==DIK_keys.DIK_ESCAPE or dik==trio_health.key()) then self:Close();return true end
  return CUIScriptWnd.OnKeyboard(self,dik,action)
+end
+
+-- Native CloseAll_UI/hide_hud_all and stale queued callbacks share this guarded exit.
+function TrioHealthWindow:Close()
+ return trio_health.close(self)
 end

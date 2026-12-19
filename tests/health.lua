@@ -82,7 +82,7 @@ actor_menu={get_last_mode=function() return flags.mode end}
 lam2={is_running=function() return flags.anim end,has_queued_actions=function() return flags.queue end}
 function XrrPlayers() return {IsLocalWounded=function() return flags.wounded end} end
 _GUIs={}
-function Register_UI(n) _GUIs[n]=true end
+function Register_UI(n,path,instance) _GUIs[n]={path=path,instance=instance} end
 function Unregister_UI(n) _GUIs[n]=nil end
 local win
 trio_health_ui={TrioHealthWindow=function()
@@ -124,22 +124,53 @@ function class(name) return function(base) _G[name]={};setmetatable(_G[name],{__
 CUIScriptWnd={};check(loadfile('gamedata/scripts/trio_health_ui.script')~=nil,'native UI syntax loads')
 
 -- Native dialog contract: instantiate the real controller hierarchy against minimal engine controls.
-local function control()
- local c={text='',shown=true,enabled=true,over=false,width=295}
- function c:SetText(...) assert(select('#',...)==1,'luabind SetText expects exactly one argument');self.text=(...) end
+-- Deliberately disjoint native types. A button/static has NO SetText method.
+local function window(kind)
+ local c={native_kind=kind,shown=true,enabled=true,over=false,width=295,height=44,pos={x=0,y=0}}
  function c:SetWndPos(v) self.pos=v end
- function c:SetWndSize(v) self.size=v end
- function c:SetAutoDelete(v) end
+ function c:GetWndPos() return self.pos end
+ function c:SetWndSize(v) self.size=v;self.width=v.x;self.height=v.y end
+ function c:GetWidth() return self.width end
+ function c:GetHeight() return self.height end
+ function c:SetAutoDelete(v) self.auto=v end
  function c:Enable(v) self.enabled=v end
  function c:Show(v) self.shown=v end
  function c:IsShown() return self.shown end
- function c:SetProgressPos(v) self.progress=v end
+ function c:IsCursorOverWindow() return self.over end
+ return c
+end
+local text_calls,button_calls=0,0
+local function text_window()
+ local c=window('CUITextWnd');c.text=''
+ function c:SetText(...)
+  assert(select('#',...)==1,'CUITextWnd:SetText expects one argument')
+  local v=(...);assert(type(v)=='string');self.text=v;text_calls=text_calls+1
+ end
+ function c:AdjustHeightToText() self.adjusted=true end
+ return c
+end
+local function static(kind)
+ local c=window(kind or 'CUIStatic')
+ local lines={text=''}
+ function lines:SetText(...)
+  assert(select('#',...)==1,'CUILines:SetText expects one argument')
+  local v=(...);assert(type(v)=='string');self.text=v;button_calls=button_calls+1
+ end
+ function c:TextControl() return lines end
  function c:InitTexture(v) self.texture=v end
  function c:SetTextureRect(v) self.texture_rect=v end
- function c:SetStretchTexture(v) end
- function c:AdjustHeightToText() self.adjusted=true end
- function c:IsCursorOverWindow() return self.over end
- function c:AddWindow(v) self.child=v end
+ function c:SetStretchTexture(v) self.stretch=v end
+ function c:GetHeading() return 0 end
+ return c
+end
+local function progress()
+ local c=window('CUIProgressBar')
+ function c:SetProgressPos(v) assert(type(v)=='number');self.progress=v end
+ return c
+end
+local function scroll()
+ local c=window('CUIScrollView')
+ function c:AddWindow(v,auto) assert(v.native_kind=='CUITextWnd');assert(auto==true);self.child=v end
  return c
 end
 function vector2() return {set=function(_,x,y) return {x=x,y=y} end} end
@@ -151,7 +182,14 @@ utils_ui={stats_table={booster={}},UIHint=function() return {Update=function(sel
 ui_item.get_obj_desc=function(o) return 'native description '..o.sec end
 game={translate_string=function(k) return k end}
 ui_events={BUTTON_CLICKED=1,WINDOW_KEY_PRESSED=2}
-CScriptXmlInit=function() return setmetatable({ParseFile=function(_,p) assert(p=='trio_health.xml') end},{__index=function() return function() return control() end end}) end
+CScriptXmlInit=function() return {
+ ParseFile=function(_,p) assert(p=='trio_health.xml') end,
+ InitStatic=function() return static() end,
+ Init3tButton=function() return static('CUI3tButton') end,
+ InitTextWnd=function() return text_window() end,
+ InitProgressBar=function() return progress() end,
+ InitScrollView=function() return scroll() end,
+} end
 CUIScriptWnd={}
 function CUIScriptWnd:SetAutoDelete() end
 function CUIScriptWnd:SetWndRect(r) self.rect=r end
@@ -178,6 +216,7 @@ h.close()
 local constructor=trio_health_ui.TrioHealthWindow
 trio_health_ui.TrioHealthWindow=function() win=constructor();return win end
 check(h.open(),'native dialog reopens with fresh controls')
+check(win.filters.all.SetText==nil and win.filters.all:TextControl().text:find('> ',1,true)==1,'CUI3tButton text uses CUILines, never direct SetText');check(win.title.TextControl==nil and text_calls>0 and button_calls>0,'CUITextWnd keeps its distinct one-argument SetText API');
 check(win.pages.text=='1 / 2','all actor consumables are paginated without dropping excess rows')
 check(win.parts.leftarm_bars.base.progress==20 and win.parts.leftarm_bars.temp.progress==60,'native bars show real base and total layers')
 win.callbacks.health_filter_drink()
@@ -188,7 +227,7 @@ check(win.apply.enabled,'water apply remains available with thirst and zero rads
 win.callbacks.health_filter_food()
 check(not h.selected() and not win.apply.enabled,'filter change clears hidden selection');check(#win.rows==2,'food filter includes normal food and raw mutant meat')
 win.callbacks.health_part_head()
-check(win.part=='head' and win.category=='medicine','part selection changes contextual filter')
+check(win.part=='head' and win.category=='medicine','part selection changes contextual filter');check(win.parts.head:TextControl().text:find('\\n',1,true)~=nil,'multiline part label reaches CUILines as X-Ray escaped newline')
 local old_eaten=eaten
 win:OnKeyboard(DIK_keys.DIK_ESCAPE,ui_events.WINDOW_KEY_PRESSED)
 check(not h.debug_snapshot().open and eaten==old_eaten,'Esc releases dialog without consuming')
@@ -196,5 +235,22 @@ events.on_key_press(66)
 check(not h.debug_snapshot().open,'same-frame global key cannot reopen after dialog closes')
 now=now+300;events.on_key_press(66)
 check(h.debug_snapshot().open,'later configured key opens dialog')
-h.close()
+check(rawequal(h.GUI,win) and _GUIs.TrioHealth.path=='trio_health' and _GUIs.TrioHealth.instance=='GUI','native registry resolves the sole live GUI instance')
+local old=win
+old:Close()
+local closed_epoch=h.debug_snapshot().epoch
+old:Close()
+check(h.debug_snapshot().epoch==closed_epoch,'repeated native Close is inert')
+now=now+300;check(h.open(),'new dialog opens after native Close')
+local current=win
+check(h.select_item(10,current),'new dialog owns a fresh valid item selection')
+_G.TrioHealthWindow.__eq=function() error('native overloaded equality must not be used for instance identity') end
+old:Close()
+check(rawequal(h.GUI,current) and h.debug_snapshot().open,'stale Close cannot close a new dialog and uses raw identity')
+local prior_eaten=eaten
+old.callbacks.health_apply()
+check(rawequal(h.GUI,current) and eaten==prior_eaten and h.selected().id==10,'stale apply callback cannot use or clear a new dialog selection')
+current:Close()
+_G.TrioHealthWindow.__eq=nil
+-- Existing single-use tests above exercise the controller after the GUI reference change.
 print('health: '..count..' checks passed')

@@ -1,6 +1,7 @@
 -- Sole application boundary. This module never changes HP, charges or network state.
 local UI_NAME="TrioHealth"
-local gui,selection,epoch=nil,nil,0
+GUI=nil -- native Register_UI / CloseAll_UI instance; sole window reference
+local selection,epoch=nil,0
 local applying,last_press,locked_until=false,0,0
 function key()
  local v=ui_mcm and ui_mcm.get("trio_pose/health_key")
@@ -42,41 +43,47 @@ function refusal(own)
  if not own and level.is_input_captured and level.is_input_captured() then return "ui_busy" end
  return nil
 end
-function close()
+function close(expected)
+ if expected and not rawequal(expected,GUI) then return false end
+ if not GUI and not selection then return false end
  last_press=time_global()
  epoch=epoch+1;selection=nil
- local old=gui;gui=nil
+ local old=GUI;GUI=nil
  if old then old:HideDialog();old:Show(false) end
  if Unregister_UI then Unregister_UI(UI_NAME) end
+ return true
 end
 function open()
- if gui then return true end
+ if GUI then return true end
  local reason=refusal(false)
  if reason then return false,reason end
  epoch=epoch+1;selection=nil
- gui=trio_health_ui.TrioHealthWindow()
- gui:ShowDialog(true)
- Register_UI(UI_NAME,"trio_health")
+ GUI=trio_health_ui.TrioHealthWindow()
+ GUI:ShowDialog(true)
+ Register_UI(UI_NAME,"trio_health","GUI")
  return true
 end
-function select_item(id)
- if not gui or refusal(true) then selection=nil;return false end
+function select_item(id,expected)
+ if expected and not rawequal(expected,GUI) then return false end
+ if not GUI or refusal(true) then selection=nil;return false end
  local obj=level.object_by_id(id)
  local r=obj and trio_health_model.record(obj)
  selection=r and {record=r,epoch=epoch} or nil
- if gui and gui.RefreshDetails then gui:RefreshDetails() end
+ if GUI and GUI.RefreshDetails then GUI:RefreshDetails() end
  return selection~=nil
 end
-function clear_selection()
+function clear_selection(expected)
+ if expected and not rawequal(expected,GUI) then return false end
  selection=nil
- if gui and gui.RefreshDetails then gui:RefreshDetails() end
+ if GUI and GUI.RefreshDetails then GUI:RefreshDetails() end
 end
 function selected()
  return selection and selection.epoch==epoch and selection.record or nil
 end
-function apply_selected()
+function apply_selected(expected)
+ if expected and not rawequal(expected,GUI) then return false,"stale" end
  local r=selected()
- if not gui or not r or refusal(true) then return false,"busy" end
+ if not GUI or not r or refusal(true) then return false,"busy" end
  local obj=trio_health_model.resolve(r)
  if not obj then selection=nil;return false,"stale" end
  -- Consume our selection before closing: reentrant callbacks cannot apply it twice.
@@ -97,21 +104,21 @@ function apply_selected()
  return ok,ok and "stock" or tostring(allowed)
 end
 function debug_snapshot()
- return {open=gui~=nil,epoch=epoch,selected=selected(),body=db and db.actor and trio_health_model.snapshot(),
+ return {open=GUI~=nil,epoch=epoch,selected=selected(),body=db and db.actor and trio_health_model.snapshot(),
   busy=applying,locked_until=locked_until,key=key()}
 end
 local function on_key_press(dik)
  if dik~=key() or key_conflict(dik) then return end
  if time_global()-last_press<250 then return end
  last_press=time_global()
- if gui then close() else open() end
+ if GUI then close() else open() end
 end
 local function update()
- if gui and refusal(true) then close() end
+ if GUI and refusal(true) then close() end
 end
 function on_game_start()
  RegisterScriptCallback("on_key_press",on_key_press)
  RegisterScriptCallback("actor_on_update",update)
- for _,event in ipairs({"actor_on_before_death","actor_on_net_destroy","actor_on_first_update","on_before_level_changing"}) do RegisterScriptCallback(event,close) end
+ for _,event in ipairs({"actor_on_before_death","actor_on_net_destroy","actor_on_first_update","on_before_level_changing"}) do RegisterScriptCallback(event,function() close() end) end
  RegisterScriptCallback("on_option_change",function() close() end)
 end
