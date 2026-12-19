@@ -48,11 +48,13 @@ function system_ini()
     return {line_exist=function(_,s,k) return k=="visual" end, r_string=function(_,s) return s end}
 end
 local peer_id = 2
-local peer = {id=function() return peer_id end, alive=function() return live end, position=function() return position(peer_x) end}
+local peer = {id=function() return 2 end, alive=function() return live end, position=function() return position(peer_x) end}
 local third = {id=function() return 3 end, alive=peer.alive, position=peer.position}
+local fourth = {id=function() return 4 end, alive=peer.alive, position=peer.position}
+local objects = {[1]=actor, [2]=peer, [3]=third, [4]=fourth}
 level = {
     is_input_captured=function() return false end, actor_moving_state=function() return moving end,
-    object_by_id=function(id) if id==peer_id then return peer elseif id==3 then return third end end,
+    object_by_id=function(id) return objects[id] end,
     get_active_cam=function() return cam end, set_active_cam=function(c) cam=c end,
 }
 function XrrIsHosted() return true end
@@ -65,7 +67,7 @@ end
 local peers = {IsLocalWounded=function() return wounded end, SendPeerAnim=sent("pose"),
     SendPeerAnimItem=sent("item"), SendPeerAnimLoopItem=sent("loop"),
     PeerAvatarId=function(_,id) return ({["7"]=peer_id,["8"]=3})[id] or -1 end,
-    GetPeerCount=function() return 1 end, IsPeerHostAt=function() return true end, GetPeerNetidAt=function() return "7" end}
+    GetPeerCount=function() return peer_id and 1 or 0 end, IsPeerHostAt=function() return true end, GetPeerNetidAt=function() return "7" end}
 function XrrPlayers() return peers end
 local receive
 xrr_script_event = {
@@ -99,6 +101,7 @@ local function sit()
     advance(2400)
     check(pose.ground_idle() and cam==2,"seated")
 end
+local function legacy_checks()
 check(not pose.play_action("guitar"), "standing")
 check(pose.start("furniture",{idle="seat",idle_sec=4}) and not pose.play_action("bread"), "furniture")
 pose.stop("cancel")
@@ -229,4 +232,76 @@ for _,id in ipairs(motion.list()) do
     if id~="smoke" then check(not motion.choose(id,nil,"standing"), "standing rejects seated "..id) end
 end
 check(not motion.choose("smoke",nil,"arbitrary_clip"), "variant whitelist rejects arbitrary clip")
+end
+
+local function avatar_regression()
+    -- Registry remove/add changes the sender mapping independently of object lifetime.
+    live=true; wounded=false; peer_x=2; actor_x=0
+    for _,sender in ipairs({"host", "7"}) do
+        for _,change in ipairs({"disappear", "replace"}) do
+            for _,action in ipairs({"guitar", "sausage"}) do
+                fire("actor_on_net_destroy")
+                peer_id=2
+                local key=action=="guitar" and "music\\guitar_4" or "interface\\item_usage\\mfs_use_kolbasa"
+                local label=sender.." "..change.." "..action
+                local heard, announced=#audio, #callback_events
+                receive("90|"..action.."|"..key,sender)
+                local old=audio[#audio]
+                check(#audio==heard+1 and old.source==peer and old.played, label.." starts on original avatar")
+                receive("90|"..action.."|"..key,sender)
+                check(#audio==heard+1, label.." duplicate original suppressed")
+                peer_id=change=="replace" and 4 or nil
+                check(level.object_by_id(2)==peer and peer:alive(), label.." old object is still live")
+                advance(1)
+                check(not old.played, label.." mapping change silences old object")
+                if change=="disappear" then
+                    receive("91|"..action.."|"..key,sender)
+                    check(#audio==heard+1, label.." missing sender stays silent")
+                    peer_id=4
+                end
+                receive("1|"..action.."|"..key,sender)
+                local new=audio[#audio]
+                check(#audio==heard+2 and new.source==fourth and new.played, label.." reset clock starts new avatar")
+                receive("1|"..action.."|"..key,sender)
+                receive("90|stop|",sender)
+                check(#audio==heard+2 and new.played and not old.played, label.." no overlap or duplicate and stale stop ignored")
+                receive("1|stop|",sender)
+                receive("1|"..action.."|"..key,sender)
+                check(not new.played and #audio==heard+2, label.." new stop final and delayed start suppressed")
+                receive("2|"..action.."|"..key,sender)
+                local following=audio[#audio]
+                check(#audio==heard+3 and following.source==fourth and following.played, label.." stale stop does not poison next start")
+                receive("90|"..action.."|"..key,sender)
+                check(#audio==heard+3 and following.played, label.." known retired start cannot replace new avatar sound")
+                receive("3|stop|",sender)
+                receive("3|"..action.."|"..key,sender)
+                check(#audio==heard+3, label.." stop before new start remains final")
+                local expected=action=="guitar" and 3 or 0
+                check(#callback_events==announced+expected, label.." callback emitted exactly once per guitar start")
+                if action=="guitar" then
+                    local previous, current=callback_events[announced+1],callback_events[announced+2]
+                    check(previous.id==2 and previous.stamp=="90" and previous.sender==sender
+                        and current.id==4 and current.stamp=="1" and current.sender==sender
+                        and previous.track==key and current.track==key, label.." previous callback API preserved")
+                end
+            end
+        end
+    end
+    local heard=#audio
+    advance(42001)
+    receive("90|guitar|music\\guitar_4", "7")
+    check(#audio==heard+1 and audio[#audio].source==fourth, "retired exact stamp expires with bounded delay window")
+    fire("actor_on_net_destroy"); peer_id=2
+    receive("90|guitar|music\\guitar_4", "7")
+    local previous=audio[#audio]
+    peer_id=4
+    receive("90|guitar|music\\guitar_4", "7")
+    check(not previous.played and #audio==heard+2, "receive before update silences old avatar and rejects its known stamp")
+    receive("1|guitar|music\\guitar_4", "7")
+    check(#audio==heard+3 and audio[#audio].source==fourth, "receive before update permits new avatar reset clock")
+    fire("actor_on_net_destroy"); peer_id=2
+end
+
+if not arg or arg[1]~="--avatar-regression" then legacy_checks() end
+avatar_regression()
 print("PASS "..checks.." action, cancellation, spatial and callback checks")

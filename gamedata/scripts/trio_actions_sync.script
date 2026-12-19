@@ -4,6 +4,7 @@
 local EVENT = "trio:sit_audio"
 local sounds = {}
 local seen = {}
+local retired = {}
 
 local function send(payload)
     local ok, sent = pcall(xrr_script_event.send, EVENT, nil, payload)
@@ -58,6 +59,30 @@ local function silence(sender)
     r.sound:stop()
 end
 
+-- Exact stamps from a retired avatar must not raise the new avatar's clock.
+-- Keep only eight recent stamps per sender, each within its original delay window.
+local function retire(sender, stamp, until_ms)
+    if time_global() >= until_ms then return end
+    local entries = retired[sender] or {}
+    retired[sender] = entries
+    for _, r in ipairs(entries) do
+        if r.stamp == tostring(stamp) then r.until_ms = math.max(r.until_ms, until_ms); return end
+    end
+    entries[#entries+1] = {stamp=tostring(stamp), until_ms=until_ms}
+    if #entries > 8 then table.remove(entries, 1) end
+end
+
+local function is_retired(sender, stamp)
+    local entries = retired[sender]
+    if not entries then return false end
+    for i = #entries, 1, -1 do
+        if time_global() >= entries[i].until_ms then table.remove(entries, i) end
+    end
+    if #entries == 0 then retired[sender] = nil; return false end
+    for _, r in ipairs(entries) do if r.stamp == stamp then return true end end
+    return false
+end
+
 local function receive(payload, sender)
     local stamp, id, key = tostring(payload):match("^(%d+)|(%a+)|([^|]*)$")
     if not stamp then return end
@@ -66,9 +91,16 @@ local function receive(payload, sender)
     if obj and db.actor and obj:id() == db.actor:id() then return end
     local prev = sounds[sender]
     local memory = seen[sender]
-    if memory and (time_global() >= memory.until_ms or (obj and memory.id ~= obj:id())) then
+    if memory and (time_global() >= memory.until_ms or not obj or not obj:alive() or memory.id ~= obj:id()) then
+        retire(sender, memory.stamp, memory.until_ms)
         memory, seen[sender] = nil, nil
     end
+    if prev and (not obj or not obj:alive() or obj:id() ~= prev.id) then
+        retire(sender, prev.stamp, prev.until_ms + 30000)
+        silence(sender)
+        prev = nil
+    end
+    if is_retired(sender, stamp) then return end
     if id == "stop" then
         seen[sender] = {stamp=math.max(memory and memory.stamp or 0, tonumber(stamp)),
             id=obj and obj:id(), until_ms=math.max(memory and memory.until_ms or 0, time_global()+30000)}
@@ -92,16 +124,22 @@ local function receive(payload, sender)
 end
 
 local function update()
+    for sender in pairs(retired) do is_retired(sender, "") end
     for sender, r in pairs(seen) do
         local obj = avatar(sender)
         if time_global() >= r.until_ms or not obj or not obj:alive() or obj:id() ~= r.id then
+            retire(sender, r.stamp, r.until_ms)
             seen[sender] = nil
         end
     end
     for sender, r in pairs(sounds) do
-        local obj = level.object_by_id(r.id)
-        if not obj or not obj:alive() or time_global() >= r.until_ms
+        -- The old object may still exist after its sender leaves or gets a new avatar.
+        local obj = avatar(sender)
+        if not obj or obj:id() ~= r.id or not obj:alive() or time_global() >= r.until_ms
             or not trio_actions_motion.audible(obj, r.spec) then
+            if not obj or not obj:alive() or obj:id() ~= r.id then
+                retire(sender, r.stamp, r.until_ms + 30000)
+            end
             silence(sender)
         elseif r.sound:playing() then
             r.sound:set_position(obj:position())
@@ -111,7 +149,7 @@ end
 
 local function clear()
     for sender in pairs(sounds) do silence(sender) end
-    seen = {}
+    seen, retired = {}, {}
 end
 
 function on_game_start()
