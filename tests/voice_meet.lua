@@ -69,4 +69,19 @@ far_theme='meet_hide_weapon';local waits=count('meet_wait');advance(20);eq(count
 -- An outgoing xrr client must remain entirely native, with no local NPC timer.
 XrrSessionActive=true;XrrHosting=false;far_theme='meet_wait';tick();eq(count('meet_wait'),waits+1,'outgoing peer untouched')
 XrrSessionActive=false;XrrHosting=true
+-- Luabind game objects can expose distinct wrappers for the same numeric ID.
+-- Their equality operator is not exported: none of the affected paths may call it.
+mod.reset();XrrSessionActive=false;XrrHosting=false;far_theme='meet_wait'
+local eq_calls=0
+local throws={__eq=function()eq_calls=eq_calls+1;error('game_object __eq must not be called')end}
+local function wrapper(obj)local copy={};for k,v in pairs(obj)do copy[k]=v end;return setmetatable(copy,throws)end
+npc=wrapper(npc);m.npc=wrapper(npc);m.current_distance='close';m.hello_passed=false
+local hello_before=count('meet_hello');tick();eq(count('meet_hello'),hello_before+1,'different wrappers same NPC id greet')
+local theme_meta={__eq=throws.__eq}
+for _,t in pairs(sound_theme.theme)do setmetatable(t,theme_meta)end
+callbacks.actor_on_leave_dialog();advance(16);eq(eq_calls,0,'no userdata equality dispatch')
+xr_sound.sound_table[5]=sound_theme.theme.meet_stop
+eq(pcall(function()xr_sound.set_sound_play(5,'meet_hello')end),true,'distinct theme wrappers use raw identity')
+local saved_picker_npc=npc;npc=nil;m.hello_passed=false;eq(pcall(tick),true,'nil picker NPC guarded');npc=saved_picker_npc
+eq(eq_calls,0,'nil and distinct wrappers never invoke eq')
 print('voice_meet PASS checks='..checks)

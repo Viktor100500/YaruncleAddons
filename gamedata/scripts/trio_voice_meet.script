@@ -36,7 +36,7 @@ local function observe(mm)
     if not (who and who:alive() and n:see(who)) or n:best_enemy()
         or state_mgr.is_npc_in_combat(n) then contacts[mm]=nil;pending[mm]=nil;return end
     local s=contacts[mm]
-    if not s or s.who~=who:id() or s.profile~=mm.a or now<s.tick or now-s.tick>MAX_GAP_MS then
+    if not s or s.who~=who:id() or not rawequal(s.profile,mm.a) or now<s.tick or now-s.tick>MAX_GAP_MS then
         if s then pending[mm]=nil end
         s={who=who:id(),profile=mm.a,since=now,tick=now};contacts[mm]=s
     end
@@ -49,7 +49,7 @@ local function observe(mm)
 end
 local function accepted(id,theme,before)
     local t=sound_theme and sound_theme.theme and sound_theme.theme[theme]
-    return t and before~=t and xr_sound.sound_table[id]==t
+    return t and not rawequal(before,t) and rawequal(xr_sound.sound_table[id],t)
 end
 local function request(mm,theme)
     local id=mm.npc:id()
@@ -107,7 +107,7 @@ end
 function install()
     local cls=xr_meet and xr_meet.Cmeet_manager
     if not (cls and xr_sound and xr_logic) then return false end
-    if cls_installed==cls and cls.update==update_wrapper then return true end
+    if rawequal(cls_installed,cls) and cls.update==update_wrapper then return true end
     local orig_update,orig_state,orig_sound=cls.update,cls.update_state,xr_sound.set_sound_play
     if not (type(orig_update)=='function' and type(orig_state)=='function' and type(orig_sound)=='function') then return false end
     update_wrapper=function(mm,...)
@@ -120,7 +120,7 @@ function install()
         do
             xr_logic.pick_section_from_condlist=function(who,npc,cond,...)
                 local result=pack(picker(who,npc,cond,...))
-                if npc==mm.npc and cond==mm.a.close_snd_hello and who and ordinary(mm) then
+                if npc and mm.npc and npc:id()==mm.npc:id() and rawequal(cond,mm.a.close_snd_hello) and who and ordinary(mm) then
                     local snd=result[1]
                     if snd=='meet_hello' or (snd=='meet_stop' and hello_available(npc)) then
                         local p=pending[mm] or {};pending[mm]=p

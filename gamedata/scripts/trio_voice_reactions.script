@@ -35,10 +35,15 @@ local function react(source, theme_name)
     if not authority() or not source or not source:alive() then return end
     local theme = sound_theme.theme[theme_name]
     if not theme or theme.class_id ~= "npc_sound" then return end
+    local source_id = source:id()
+    local actor_id = db.actor and db.actor:id()
     local candidates = {}
     for id, storage in pairs(db.storage) do
         local npc = storage.object
-        if npc and npc ~= source and npc ~= db.actor and IsStalker(npc)
+        -- game_object wrappers do not export __eq in the installed engine.
+        -- Different wrappers may still refer to the same entity; compare IDs.
+        local npc_id = npc and npc:id()
+        if npc and npc_id ~= source_id and npc_id ~= actor_id and IsStalker(npc)
             and npc:alive() and not (XrrSessionActive and XrrPlayers():IsPlayerDummy(id))
             and npc:position():distance_to_sqr(source:position()) <= RADIUS2
             and not npc:best_enemy() and not state_mgr.is_npc_in_combat(npc)
@@ -55,7 +60,9 @@ local function react(source, theme_name)
         -- Stock group_snd may accept just the closest eligible listener. Never
         -- reset its gate or interrupt another sound to force more responses.
         xr_sound.set_sound_play(id, theme_name)
-        if xr_sound.sound_table[id] == theme then
+        -- xr_sound stores this exact theme reference after successful :play.
+        -- npc_sound is a Lua class; do not invoke a luabind equality operator.
+        if rawequal(xr_sound.sound_table[id], theme) then
             printf("[trio_voice_reactions] %s accepted npc=%s", theme_name, tostring(id))
         end
     end
