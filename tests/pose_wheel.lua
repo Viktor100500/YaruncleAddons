@@ -102,10 +102,22 @@ local function element()
     function e:SetTextColor() end
     return e
 end
+local layout_file=assert(io.open(base.."gamedata/configs/ui/trio_pose_wheel.xml","rb"))
+local layout_xml=layout_file:read('*a');layout_file:close()
+local function attributes(path)
+    local tag=assert(layout_xml:match('<'..path..'%s+([^>]+)>'),path)
+    local values={}
+    for k,v in tag:gmatch('([%w_]+)="([^"]*)"') do values[k]=tonumber(v) or v end
+    return values
+end
+local function xml_element(path)
+    local e=element();local a=attributes(path)
+    e.w,e.h=a.width,a.height;e.pos={x=a.x,y=a.y};return e
+end
 local xmlobj = {
-    ReadAttribute = function() return "0" end,
-    InitStatic = function() return element() end,
-    InitTextWnd = function() return element() end,
+    ReadAttribute = function(_,path,_,key) return tostring(attributes(path)[key]) end,
+    InitStatic = function(_,path) return xml_element(path) end,
+    InitTextWnd = function(_,path) return xml_element(path) end,
 }
 
 -- Haru: haru_arm + штатный обработчик Z
@@ -159,6 +171,39 @@ end}
 local W=setmetatable({}, {__index=G})
 setfenv(assert(loadfile(base.."gamedata/scripts/trio_pose_wheel.script")),W)()
 W.on_game_start()
+if arg and arg[1]=="--layout" then
+    local title,label,hover,bg=attributes('title'),attributes('label'),attributes('hover_bg'),attributes('bg')
+    local function overlaps(a,b)
+        return a.x<b.x+b.w and a.x+a.w>b.x and a.y<b.y+b.h and a.y+a.h>b.y
+    end
+    for _,size in ipairs({{1280,800},{1920,1080}}) do
+        G.device=function() return {width=size[1],height=size[2]} end
+        local ratio=(size[2]/size[1])/.75
+        check('layout opens '..size[1],W.open_wheel())
+        local w=W.GUI;local pages={false}
+        for _,c in ipairs(C.categories()) do pages[#pages+1]=c.id end
+        for _,page in ipairs(pages) do
+            w:SetPage(page or nil)
+            local pos=w.title:GetWndPos()
+            local box={x=pos.x,y=pos.y,w=w.title:GetWidth(),h=w.title:GetHeight()}
+            check('XML title position '..tostring(page)..' '..size[1],box.y==title.y and box.y==312 and box.h==60 and math.abs(box.w-160*ratio)<1e-8)
+            check('title centered above cursor '..tostring(page)..' '..size[1],math.abs(box.x+box.w/2-512)<1e-8 and box.y+box.h<=372 and box.y+box.h/2==342)
+            for _,x in ipairs({box.x,box.x+box.w}) do for _,y in ipairs({box.y,box.y+box.h}) do
+                check('title inside wheel',((x-512)/(bg.width*ratio/2))^2+((y-384)/(bg.height/2))^2<1)
+            end end
+            for i=1,#w.options do
+                local angle=2*math.pi*(i-1)/#w.options
+                local cx=512+160*math.sin(angle)*ratio;local cy=384-160*math.cos(angle)
+                for _,a in ipairs({label,hover}) do
+                    check('title clear of sector '..i..' '..tostring(page)..' '..size[1],not overlaps(box,{x=cx-a.width*ratio/2,y=cy-a.height/2,w=a.width*ratio,h=a.height}))
+                end
+            end
+        end
+        W.close_wheel()
+    end
+    print(string.format('%s: %d/%d targeted title geometry checks (actual XML, logical cursor point; no game)',fails==0 and 'PASS' or 'FAIL',total-fails,total))
+    os.exit(fails==0 and 0 or 1)
+end
 check("no global key listener",not callbacks.on_key_press and not callbacks.on_key_release)
 for _,size in ipairs({{1280,800},{1920,1080}}) do
     G.device=function() return {width=size[1],height=size[2]} end

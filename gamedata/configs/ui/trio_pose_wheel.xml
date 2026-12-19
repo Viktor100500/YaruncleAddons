@@ -17,7 +17,7 @@
     <label x="0" y="0" width="110" height="44" stretch="1">
         <text complex_mode="1" r="240" g="240" b="240" align="c" vert_align="c" font="letterica18"/>
     </label>
-    <title x="0" y="354" width="210" height="60">
+    <title x="0" y="312" width="160" height="60">
         <text complex_mode="1" r="240" g="230" b="200" align="c" vert_align="c" font="letterica18"/>
     </title>
     <help x="0" y="622" width="600" height="44">

@@ -64,8 +64,8 @@ local function ensure_classes()
     function TrioPoseWheel:__init(xml) super(xml)
         self.closed = false
         self.title = scaled(self.xml, "TextWnd", "title", self)
-        -- Match the base wheel's centre; aspect correction changes width only.
-        self.title:SetWndPos(vector2():set(512-self.title:GetWidth()/2, 354))
+        -- Centre horizontally; keep the vertical clearance declared by the XML.
+        self.title:SetWndPos(vector2():set(512-self.title:GetWidth()/2, self.title:GetWndPos().y))
         self.help = scaled(self.xml, "TextWnd", "help", self)
         self.help:SetWndPos(vector2():set(512-self.help:GetWidth()/2, 622))
         self.help:SetText(tr("trio_pose_wheel_help"))

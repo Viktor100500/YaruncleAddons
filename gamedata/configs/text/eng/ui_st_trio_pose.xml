@@ -34,10 +34,10 @@
         <text>Crouching</text>
     </string>
     <string id="trio_pose_cat_sit_knee">
-        <text>Kneeling</text>
+        <text>One knee up</text>
     </string>
     <string id="trio_pose_cat_sit_ass">
-        <text>Ground sitting</text>
+        <text>Both knees up</text>
     </string>
     <string id="trio_pose_cat_standing">
         <text>Standing</text>
