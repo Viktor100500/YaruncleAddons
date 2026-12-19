@@ -68,7 +68,7 @@ assert(#menu.option_data==2 and menu.trio_furniture_option.text=='st_trio_furnit
 assert(menu.trio_furniture_option.texture=='ui_efp_prop_chair')
 placeable_furniture.update_radial_gui(other)
 assert(#menu.option_data==1)
-placeable_furniture.update_radial_gui({object={id=function()return 43 end,section=function()return 'placeable_bed_1'end}})
+placeable_furniture.update_radial_gui({object={id=function()return 43 end,section=function()return 'placeable_bed_1'end,position=obj.position,angle=obj.angle}})
 assert(#menu.option_data==2 and menu.trio_furniture_option.text=='st_trio_furniture_lie')
 assert(menu.trio_furniture_option.texture=='ui_efp_prop_bed1')
 called=false; callbacks.trio_furniture_pose(); assert(not called)
@@ -119,3 +119,73 @@ moved=nil
 obj.is_frozen=false
 assert(not prepare(obj,'chair',function()return true end))
 print('PASS: torso obstruction, engine displacement rollback, stale approach and unfrozen prop')
+
+-- The sleeping bag's chosen head end is the light open lining. A half-turn
+-- must mirror both the actor root offset and the asymmetric head/feet corridor.
+local center, prop_yaw = {x=4,y=2,z=7}, .37
+local bag_binder={is_frozen=true}
+local bag={id=function()return 75 end,section=function()return "ph_sleepbag" end,
+ position=function()return center end,angle=function()return {x=prop_yaw,y=0,z=0} end,
+ binded_object=function()return bag_binder end}
+local actor_position=transform(center,prop_yaw,{x=0,y=.08,z=1.3})
+local original_origin=actor_position
+local actor_yaw,actor_pitch
+local actor={position=function()return actor_position end,
+ set_actor_position=function(_,p)actor_position=p end,
+ set_actor_direction=function(_,h,p)actor_yaw,actor_pitch=h,p end}
+db={actor=actor};level={object_by_id=function(id)return id==75 and bag or nil end}
+local function close(a,b)return math.abs(a-b)<1e-8 end
+local function same(a,b)return close(a.x,b.x) and close(a.y,b.y) and close(a.z,b.z) end
+local corridor={}
+local function free(a,b,ignore)corridor[#corridor+1]={a=a,b=b,ignore=ignore};return true end
+local sleeping=assert(prepare(bag,"bed",free))
+assert(same(sleeping.target,transform(center,prop_yaw,{x=.09,y=.12,z=.10})),"sleepbag mirrored root at nonzero prop yaw")
+assert(close(sleeping.yaw,math.pi-prop_yaw),"sleepbag actor yaw is half-turn relative to prop")
+local foot=transform(center,prop_yaw,{x=.92,y=.12,z=0})
+local head=transform(center,prop_yaw,{x=-.75,y=.12,z=0})
+assert(same(corridor[3].a,foot) and same(corridor[3].b,head),"rotated foot/head corridor bounds")
+assert(place(sleeping) and same(actor_position,sleeping.target) and close(actor_yaw,math.pi-prop_yaw))
+assert(same(corridor[6].a,foot) and same(corridor[6].b,head),"placement repeats oriented endpoint query")
+assert(leave(sleeping) and same(actor_position,original_origin) and close(actor_yaw,sleeping.heading) and close(actor_pitch,sleeping.pitch))
+for _,blocked in ipairs({"head","foot"}) do
+ local checks=0
+ local placement,why=prepare(bag,"bed",function(a,b)
+  checks=checks+1
+  if checks==3 then
+   assert(same(a,foot) and same(b,head),"obstruction query uses rotated ends")
+   local endpoint=blocked=="head" and b or a
+   local expected=blocked=="head" and head or foot
+   return not same(endpoint,expected)
+  end
+  return true
+ end)
+ assert(not placement and why=="obstacle",blocked.." obstruction refuses rotated sleeping bag")
+end
+local checks=0
+sleeping=assert(prepare(bag,"bed",function(a,b)
+ checks=checks+1;return checks<6
+end))
+assert(not place(sleeping) and same(actor_position,original_origin),"new endpoint obstacle refuses placement after prepare")
+assert(models.placeable_bed_1.yaw==0 and models.placeable_bed_2.yaw==0 and models.placeable_bed_3.yaw==0
+ and models.placeable_chair.yaw==math.pi/2,"other furniture rotations unchanged")
+print("PASS sleeping bag half-turn: mirrored offset, nonzero prop yaw, head/feet bounds and refusals, placement recheck, exit restore")
+
+-- Exact active bag bounds: X [-1.02,1.0237], Z [-.46,.4786].
+for _,point in ipairs({sleeping.target,corridor[3].a,corridor[3].b}) do
+ local dx,dz=point.x-center.x,point.z-center.z
+ local x=dx*math.cos(prop_yaw)+dz*math.sin(prop_yaw)
+ local z=-dx*math.sin(prop_yaw)+dz*math.cos(prop_yaw)
+ assert(x>=-1.02 and x<=1.0237 and z>=-.46 and z<=.4786,
+  "mirrored root and queried endpoint remain inside active sleeping bag XZ bounds")
+end
+-- Validate the cross-axis convention away from 0/pi; no additional model ships.
+local saved_bag_yaw=models.ph_sleepbag.yaw
+models.ph_sleepbag.yaw=.41
+corridor={}
+assert(prepare(bag,"bed",free))
+local transverse={x=corridor[3].b.x-corridor[3].a.x,z=corridor[3].b.z-corridor[3].a.z}
+local forward=transform({x=0,y=0,z=0},prop_yaw,{x=math.sin(.41),y=0,z=math.cos(.41)})
+assert(math.abs(transverse.x*forward.x+transverse.z*forward.z)<1e-8,
+ "bed corridor is orthogonal to the actor facing under a nonzero yaw")
+models.ph_sleepbag.yaw=saved_bag_yaw
+print("PASS sleeping bag model bounds and bed cross-axis convention")

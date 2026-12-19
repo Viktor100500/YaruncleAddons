@@ -26,14 +26,14 @@ bit = require("bit")
 DIK_keys = { DIK_END = 207 }
 function printf() end
 function time_global() return S.now end
-function device() return { cam_dir = { getH = function() return 0.73 end, getP = function() return 0.10 end } } end
+function device() return { cam_dir = { getH = function() return S.input_h or 0.73 end, getP = function() return S.input_p or 0.10 end } } end
 function RegisterScriptCallback(name, f) cb[name] = f end
 function XrrIsHosted() return S.session end
 function XrrIsConnected() return false end
 local facade = {
     IsLocalWounded = function() return S.wounded end,
     SendPeerGesture = function(_, base, edge) calls[#calls + 1] = "gesture:" .. base .. ":" .. edge end,
-    SendPeerAnim = function(_, m, d) calls[#calls + 1] = "anim:" .. m .. ":" .. d end,
+    SendPeerAnim = function(_, m, d) S.pitch_at_send = S.direction_pitch; calls[#calls + 1] = "anim:" .. m .. ":" .. d end,
 }
 function XrrPlayers() return facade end
 level = {
@@ -70,7 +70,7 @@ local function check(name, cond, extra)
     print(("%s %s%s"):format(cond and "PASS" or "FAIL", name, cond and "" or (" | " .. tostring(extra))))
 end
 local function joined() return table.concat(calls, ",") end
-local function press() S.now = S.now + 1000; cb.on_key_press(207) end
+local function press() S.now = S.now + 1000; cb.on_key_press(207); cb.on_key_release(207) end
 
 -- 1. sit, stand: one network call per transition, camera there and back
 reset()
@@ -154,14 +154,13 @@ check("anim enter: peer in + local play + camera", joined() == "anim:in:2.37,loc
 S.now = S.now + 1000; cb.actor_on_update()
 check("anim: nothing before the in clip ends", #calls == 3, joined())
 S.now = S.now + 1300; cb.actor_on_update()
-check("anim: idle after the in clip", calls[4] == "anim:idle:1.6" and #calls == 4, joined())
+check("anim: idle after the in clip", calls[5] == "anim:idle:1.6" and #calls == 5, joined())
 S.now = S.now + 1000; cb.actor_on_update()
-check("anim: idle refreshed", calls[5] == "anim:idle:1.6" and #calls == 5, joined())
+check("anim: idle refreshed", calls[6] == "anim:idle:1.6" and #calls == 6, joined())
 press()
 check("anim stand: camera held for visible out", S.cam == 2 and is_posed(), joined())
 S.now = S.now + 2370; cb.actor_on_update()
-check("anim stand: out clip + local stop + camera", joined():sub(-47) == "anim:out:2.37,local:stop_local,cam:0" or
-    (calls[6] == "anim:out:2.37" and calls[7] == "local:stop_local" and calls[8] == "cam:0"), joined())
+check("anim stand: out clip + local stop + camera", joined():find("anim:out:2.37,local:stop_local,local:reset_local,cam:0", 1, true) ~= nil, joined())
 check("anim stand: not posed", not is_posed())
 reset(); press(); S.mstate = 1; cb.actor_on_update()
 check("anim move: avatar override shortened, local reset",
@@ -191,7 +190,7 @@ check("begin furniture", start("furniture", furniture, release) and kind() == "f
 check("busy refuses a second pose", not start() and #ended == 0)
 furniture.idle = "other"
 S.now = S.now + 1050; cb.actor_on_update()
-check("independent furniture idle", not ground_idle() and phase() == "idle" and calls[4] == "anim:rest:1.6", joined())
+check("independent furniture idle", not ground_idle() and phase() == "idle" and calls[5] == "anim:rest:1.6", joined())
 press()
 check("End keeps reservation through exit", phase() == "exit" and #ended == 0 and S.cam == 2)
 S.now = S.now + 1500; cb.actor_on_update()
@@ -220,7 +219,7 @@ end
 local function noop() end
 function ray_pick()
     return {set_flags=noop, set_ignore_object=noop, set_range=noop, set_position=noop, set_direction=noop,
-            query=function() return S.wall ~= nil end, get_distance=function() return S.wall end}
+            query=function() if S.ray_fail then error("ray failure") end; return S.wall ~= nil end, get_distance=function() return S.wall end}
 end
 level.set_cam_custom_position_direction = function(eye, rot, smoothing, hands)
     -- Camera 2 ignores actor effectors in ActorCameras.cpp. Catch it here too.
@@ -247,7 +246,7 @@ check("collision limits radius", math.abs(radius()-0.99)<0.001)
 S.wounded = true; S.cam = 1; cb.actor_on_update(); cb.actor_on_update()
 check("wound restores body, removes only our effector once", S.body == 0 and S.removed == 1 and S.cam == 1 and not ground_idle())
 reset({cam=2, body=2}); press()
-check("existing orbit direction kept in world space", S.cam==0 and S.body==1 and S.rot.x==0.73 and S.rot.y==0.10)
+check("existing orbit starts with same level framing", S.cam==0 and S.body==1 and S.rot.x==0.73 and S.rot.y==-0.30)
 stop("move")
 check("restore original body and camera after movement", S.cam==2 and S.body==2 and S.removed==1)
 reset({cam=1, body=1}); press(); press(); S.now=S.now+2500; cb.actor_on_update()
@@ -258,6 +257,33 @@ reset(); press(); S.alive=false; cb.actor_on_before_death()
 check("leave the death camera, restore body draw mode", S.body==0 and not S.removed and not is_posed())
 reset(); press(); cb.actor_on_net_destroy()
 check("no body override left after destroy", S.body==0 and not is_posed())
+-- Initial vertical input must not bend the actor through the NPC clip.
+for _, input_pitch in ipairs({-1.1, 0, 1.1}) do
+    reset({input_p=input_pitch}); press()
+    check("neutral actor before clip " .. input_pitch, S.pitch_at_send == 0, S.pitch_at_send)
+    check("same horizontal orbit " .. input_pitch, S.rot.x == 0.73 and S.rot.y == -0.30)
+    stop("cancel")
+    check("previous first-person view restored " .. input_pitch,
+        S.cam == 0 and S.direction_yaw == -0.73 and S.direction_pitch == -input_pitch)
+end
+local play_local_ok = motion.play_local
+motion.play_local = function() return false end
+reset({cam=2, input_p=-0.8}); press()
+check("failed local start restores camera and direction",
+    not is_posed() and S.cam == 2 and S.direction_yaw == -0.73 and S.direction_pitch == 0.8 and not S.eye)
+motion.play_local = play_local_ok
+reset({input_h=1.7});
+check("furniture uses prepared heading", start("furniture", {idle="rest", idle_sec=6, heading=0.4})
+    and S.direction_yaw==0.4 and S.direction_pitch==0)
+stop("cancel")
+reset(); press(); S.cam=2; cb.actor_on_update(); S.cam=0
+local direction_calls = S.direction_calls
+stop("cancel")
+check("lost camera ownership cannot restore view on later mode zero", S.direction_calls == direction_calls)
+local on_end_calls=0
+reset({ray_fail=true, input_p=-0.9})
+check("failed orbit refuses without leaving camera or callback", not start("furniture", {idle="rest",idle_sec=6}, function() on_end_calls=on_end_calls+1 end)
+    and not is_posed() and S.body==0 and S.removed==1 and S.direction_pitch==0.9 and on_end_calls==0)
 motion.api = nil
 
 -- The shared page keeps the native key path; the consumer reads changes immediately.
@@ -265,13 +291,178 @@ reset()
 mcm_values["trio_pose/keybind"] = 23
 press()
 check("saved custom key: End ignored", not is_posed() and #calls == 0)
-S.now = S.now + 1000; cb.on_key_press(23)
+S.now = S.now + 1000; cb.on_key_press(23); cb.on_key_release(23)
 check("saved custom key: pose consumer uses I", is_posed())
 stop("cancel")
 mcm_values["trio_pose/keybind"] = 207
 press()
 check("reset key: pose consumer uses End immediately", is_posed())
 stop("cancel")
+
+-- Short and hold share the saved binding. A hold owns its release even when
+-- the picker is unavailable or cancelled; it must never also toggle a pose.
+motion.api = "anim"
+local wheels=0
+trio_pose_wheel={open_wheel=function() wheels=wheels+1; return true end}
+reset(); S.now=S.now+1000; cb.on_key_press(207)
+check("short press waits for release", not is_posed())
+cb.on_key_release(207)
+check("short release starts once", is_posed())
+stop("cancel")
+reset(); S.now=S.now+1000; cb.on_key_press(207); S.now=S.now+401; cb.actor_on_update(); cb.actor_on_update()
+check("hold opens one picker", wheels==1 and not is_posed())
+cb.on_key_release(207)
+check("hold release never toggles", not is_posed())
+reset(); S.now=S.now+1000; cb.on_key_press(207); S.now=S.now+401; cb.on_key_release(207)
+check("release after threshold opens picker without update", wheels==2 and not is_posed())
+wheels=1
+reset(); S.now=S.now+1000; cb.on_key_press(207); S.ui=true; cb.actor_on_update(); S.ui=false; cb.on_key_release(207)
+check("GUI cancels held key without a delayed tap", not is_posed() and wheels==1)
+reset(); S.now=S.now+1000; cb.on_key_press(207); S.session=false; cb.actor_on_update(); S.session=true; cb.on_key_release(207)
+check("session change cancels held key", not is_posed() and wheels==1)
+reset(); start("furniture", {idle="rest",idle_sec=6}); S.now=S.now+1000; cb.on_key_press(207); S.now=S.now+401; cb.actor_on_update(); cb.on_key_release(207)
+check("hold never intercepts furniture", kind()=="furniture" and wheels==1)
+press(); check("short key still leaves furniture", not is_posed())
+
+local catalogue = {
+    first={enter="in",enter_sec=.5,idle="rest1",idle_sec=4,exit="out",exit_sec=.5,actions={"smoke"}},
+    second={idle="rest2",idle_sec=4,exit="out",exit_sec=.5,actions={"vodka"},action_variants={vodka="stand"},focus_height=1.35},
+}
+catalogue.sit_2_idle_0 = catalogue.first
+trio_pose_catalog={get=function(id) return catalogue[id] end}
+trio_actions_motion={list=function() return {"smoke","vodka","guitar"} end,
+    choose=function(id,_,variant) S.chosen=id; S.variant=variant; return {id=id,clip="action",duration=100,clip_ms=100,sound=""} end,
+    start=function() return true end, stop=function() end}
+trio_actions_sync={begin=function() end, finish=function() end}
+reset()
+check("catalogue selection rejects unknown id", not select_pose("unknown") and not is_posed())
+check("selected pose enters shared controller", select_pose("first") and phase()=="enter")
+check("actions hidden until accepted idle", #action_ids()==0 and not actions_ready() and not play_action("smoke"))
+S.now=S.now+600; cb.actor_on_update()
+check("selected action whitelist", ground_idle() and table.concat(action_ids(),",")=="smoke" and actions_ready())
+check("direct action cannot bypass whitelist", not play_action("guitar") and not S.chosen)
+cb.on_before_mouse_move(300,0,false,{}); cb.actor_on_update()
+S.input_h,S.input_p=S.rot.x,S.rot.y -- device still reports the rendered orbit this frame
+check("valid second pose queues shared exit", select_pose("second") and phase()=="exit")
+S.now=S.now+501; cb.actor_on_update()
+check("second pose enters after real exit", ground_idle() and table.concat(action_ids(),",")=="vodka")
+check("pose change preserves original view despite stale rendered device", S.rot.x==0.73 and S.direction_yaw==-0.73)
+check("standing focus height applied", S.eye and S.eye.y > 1.35)
+check("allowed action carries variant", play_action("vodka") and S.chosen=="vodka" and S.variant=="stand")
+check("busy action cannot be replaced by picker", not select_pose("first") and phase()=="action")
+stop("cancel")
+reset(); check("quick start uses catalogue whitelist", start())
+S.now=S.now+600; cb.actor_on_update()
+check("quick start actions match selected main pose", table.concat(action_ids(),",")=="smoke")
+stop("cancel")
+for _, cancel in ipairs({"move","hit","wounded","gui","destroy"}) do
+    reset(); select_pose("first"); S.now=S.now+600; cb.actor_on_update(); select_pose("second")
+    if cancel=="move" then S.mstate=1 elseif cancel=="wounded" then S.wounded=true elseif cancel=="gui" then S.ui=true end
+    if cancel=="destroy" then cb.actor_on_net_destroy() elseif cancel=="hit" then cb.actor_on_hit_callback(nil,.1) else cb.actor_on_update() end
+    S.mstate,S.wounded,S.ui=0,false,false; S.now=S.now+600; cb.actor_on_update()
+    check("queued pose cancelled by "..cancel, not is_posed())
+end
+
+-- Switching a pose with no exit still keeps the first view, not device's orbit.
+catalogue.noexit={idle="still",idle_sec=4,actions={}}
+reset({cam=2,input_h=1.2,input_p=.6}); select_pose("noexit")
+S.input_h,S.input_p=2.4,-.3
+check("no-exit pose switches", select_pose("second") and ground_idle())
+stop("cancel")
+check("no-exit change restores first view", S.cam==2 and S.direction_yaw==-1.2 and S.direction_pitch==-.6)
+-- Haru may consume release after closing before our next update.
+reset(); S.now=S.now+1000; cb.on_key_press(207)
+key_state=function() return 0 end
+cb.actor_on_update()
+key_state=nil
+press()
+check("consumed modal release cannot latch next key", is_posed())
+stop("cancel")
+
+-- Real local player and controller together: skipped updates must not consume a
+-- newly started sleep stage or release a furniture reservation before standing.
+local E = setmetatable({}, {__index=_G})
+local load_motion = assert(loadfile("gamedata/scripts/trio_pose_motion.script"))
+setfenv(load_motion,E); load_motion()
+trio_pose_motion = E
+actor.get_visual_name = function() return "actor" end
+actor.play_cycle = function(_,name) S.local_clip=name; S.local_started=S.now end
+local bed = {enter_before="sit",enter_before_sec=1.7,enter="lie",enter_sec=3.7,
+    idle="sleep",idle_sec=2,exit="situp",exit_sec=4.03,exit_after="stand",exit_after_sec=.7}
+local releases = 0
+local function bed_end() releases=releases+1 end
+local function advance(ms) S.now=S.now+ms; cb.actor_on_update() end
+reset(); start("furniture",bed,bed_end)
+check("bed first stage shared", S.local_clip=="sit" and joined():find("anim:sit:1.7",1,true))
+advance(9000)
+check("delayed entry starts second stage, not idle", phase()=="enter" and S.local_clip=="lie" and S.local_started==S.now
+    and joined():find("anim:lie:3.7",1,true) and not joined():find("anim:sleep",1,true))
+advance(100)
+check("new second stage receives its own full lifetime", phase()=="enter" and S.local_clip=="lie")
+advance(3500)
+check("bed idle after actual second stage", phase()=="idle" and S.local_clip=="sleep")
+stop("command"); advance(9000)
+check("delayed exit starts stand and retains reservation", phase()=="exit" and S.local_clip=="stand" and releases==0 and E.is_playing_local())
+advance(699)
+check("reservation remains until actual stand ends", is_posed() and releases==0)
+advance(1)
+check("one release and local cleanup after actual stand", not is_posed() and releases==1 and not E.is_playing_local())
+advance(9000); stop("command")
+check("no duplicate on_end after completed stages", releases==1)
+for _, stage in ipairs({"first","second"}) do
+    reset(); start("furniture",bed,bed_end)
+    if stage=="second" then advance(1700); advance(3000) else advance(500) end
+    local before=releases
+    stop("command")
+    check("End during "..stage.." uses correct reverse", S.local_clip==(stage=="first" and "stand" or "situp"))
+    if stage=="second" then advance(4030); check("late End keeps final stand", is_posed() and S.local_clip=="stand" and releases==before) end
+    advance(700)
+    check("End during "..stage.." releases once", not is_posed() and releases==before+1 and not E.is_playing_local())
+end
+reset(); start("furniture",bed,bed_end); advance(1700); advance(3000)
+local before=releases; S.mstate=1; cb.actor_on_update(); advance(9000)
+check("movement mid sleep entry releases once and clears local", not is_posed() and releases==before+1 and not E.is_playing_local())
+
+-- A late tick starts only one native action stage and gives it its full time.
+stop("cancel")
+local sequence_next,sequence_stops,sequence_begins=0,0,0
+trio_actions_motion={list=function() return {"guitar"} end,
+ choose=function() return {id="guitar",clip="p1",duration=100,clip_ms=100,sound="",phases={},phase_index=1} end,
+ start=function()return true end,stop=function()sequence_stops=sequence_stops+1 end,
+ next_phase=function(_,a)
+  sequence_next=sequence_next+1
+  if S.action_fail then return false,"test refusal" end
+  if a.phase_index==3 then return nil end
+  a.phase_index=a.phase_index+1;a.clip="p"..a.phase_index
+  return true
+ end}
+trio_actions_sync={begin=function() sequence_begins=sequence_begins+1 end,
+ finish=function(_,interrupted) S.action_interrupted=interrupted end}
+catalogue.sequence={idle="rest",idle_sec=4,api="anim",actions={"guitar"}}
+reset();select_pose("sequence");check("sequence initial action",play_action("guitar") and phase()=="action")
+advance(9000)
+check("late action tick starts only stage2",phase()=="action" and sequence_next==1 and S.local_clip=="p2")
+advance(99)
+check("new action stage has full duration",sequence_next==1 and phase()=="action")
+advance(1)
+check("stage3 follows actual stage2 deadline",sequence_next==2 and S.local_clip=="p3")
+advance(100)
+check("sequence end returns original idle and clears resources",ground_idle() and S.local_clip=="rest" and sequence_stops==1 and sequence_begins==3)
+play_action("guitar");S.action_fail=true;advance(100)
+check("failed next phase cannot hang and clears action",ground_idle() and sequence_stops==2 and S.action_interrupted)
+S.action_fail=false
+local sequence_play=E.play_local
+E.play_local=function(c,stage) if c.action=="p2" then return false end;return sequence_play(c,stage) end
+play_action("guitar");advance(100)
+check("refused local stage releases new resources and returns idle",ground_idle() and sequence_stops==3 and S.action_interrupted)
+E.play_local=sequence_play
+local sequence_send=trio_actions_sync.begin
+trio_actions_sync.begin=function(a) if a.phase_index==2 then error("peer refusal") end;sequence_send(a) end
+play_action("guitar");advance(100)
+check("refused peer stage clears resources and current phase",ground_idle() and sequence_stops==4 and S.action_interrupted)
+trio_actions_sync.begin=sequence_send
+play_action("guitar");stop("move")
+check("sequence movement cancellation clears camera and resources",not is_posed() and sequence_stops==5 and S.action_interrupted)
 
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
 os.exit(fails == 0 and 0 or 1)

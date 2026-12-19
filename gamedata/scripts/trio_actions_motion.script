@@ -3,11 +3,20 @@
 -- Durations come from the active xrRazom OMF, frames / 30 fps, speed 1.
 local attachment_name = "trio_actions_prop"
 local active
+local last_stamp = 0
+
+-- Declared while scripts load, before consumers register their on_game_start.
+axr_main.callback_add("trio_guitar_start")
 local ids = {"vodka", "sausage", "bread", "energy", "guitar", "smoke", "pda"}
+local stage_fields = {"clip", "duration", "clip_ms", "item", "sound", "loop"}
+local function select_phase(spec, index)
+    for _, key in ipairs(stage_fields) do spec[key] = spec.phases[index][key] end
+    spec.phase_index = index
+end
 local actions = {
     vodka = {clip="item_4_attack_0", duration=3367, item="vodka", sound="actor\\drink_2"},
-    sausage = {clip="item_1_attack_0", duration=3367, item="kolbasa", sound="interface\\inv_food"},
-    bread = {clip="item_2_attack_0", duration=3367, item="bread", sound="interface\\inv_food"},
+    sausage = {clip="item_1_attack_0", duration=3367, item="kolbasa", sound="interface\\item_usage\\mfs_use_kolbasa", min_distance=1, max_distance=6},
+    bread = {clip="item_2_attack_0", duration=3367, item="bread", sound="interface\\item_usage\\mfs_use_kolbasa", min_distance=1, max_distance=6},
     energy = {clip="item_5_attack_0", duration=3367, item="energy_drink", sound="interface\\item_usage\\drink_soda_use"},
     guitar = {clip="guitar_0", duration=5367, clip_ms=5367, item="guitar_a", loop=true},
     smoke = {clip="item_3_attack_0", duration=19167, item="sigaret_for_nps"},
@@ -21,11 +30,21 @@ function list()
 end
 
 -- Called ONCE by the sender; serialize the chosen sound, never randomize at peers.
-function choose(id, sound_key)
+function choose(id, sound_key, variant)
     local action = actions[id]
     if not action then return nil, "unknown_action" end
+    -- Variants are fixed clip sets, never caller-supplied paths or animation names.
+    if variant ~= nil and not (variant == "standing" and id == "smoke"
+        or variant == "sit_knee" and id == "guitar") then
+        return nil, "incompatible_variant"
+    end
     local result = {id=id, loop=false, sound=""}
     for k, v in pairs(action) do result[k] = v end
+    if variant == "standing" then
+        -- state_mgr_animation_list.smoking_stand.rnd; stalker_animation.omf,
+        -- full body, speed=1, hip .968 m at both ends (seated smoke is .103 m).
+        result.clip, result.duration, result.variant = "stoya_kurit_2", 1261/30*1000, variant
+    end
     if id == "guitar" then
         if sound_key ~= nil then
             local valid = false
@@ -45,6 +64,22 @@ function choose(id, sound_key)
     end
     if sound_key ~= nil and result.sound ~= sound_key then return nil, "invalid_sound" end
     result.clip_ms = result.clip_ms or result.duration
+    if variant == "sit_knee" then
+        result.variant = variant
+        local function transition(clip, frames, item)
+            return {clip=clip, duration=frames/30*1000, clip_ms=frames/30*1000,
+                item=item, sound="", loop=false}
+        end
+        result.phases = {
+            transition("sit_1_guitar_0_0", 31, ""),
+            transition("sit_1_guitar_0_1", 71, "guitar_a"),
+            {clip=result.clip, duration=result.duration, clip_ms=result.clip_ms,
+                item=result.item, sound=result.sound, loop=result.loop},
+            transition("guitar_0_sit_1_0", 61, "guitar_a"),
+            transition("guitar_0_sit_1_1", 31, ""),
+        }
+        select_phase(result, 1)
+    end
     return result
 end
 
@@ -83,6 +118,40 @@ local function attach(actor, section)
     end
 end
 
+-- A dedicated mono FDDA bite, not the stereo inventory UI cue. The distance
+-- belongs only to cosmetic eating; it never changes voice or global volume.
+function audible(actor, spec)
+    if not spec.max_distance then return true end
+    return db.actor and actor:position():distance_to_sqr(db.actor:position()) <= spec.max_distance^2
+end
+
+-- Keep a stoppable local 2D handle even when the third-person camera is away.
+-- Remote sounds are explicitly positioned and only mono food receives our range.
+function play_sound(actor, spec, local_listener)
+    local snd = sound_object(spec.sound)
+    local ok, err = pcall(function()
+        if local_listener then
+            snd:play(actor, 0, sound_object.s2d)
+        else
+            snd:play_at_pos(actor, actor:position(), 0, sound_object.s3d)
+            if spec.max_distance then
+                snd.min_distance = spec.min_distance
+                snd.max_distance = spec.max_distance
+            end
+        end
+    end)
+    if not ok then pcall(function() snd:stop() end); error(err, 0) end
+    return snd
+end
+
+-- Host observers and the performer each emit once; no extra network event and
+-- no competing xrr_script_event handler. ID is local to the receiving world.
+function guitar_started(actor, spec, sender)
+    if spec.id ~= "guitar" then return end
+    local ok, err = pcall(SendScriptCallback, "trio_guitar_start", actor:id(), sender, spec.stamp, spec.sound)
+    if not ok then printf("[trio_actions] guitar callback failed: %s", tostring(err)) end
+end
+
 -- Idempotent; touches only the attachment and sound owned by this module.
 function stop(actor)
     local state = active
@@ -97,14 +166,41 @@ end
 function start(actor, spec)
     if not actor or not spec or not actions[spec.id] then return false, "invalid_action" end
     stop(actor)
-    active = {actor=actor}
+    if spec.phases then select_phase(spec, 1) end
+    spec.announced = nil
+    active = {actor=actor, spec=spec, item=spec.item}
     local ok, err = pcall(function()
         attach(actor, spec.item)
         if spec.sound and spec.sound ~= "" then
-            active.sound = sound_object(spec.sound)
-            active.sound:play(actor, 0, 0)
+            active.sound = play_sound(actor, spec, true)
         end
     end)
     if not ok then stop(actor); return false, tostring(err) end
+    last_stamp = math.max(time_global(), last_stamp + 1)
+    spec.stamp = tostring(last_stamp)
+    return true
+end
+
+-- The shared pose controller owns timing, local clip acceptance and network sends.
+-- nil = complete (spec unchanged), false = failed and cleaned, true = advanced.
+function next_phase(actor, spec)
+    if not spec or not spec.phases then return nil end
+    local index = spec.phase_index + 1
+    local phase = spec.phases[index]
+    if not phase then return nil end
+    if not active or active.actor ~= actor or active.spec ~= spec then
+        return false, "inactive_sequence"
+    end
+    local ok, err = pcall(function()
+        if active.sound then active.sound:stop(); active.sound=nil end
+        if active.item ~= phase.item then
+            actor:remove_attachment(attachment_name)
+            active.item = phase.item
+            attach(actor, phase.item)
+        end
+        if phase.sound ~= "" then active.sound = play_sound(actor, phase, true) end
+    end)
+    if not ok then stop(actor); return false, tostring(err) end
+    select_phase(spec, index)
     return true
 end

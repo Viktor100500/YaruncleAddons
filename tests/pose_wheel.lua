@@ -1,0 +1,298 @@
+-- Лёгкая проверка интерфейса круга реплик на заглушках. Запуск из корня копии: luajit tests/pose_wheel.lua
+local base = (arg and arg[0] or "tests/pose_wheel.lua"):gsub("tests/pose_wheel%.lua$", "")
+if base == "" then base = "./" end
+
+local fails, total = 0, 0
+local function check(name, cond)
+    total = total + 1
+    if cond then print("PASS " .. name) else fails = fails + 1; print("FAIL " .. name) end
+end
+
+-- ---------------------------------------------------------------- заглушки движка
+local G = setmetatable({}, { __index = _G })
+G._G = G
+local now = 1000
+G.time_global = function() return now end
+G.DIK_keys = { DIK_END = 207, DIK_O = 24, DIK_P = 25, DIK_I = 23, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
+G.ui_events = { WINDOW_KEY_PRESSED = 1 }
+G.device = function() return { width = 1024, height = 768, frame = math.floor(now / 16) } end
+G.GetARGB = function() return 0 end
+G.vector2 = function() local v = { x = 0, y = 0 }; function v:set(x, y) self.x, self.y = x, y; return self end; return v end
+G.game = { translate_string = function(id) return id end }
+G.script_name = function() return "trio_voice_wheel" end
+
+local callbacks = {}
+G.RegisterScriptCallback = function(n, f) callbacks[n] = callbacks[n] or {}; callbacks[n][f] = true end
+G.UnregisterScriptCallback = function(n, f) if callbacks[n] then callbacks[n][f] = nil end end
+local function fire(n, ...)
+    local list = {}
+    for f in pairs(callbacks[n] or {}) do list[#list + 1] = f end
+    for _, f in ipairs(list) do f(...) end
+end
+G.SendScriptCallback = fire
+local end_session
+G.xrr_register_cleanup = function(fn) end_session = fn end
+
+G._GUIs = {}
+G.Register_UI = function(name) G._GUIs[name] = true; fire("GUI_on_show", name) end
+G.Unregister_UI = function(name) G._GUIs[name] = nil; fire("GUI_on_hide", name) end
+
+local actor = { alive_v = true, talking = false }
+function actor:alive() return self.alive_v end
+function actor:is_talking() return self.talking end
+G.db = { actor = actor }
+local hints = {}
+G.actor_menu = { set_msg = function(_, text) hints[#hints + 1] = text end }
+
+local mcm_vals = {}
+local mcm_saves = 0
+G.axr_main = { config = {
+    r_value = function(_, section, path, val)
+        assert(section == "mcm" and val == 0)
+        assert(path == "trio_voice/voice", "voice must read its original storage key")
+        return mcm_vals[path]
+    end,
+} }
+G.ui_mcm = {
+    get = function(path)
+        assert(path ~= "trio_voice/voice", "hidden voice path is no longer indexed by MCM")
+        return mcm_vals[path]
+    end,
+    set = function(path, value) mcm_vals[path] = value; mcm_saves = mcm_saves + 1 end,
+}
+
+-- luabind-подобные классы
+local stack = {}
+local function newclass(name, base)
+    local C = { __base = base }
+    C.__index = C
+    setmetatable(C, { __index = base, __call = function(cls, ...)
+        local o = setmetatable({}, cls)
+        stack[#stack + 1] = { o = o, cls = cls }
+        if cls.__init then cls.__init(o, ...) end
+        stack[#stack] = nil
+        return o
+    end })
+    return C
+end
+G.class = function(name)
+    local env = getfenv(2)
+    return function(base) local C = newclass(name, base); env[name] = C; return C end
+end
+G.super = function(...)
+    local top = stack[#stack]
+    local b = top.cls.__base
+    if b and b.__init then
+        stack[#stack + 1] = { o = top.o, cls = b }
+        b.__init(top.o, ...)
+        stack[#stack] = nil
+    end
+end
+
+-- XML и окна
+local function element()
+    local e = { w = 50, h = 50, pos = { x = 0, y = 0 }, shown = true, text = "" }
+    function e:GetWidth() return self.w end
+    function e:GetHeight() return self.h end
+    function e:GetWndPos() return self.pos end
+    function e:SetWndSize(v) self.w, self.h = v.x, v.y end
+    function e:SetWndPos(v) self.pos = { x = v.x, y = v.y } end
+    function e:Show(b) self.shown = b end
+    function e:SetText(t) self.text = t end
+    function e:SetTextColor() end
+    return e
+end
+local layout_file=assert(io.open(base.."gamedata/configs/ui/trio_pose_wheel.xml","rb"))
+local layout_xml=layout_file:read('*a');layout_file:close()
+local function attributes(path)
+    local tag=assert(layout_xml:match('<'..path..'%s+([^>]+)>'),path)
+    local values={}
+    for k,v in tag:gmatch('([%w_]+)="([^"]*)"') do values[k]=tonumber(v) or v end
+    return values
+end
+local function xml_element(path,parent)
+    local e=element();local a=attributes(path)
+    e.w,e.h=a.width,a.height;e.pos={x=a.x,y=a.y};e.path=path;e.parent=parent;e.children={}
+    if parent then parent.children=parent.children or {};parent.children[#parent.children+1]=e end
+    return e
+end
+local xmlobj = {
+    ReadAttribute = function(_,path,_,key) return tostring(attributes(path)[key]) end,
+    InitStatic = function(_,path,parent) return xml_element(path,parent) end,
+    InitTextWnd = function(_,path,parent) return xml_element(path,parent) end,
+}
+
+-- Haru: haru_arm + штатный обработчик Z
+local States = { ENABLED = 1, DISABLED = 2, HIGHLIGHTED = 3, TOUCHED = 4 }
+local WheelOption = newclass("WheelOption")
+function WheelOption:__init(xml, parent) self.xml, self.parent, self.state, self.idx = xml, parent, States.ENABLED, 0; self.x, self.y = 0, -160; self.angle = 0 end
+function WheelOption:Draw(x, y) self.container = self.xml:InitStatic("container", self.parent); self.w, self.h = 50, 50 end
+function WheelOption:Update() end
+function WheelOption:OnState() end
+function WheelOption:OnClick() end
+function WheelOption:Destroy() end
+function WheelOption:Click() if self.state == States.DISABLED then return false end; self:OnClick(); return true end
+function WheelOption:CenterElement() end
+function WheelOption:SetState(s) if s ~= self.state then local p = self.state; self.state = s; self:OnState(p, s) end end
+function WheelOption:IsState(s) return self.state == s end
+
+local Menu = newclass("UIAdvancedRadialMenu")
+function Menu:__init(xml)
+    self.xml=xmlobj;self.options={};self.hovered_idx=0;self.shown=false;self.children={}
+    -- The real Haru base creates bg before cursor, with X aspect correction.
+    self.bg=xmlobj:InitStatic('bg',self)
+    local ratio=(G.device().height/G.device().width)/.75
+    self.bg:SetWndSize(G.vector2():set(self.bg:GetWidth()*ratio,self.bg:GetHeight()))
+    self.bg:SetWndPos(G.vector2():set(512-self.bg:GetWidth()/2,384-self.bg:GetHeight()/2))
+    self.cursor=xmlobj:InitStatic('cursor',self)
+end
+function Menu:AddOption(o) if not o then return false end; self.options[#self.options + 1] = o; o.idx = #self.options; return true end
+function Menu:DrawOptions() for i, o in ipairs(self.options) do o:Draw(0, 0) end end
+function Menu:ShowDialog() self.shown = true end
+function Menu:HideDialog() self.shown = false end
+function Menu:IsShown() return self.shown end
+function Menu:OnButtonClick(i) if self.options[i] then self.options[i]:Click() end end
+function Menu:Update() self:UpdateCallback() end
+function Menu:UpdateCallback() end
+function Menu:OnKeyboardCallback() return false end
+function Menu:OnKeyboard(dik, action)
+    if self:OnKeyboardCallback(dik, action) then return true end
+    if action == 1 then
+        if dik == G.DIK_keys.DIK_ESCAPE then self:Close() elseif dik == G.DIK_keys.MOUSE_1 then self:OnButtonClick(self.hovered_idx) end
+    end
+    return true
+end
+function Menu:Close() self:HideDialog(); G.Unregister_UI("UIAdvancedRadialMenu") end
+G.haru_arm = { WheelOption = WheelOption, UIAdvancedRadialMenu = Menu, States = States }
+
+
+function Menu:Reset() self.options={}; self.hovered_idx=0 end
+G.XrrIsHosted=function() return actor.session~=false end
+G.XrrPlayers=function() return {IsLocalWounded=function() return actor.wounded end} end
+local C=setmetatable({}, {__index=G})
+setfenv(assert(loadfile(base.."gamedata/scripts/trio_pose_catalog.script")),C)()
+G.trio_pose_catalog=C
+local selected={}
+G.trio_pose={select_pose=function(id)
+    assert(not next(G._GUIs), "selection must follow dialog unregister")
+    selected[#selected+1]=id
+    return id~="reject"
+end}
+local W=setmetatable({}, {__index=G})
+setfenv(assert(loadfile(base.."gamedata/scripts/trio_pose_wheel.script")),W)()
+W.on_game_start()
+if arg and arg[1]=="--shade" then
+    local texture=assert(layout_xml:match('<ring_shade[^>]*>%s*<texture>(.-)</texture>'))
+    check('stock ring texture reused',texture=='ui_qaw_wheel_bg')
+    for _,size in ipairs({{1280,800},{1920,1080}}) do
+        G.device=function() return {width=size[1],height=size[2]} end
+        check('shade open '..size[1],W.open_wheel())
+        local w=W.GUI;local shade=w.ring_shade;local bg=w.bg
+        check('shade belongs to bg '..size[1],shade.parent==bg and #bg.children==1)
+        check('shade local origin '..size[1],shade:GetWndPos().x==0 and shade:GetWndPos().y==0)
+        check('shade uses already scaled bg size '..size[1],shade:GetWidth()==bg:GetWidth() and shade:GetHeight()==bg:GetHeight())
+        check('root order keeps cursor and text above shade '..size[1],w.children[1]==bg and w.children[2]==w.cursor and w.children[3]==w.title)
+        for _,category in ipairs(C.categories()) do
+            w:SetPage(category.id);w:SetPage(nil)
+            check('page change retains only one shade '..category.id..' '..size[1],w.ring_shade==shade and #bg.children==1)
+        end
+        w:Close()
+        check('shade closes with owning wheel '..size[1],not W.GUI and not w:IsShown())
+        check('fresh wheel opens '..size[1],W.open_wheel())
+        check('fresh wheel owns one shade '..size[1],W.GUI.ring_shade~=shade and #W.GUI.bg.children==1)
+        W.close_wheel()
+    end
+    print(string.format('%s: %d/%d targeted ring shade checks (mock matches Haru bg/cursor ownership; no game)',fails==0 and 'PASS' or 'FAIL',total-fails,total))
+    os.exit(fails==0 and 0 or 1)
+end
+if arg and arg[1]=="--layout" then
+    local title,label,hover,bg=attributes('title'),attributes('label'),attributes('hover_bg'),attributes('bg')
+    local function overlaps(a,b)
+        return a.x<b.x+b.w and a.x+a.w>b.x and a.y<b.y+b.h and a.y+a.h>b.y
+    end
+    for _,size in ipairs({{1280,800},{1920,1080}}) do
+        G.device=function() return {width=size[1],height=size[2]} end
+        local ratio=(size[2]/size[1])/.75
+        check('layout opens '..size[1],W.open_wheel())
+        local w=W.GUI;local pages={false}
+        for _,c in ipairs(C.categories()) do pages[#pages+1]=c.id end
+        for _,page in ipairs(pages) do
+            w:SetPage(page or nil)
+            local pos=w.title:GetWndPos()
+            local box={x=pos.x,y=pos.y,w=w.title:GetWidth(),h=w.title:GetHeight()}
+            check('XML title position '..tostring(page)..' '..size[1],box.y==title.y and box.y==312 and box.h==60 and math.abs(box.w-160*ratio)<1e-8)
+            check('title centered above cursor '..tostring(page)..' '..size[1],math.abs(box.x+box.w/2-512)<1e-8 and box.y+box.h<=372 and box.y+box.h/2==342)
+            for _,x in ipairs({box.x,box.x+box.w}) do for _,y in ipairs({box.y,box.y+box.h}) do
+                check('title inside wheel',((x-512)/(bg.width*ratio/2))^2+((y-384)/(bg.height/2))^2<1)
+            end end
+            for i=1,#w.options do
+                local angle=2*math.pi*(i-1)/#w.options
+                local cx=512+160*math.sin(angle)*ratio;local cy=384-160*math.cos(angle)
+                for _,a in ipairs({label,hover}) do
+                    check('title clear of sector '..i..' '..tostring(page)..' '..size[1],not overlaps(box,{x=cx-a.width*ratio/2,y=cy-a.height/2,w=a.width*ratio,h=a.height}))
+                end
+            end
+        end
+        W.close_wheel()
+    end
+    print(string.format('%s: %d/%d targeted title geometry checks (actual XML, logical cursor point; no game)',fails==0 and 'PASS' or 'FAIL',total-fails,total))
+    os.exit(fails==0 and 0 or 1)
+end
+check("no global key listener",not callbacks.on_key_press and not callbacks.on_key_release)
+for _,size in ipairs({{1280,800},{1920,1080}}) do
+    G.device=function() return {width=size[1],height=size[2]} end
+    check("open at "..size[1],W.open_wheel())
+    local w=W.GUI
+    local before=#selected
+    check("categories first",#w.options==6 and #selected==before)
+    check("title",w.title.text=="trio_pose_wheel_title")
+    w:OnButtonClick(3)
+    check("four ground sitting variants + back/cancel",w.category=="sit_ass" and #w.options==6 and #selected==before)
+    w.options[1]:OnState(1,4)
+    check("hover highlight",w.options[1].hover_bg.shown)
+    w:OnButtonClick(5)
+    check("back to categories",w.category==nil and #w.options==6)
+    w:OnButtonClick(4)
+    check("standing variants",w.category=="standing" and #w.options==5)
+    w:OnButtonClick(1)
+    check("selected exact standing clip after close",not W.GUI and selected[#selected]=="idle_0_idle_2")
+    W.open_wheel();W.GUI:OnButtonClick(4)
+    check("sway label present",W.GUI.options[3].sector.label=="trio_pose_name_drunk_idle_0")
+    W.GUI:OnButtonClick(3)
+    check("sway selects after dialog close",not W.GUI and selected[#selected]=="drunk_idle_0")
+end
+local before=#selected
+for _,key in ipairs({G.DIK_keys.DIK_ESCAPE,G.DIK_keys.MOUSE_2}) do
+    W.open_wheel();W.GUI:OnKeyboard(key,1)
+    check("keyboard cancel",not W.GUI and #selected==before)
+end
+W.open_wheel();W.GUI:OnButtonClick(6)
+check("cancel sector",not W.GUI and #selected==before)
+for _,field in ipairs({"wounded","session","talking","alive_v"}) do
+    W.open_wheel()
+    local w=W.GUI
+    if field=="session" or field=="alive_v" then actor[field]=false else actor[field]=true end
+    w:Update()
+    check(field.." closes on tick",not W.GUI)
+    check(field.." blocks reopening",not W.open_wheel())
+    actor[field]=(field=="session" or field=="alive_v") and true or false
+end
+W.open_wheel();actor.wounded=true
+check("stale click refused",not W.select_pose("sit_2_idle_0") and #selected==before and not W.GUI)
+actor.wounded=false
+W.open_wheel();fire("actor_on_net_destroy")
+check("level change closes",not W.GUI)
+W.open_wheel();fire("actor_on_before_death")
+check("death closes",not W.GUI)
+W.open_wheel();end_session()
+check("session cleanup closes",not W.GUI)
+W.open_wheel();G.Register_UI("Other")
+check("foreign UI closes",not W.GUI)
+check("foreign UI blocks opening",not W.open_wheel())
+G.Unregister_UI("Other")
+W.open_wheel();G._GUIs.Other=true
+check("foreign UI before click blocks selection",not W.select_pose("sit_2_idle_0") and #selected==before)
+G._GUIs.Other=nil
+check("selection failure returned",W.select_pose("reject")==false)
+print(string.format("%s: %d/%d pose wheel flow checks (stub UI; no game/network)",fails==0 and "PASS" or "FAIL",total-fails,total))
+os.exit(fails==0 and 0 or 1)
