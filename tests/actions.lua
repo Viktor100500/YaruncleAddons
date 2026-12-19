@@ -9,7 +9,7 @@ local function module(name)
 end
 function time_global() return t end
 function printf() end
-function device() return {cam_dir={getH=function() return 0 end}} end
+function device() return {cam_dir={getH=function() return 0 end,getP=function() return 0 end}} end
 function RegisterScriptCallback(name,fn)
     callbacks[name] = callbacks[name] or {}
     table.insert(callbacks[name],fn)
@@ -18,7 +18,18 @@ local function fire(name,...)
     for _,fn in ipairs(callbacks[name]) do fn(...) end
 end
 local function advance(ms) t=t+ms; fire("actor_on_update") end
-local actor = {}
+local callback_events = {}
+axr_main = {callback_add=function(name) assert(name=="trio_guitar_start") end}
+function SendScriptCallback(name, id, sender, stamp, track)
+    assert(name=="trio_guitar_start" and (id==1 or id==2 or id==3 or id==4))
+    assert(type(stamp)=="string" and trio_actions_motion.choose("guitar", track))
+    callback_events[#callback_events+1] = {id=id,sender=sender,stamp=stamp,track=track}
+end
+local function position(x)
+    return {x=x or 0, distance_to_sqr=function(a,b) return (a.x-b.x)^2 end}
+end
+local actor_x, peer_x = 0, 2
+local actor = {id=function() return 1 end, position=function() return position(actor_x) end}
 db = {actor=actor}
 function actor:alive() return true end
 function actor:get_attached_vehicle() end
@@ -36,11 +47,12 @@ function actor:remove_attachment(name) assert(name=="trio_actions_prop"); prop=n
 function system_ini()
     return {line_exist=function(_,s,k) return k=="visual" end, r_string=function(_,s) return s end}
 end
-local peer = {id=function() return 2 end, alive=function() return live end, position=function() return {} end}
+local peer_id = 2
+local peer = {id=function() return peer_id end, alive=function() return live end, position=function() return position(peer_x) end}
 local third = {id=function() return 3 end, alive=peer.alive, position=peer.position}
 level = {
     is_input_captured=function() return false end, actor_moving_state=function() return moving end,
-    object_by_id=function(id) if id==2 then return peer elseif id==3 then return third end end,
+    object_by_id=function(id) if id==peer_id then return peer elseif id==3 then return third end end,
     get_active_cam=function() return cam end, set_active_cam=function(c) cam=c end,
 }
 function XrrIsHosted() return true end
@@ -52,7 +64,7 @@ local function sent(kind)
 end
 local peers = {IsLocalWounded=function() return wounded end, SendPeerAnim=sent("pose"),
     SendPeerAnimItem=sent("item"), SendPeerAnimLoopItem=sent("loop"),
-    PeerAvatarId=function(_,id) return ({["7"]=2,["8"]=3})[id] or -1 end,
+    PeerAvatarId=function(_,id) return ({["7"]=peer_id,["8"]=3})[id] or -1 end,
     GetPeerCount=function() return 1 end, IsPeerHostAt=function() return true end, GetPeerNetidAt=function() return "7" end}
 function XrrPlayers() return peers end
 local receive
@@ -60,11 +72,14 @@ xrr_script_event = {
     register=function(name,fn) assert(name=="trio:sit_audio"); receive=fn end,
     send=function(name,target,payload) assert(not target); events[#events+1]=payload; return true end
 }
-sound_object = setmetatable({s3d=0}, {__call=function(_,key)
-    local function play(s) s.played=true; audio[#audio+1]=s end
+sound_object = setmetatable({s3d=0,s2d=2}, {__call=function(_,key)
+    local function play(s,who,delay,mode)
+        if who then assert(who==actor and delay==0 and mode==sound_object.s2d); s.source=who; s.mode=mode end
+        s.played=true; audio[#audio+1]=s
+    end
     local function positional(s,who,pos,delay,mode)
         assert(pos and delay==0 and mode==sound_object.s3d)
-        s.source=who; play(s)
+        s.source=who; s.mode=mode; play(s)
     end
     return {key=key, play=play, play_at_pos=positional, playing=function(s) return s.played end,
         length=function() return 12000 end, stop=function(s) s.played=false end, set_position=noop}
@@ -103,7 +118,7 @@ for _,id in ipairs(ids) do
         check(local_sound~=observed and observed.key==local_sound.key and observed.played, "same sound "..id)
         local n_audio=#audio
         receive(events[e+1],"host")
-        receive("21|guitar|../bad","host")
+        receive("800000|guitar|../bad","host")
         receive("9|stop|","host")
         check(#audio==n_audio and observed.played, "no repeat or arbitrary path or stale stop")
     end
@@ -138,21 +153,72 @@ check(not pose.is_posed() and cam==1 and not prop and not audio[#audio].played a
 -- must not conflate their prop sounds or cut one another off.
 live=true
 local sent_before, heard_before=#packets,#audio
-local guitar="91|guitar|music\\guitar_4"
+local guitar="900001|guitar|music\\guitar_4"
 receive(guitar,"9")
 check(#audio==heard_before,"no avatar, no 3D sound")
 receive(guitar,"host")
 receive(guitar,"8")
 local host,client=audio[#audio-1],audio[#audio]
 check(host.source==peer and client.source==third and host.played and client.played,"two distinct speakers")
-receive("91|stop|","host")
+receive("900001|stop|","host")
 check(not host.played and client.played,"one sender cannot stop the other")
-receive("92|guitar|music\\guitar_5","8")
+receive("900002|guitar|music\\guitar_5","8")
 local latest=audio[#audio]
-receive("91|stop|","8")
+receive("900001|stop|","8")
 check(not client.played and latest.played and #audio==heard_before+3,"late stop does not cut a new track")
 advance(12001)
 check(not latest.played and #packets==sent_before,"bounded sound lifetime, no observer echo")
-receive(guitar,"host"); receive(guitar,"8"); fire("actor_on_net_destroy")
+receive("900003|guitar|music\\guitar_4","host"); receive("900003|guitar|music\\guitar_4","8"); fire("actor_on_net_destroy")
 check(not audio[#audio-1].played and not audio[#audio].played,"level exit releases both sounds")
-print("PASS "..checks.." action, cancellation and observer checks")
+-- Exercise positional food and the actual shared callback without a second
+-- handler for the wire event. Mocked API checks flags; this is not an audio/LAN test.
+local food="910000|sausage|interface\\item_usage\\mfs_use_kolbasa"
+local heard=#audio
+peer_x=2; actor_x=0
+receive(food,"host")
+local bite=audio[#audio]
+check(#audio==heard+1 and bite.source==peer and bite.mode==sound_object.s3d
+    and bite.min_distance==1 and bite.max_distance==6,"mono bite has private 3D range")
+actor_x=9; advance(1)
+check(not bite.played,"moving listener out of range stops bite")
+receive("910001|sausage|interface\\item_usage\\mfs_use_kolbasa","host")
+check(#audio==heard+1,"distant bite never starts")
+actor_x=0
+receive("910002|sausage|interface\\inv_food","host")
+check(#audio==heard+1,"old stereo UI key rejected")
+receive("920000|guitar|music\\guitar_4","host")
+local starts=#callback_events
+local playing=audio[#audio]
+receive("920000|guitar|music\\guitar_4","host")
+receive("920000|stop|","host")
+receive("920000|guitar|music\\guitar_4","host")
+check(#callback_events==starts and not playing.played,"duplicate and delayed start after stop stay silent")
+receive("930000|stop|","host")
+receive("930000|guitar|music\\guitar_4","host")
+check(#callback_events==starts,"stop before delayed start is final")
+local spec=motion.choose("guitar","music\\guitar_4")
+check(motion.start(actor,spec),"local callback setup")
+local local_track=audio[#audio]
+trio_actions_sync.begin(spec)
+check(local_track.mode==sound_object.s2d and callback_events[#callback_events].id==1
+    and callback_events[#callback_events].sender=="local" and #callback_events==starts+1,"performer has one local 2D track and callback")
+motion.stop(actor)
+check(not local_track.played,"local stop works without network finish")
+local remote=callback_events[starts]
+check(remote.id==2 and remote.sender=="host" and remote.stamp=="920000"
+    and remote.track=="music\\guitar_4","remote callback has resolved performer and selected track")
+local heard, announced=#audio,#callback_events
+peer_id=1
+receive("940000|guitar|music\\guitar_4","host")
+check(#audio==heard and #callback_events==announced,"self ID reflection has no audio or callback")
+peer_id=4
+receive("10|guitar|music\\guitar_4","host")
+check(#audio==heard+1 and callback_events[#callback_events].id==4,"reconnected avatar accepts reset sender clock")
+receive("10|stop|","host")
+advance(42001)
+receive("1|guitar|music\\guitar_4","host")
+check(#audio==heard+2,"sender stamp memory expires")
+local before=#events
+trio_actions_sync.finish(motion.choose("smoke"),false)
+check(#events==before,"silent action has no audio stop packet")
+print("PASS "..checks.." action, cancellation, spatial and callback checks")

@@ -3,11 +3,15 @@
 -- Durations come from the active xrRazom OMF, frames / 30 fps, speed 1.
 local attachment_name = "trio_actions_prop"
 local active
+local last_stamp = 0
+
+-- Declared while scripts load, before consumers register their on_game_start.
+axr_main.callback_add("trio_guitar_start")
 local ids = {"vodka", "sausage", "bread", "energy", "guitar", "smoke", "pda"}
 local actions = {
     vodka = {clip="item_4_attack_0", duration=3367, item="vodka", sound="actor\\drink_2"},
-    sausage = {clip="item_1_attack_0", duration=3367, item="kolbasa", sound="interface\\inv_food"},
-    bread = {clip="item_2_attack_0", duration=3367, item="bread", sound="interface\\inv_food"},
+    sausage = {clip="item_1_attack_0", duration=3367, item="kolbasa", sound="interface\\item_usage\\mfs_use_kolbasa", min_distance=1, max_distance=6},
+    bread = {clip="item_2_attack_0", duration=3367, item="bread", sound="interface\\item_usage\\mfs_use_kolbasa", min_distance=1, max_distance=6},
     energy = {clip="item_5_attack_0", duration=3367, item="energy_drink", sound="interface\\item_usage\\drink_soda_use"},
     guitar = {clip="guitar_0", duration=5367, clip_ms=5367, item="guitar_a", loop=true},
     smoke = {clip="item_3_attack_0", duration=19167, item="sigaret_for_nps"},
@@ -83,6 +87,40 @@ local function attach(actor, section)
     end
 end
 
+-- A dedicated mono FDDA bite, not the stereo inventory UI cue. The distance
+-- belongs only to cosmetic eating; it never changes voice or global volume.
+function audible(actor, spec)
+    if not spec.max_distance then return true end
+    return db.actor and actor:position():distance_to_sqr(db.actor:position()) <= spec.max_distance^2
+end
+
+-- Keep a stoppable local 2D handle even when the third-person camera is away.
+-- Remote sounds are explicitly positioned and only mono food receives our range.
+function play_sound(actor, spec, local_listener)
+    local snd = sound_object(spec.sound)
+    local ok, err = pcall(function()
+        if local_listener then
+            snd:play(actor, 0, sound_object.s2d)
+        else
+            snd:play_at_pos(actor, actor:position(), 0, sound_object.s3d)
+            if spec.max_distance then
+                snd.min_distance = spec.min_distance
+                snd.max_distance = spec.max_distance
+            end
+        end
+    end)
+    if not ok then pcall(function() snd:stop() end); error(err, 0) end
+    return snd
+end
+
+-- Host observers and the performer each emit once; no extra network event and
+-- no competing xrr_script_event handler. ID is local to the receiving world.
+function guitar_started(actor, spec, sender)
+    if spec.id ~= "guitar" then return end
+    local ok, err = pcall(SendScriptCallback, "trio_guitar_start", actor:id(), sender, spec.stamp, spec.sound)
+    if not ok then printf("[trio_actions] guitar callback failed: %s", tostring(err)) end
+end
+
 -- Idempotent; touches only the attachment and sound owned by this module.
 function stop(actor)
     local state = active
@@ -101,10 +139,11 @@ function start(actor, spec)
     local ok, err = pcall(function()
         attach(actor, spec.item)
         if spec.sound and spec.sound ~= "" then
-            active.sound = sound_object(spec.sound)
-            active.sound:play(actor, 0, 0)
+            active.sound = play_sound(actor, spec, true)
         end
     end)
     if not ok then stop(actor); return false, tostring(err) end
+    last_stamp = math.max(time_global(), last_stamp + 1)
+    spec.stamp = tostring(last_stamp)
     return true
 end
