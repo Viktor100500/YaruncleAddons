@@ -95,4 +95,6 @@
   <string id="st_trio_craft_candidate_hint"><text>Подсветите экземпляр для прогноза. Кнопка выбора закрепит его ID.</text></string>
   <string id="st_trio_craft_dit_key"><text>Удерживайте левый Alt при нажатии «Разобрать» (клавиша подтверждения DIT).</text></string>
   <string id="st_trio_craft_outputs_per_round"><text>Выход компонента за успешный бросок одного патрона</text></string>
+  <string id="st_trio_craft_spent_selection"><text>Материалы списаны. Выберите отмеченный компонент заново.</text></string>
+  <string id="st_trio_craft_spent_detail"><text>Материалы списаны. Для следующего создания выберите заново:</text></string>
 </string_table>

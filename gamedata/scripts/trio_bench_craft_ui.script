@@ -95,12 +95,34 @@ function init(w)
     w:AddCallback("bench_back",ui_events.BUTTON_CLICKED,function() close(w) end,w)
     s.panel:Show(false)
 end
+function spent_hint(w)
+    local names={}
+    for n=1,4 do
+        local sec=w._bench_reselect and w._bench_reselect[n]
+        if sec then names[#names+1]=ui_item.get_sec_name(sec) end
+    end
+    return tr("spent_detail").." "..table.concat(names,", ")
+end
 function paint(w)
     local s=w._bench_ui
     if not s then return end
     local recipe=w._bench_recipe
     for n,b in ipairs(s.hit) do b:Show(recipe and recipe[n]~=nil and w.itm_b[n]:IsShown() or false) end
+    s.name_colors=s.name_colors or {}
+    for n=1,4 do
+        local name=w.itm_name and w.itm_name[n]
+        local component=recipe and recipe[n]
+        if name then
+            local needed=component and w._bench_reselect and w._bench_reselect[n]
+            if needed then
+                if s.name_colors[n]==nil then s.name_colors[n]=name:GetTextColor() end
+                name:SetTextColor(GetARGB(255,235,195,100))
+            elseif s.name_colors[n] then name:SetTextColor(s.name_colors[n]);s.name_colors[n]=nil end
+            if component then name:SetText((needed and "[!] " or "")..ui_item.get_sec_name(component[1])) end
+        end
+    end
     if w._bench_tx then s.preview:SetText(tr("pending")); return end
+    if w._bench_reason=="spent_selection" then s.preview:SetText(tr("spent_selection")); return end
     if w._bench_reason then s.preview:SetText(preview_text(w).."\\n"..tr(w._bench_reason)); return end
     local p=w._bench_plan
     if not p or not recipe then s.preview:SetText(""); return end
@@ -157,7 +179,7 @@ function open(w,n,disassemble,ammo_only)
     s.choose:Enable(false); s.breakdown:Enable(false)
     s.mode:Show(n~=nil)
     s.mode:TextControl():SetText(tr(disassemble and "instances" or "sources"))
-    s.preview_panel:SetText(tr("current_plan").." "..preview_text(w))
+    s.preview_panel:SetText(w._bench_reselect and spent_hint(w) or tr("current_plan").." "..preview_text(w))
     s.candidate:SetText(disassemble and "" or tr("candidate_hint"))
     s.panel:Show(true); enable_native(w,false)
 end
@@ -172,6 +194,9 @@ function detail(w)
         local pins={}
         for n,rows in pairs(w._bench_pins) do pins[n]=rows end
         local keep,unpin=choice(w,r); pins[s.row]=keep
+        for n in pairs(w._bench_reselect or {}) do
+            if n~=s.row then s.candidate:SetText(spent_hint(w));s.detail:SetText(describe(r));return end
+        end
         local p,reason=trio_bench_craft_logic.plan(w._bench_inv,w._bench_recipe,pins)
         s.candidate:SetText(tr(unpin and "candidate_unpin" or "candidate_plan").." "..(p and preview_text(w,p) or tr(reason or "changed")))
         s.detail:SetText(describe(r).."\\n"..tr("select_instance")); return
@@ -193,6 +218,12 @@ function choose(w)
     if not r or s.disassemble or w._bench_tx then return end
     local keep=choice(w,r)
     w._bench_pins[s.row]=keep
+    if w._bench_reselect then
+        for _,pin in ipairs(keep) do
+            if pin.id==r.id then w._bench_reselect[s.row]=nil;break end
+        end
+        if next(w._bench_reselect)==nil then w._bench_reselect,w._bench_reselect_key=nil,nil end
+    end
     zzzzzzzzzz_trio_bench_craft.refresh(w)
     open(w,s.row,false)
 end

@@ -20,7 +20,11 @@ local actor={id=function() return 0 end,alive=function() return true end}
 function actor:iterate_inventory(f) for _,o in pairs(world) do if o.sec and o.owner==0 and not o.hidden then f(self,o) end end end
 function actor:iterate_belt(f) for _,o in pairs(world) do if o.belt then f(self,o) end end end
 world[0]=actor; db={actor=actor}
-local function box(id) world[id]={id=function() return id end} end
+local function box(id)
+ world[id]={id=function() return id end,iterate_inventory_box=function(_,f)
+  for _,o in pairs(world) do if o.sec and o.owner==id then f(nil,o) end end
+ end}
+end
 local function object(id,sec,c,owner,uses,rounds)
  local o={sec=sec,c=c or 1,owner=owner or 0,uses=uses,rounds=rounds}
  function o:id() return id end
@@ -402,20 +406,21 @@ local file=assert(io.open(root..'/GAMMA/mods/471- Craft From Stashes - tetrider/
 local source=file:read('*a');file:close()
 local update=assert(source:match('(function ui_workshop.UIWorkshopCraft:UpdateItem.-)%-%- Monkey patch UIWorkshopUpgrade'))
 local warning
-local gate_env=setmetatable({ui_workshop={UIWorkshopCraft={}},SetTip=function(_,key) warning=key end},{__index=_G})
+local gate_env=setmetatable({ui_workshop={UIWorkshopCraft={}},SetTip=function(intro,key,_,_,_,info) warning=key;if info then info:SetText(key or intro or "") end end},{__index=_G})
 setfenv(assert(loadstring(update)),gate_env)()
-local function native_window()
+local function native_window(custom)
  ui_workshop.workshop_toolkits=real_sections;native_env.workshop_toolkits=real_sections
  utils_obj={play_sound=noop};utils_xml={set_icon=noop};GetARGB=function() return 0 end
  local function widget()
-  return {Show=noop,SetText=noop,SetTextColor=noop,Enable=function(s,v) s.enabled=v end}
+  return {color=42,Show=noop,SetText=function(s,v) s.text=v end,GetText=function(s) return s.text end,
+   SetTextColor=function(s,v) s.color=v end,GetTextColor=function(s) return s.color end,Enable=function(s,v) s.enabled=v end}
  end
- local r={sec='ammo_out',tool=5,rsp='ammo_recipe'}
+ local r=custom or {sec='ammo_out',tool=5,rsp='ammo_recipe'};r.rsp=r.rsp or 'ammo_recipe'
  local w=setmetatable({owner={stashId=90,toolkits_state={[5]=false}},toolkits_workshop={},toolkits_state={[5]=false},
-  recipes={[1]={[1]=r}},recipes_items={ammo_recipe=true},last_type=1,last_idx=1,_bench_ui={open=false},_bench_pins={},
+  recipes={[1]={[1]=r}},recipes_items={[r.rsp]=true},last_type=1,last_idx=1,_bench_ui={open=false},_bench_pins={},
   CC={list={cell={{flags={info=1}}},scroll_pos=17,Scroll_SetPos=function(s,p) s.scroll_pos=p end}},
-  UpdateItem=gate_env.ui_workshop.UIWorkshopCraft.UpdateItem,btn_craft=widget(),IsShown=function() return true end}, {__index=ui_workshop.UIWorkshopCraft})
- for _,k in ipairs({'itm_line','itm_b','itm_name','itm_num','itm_ico','itm_line_c'}) do w[k]={} for n=1,4 do w[k][n]=widget() end end
+  UpdateItem=gate_env.ui_workshop.UIWorkshopCraft.UpdateItem,btn_craft=widget(),info_text=widget(),IsShown=function() return true end}, {__index=ui_workshop.UIWorkshopCraft})
+ for _,k in ipairs({'itm_line','itm_b','itm_name','itm_num','itm_ico','itm_ico_temp','itm_line_c'}) do w[k]={} for n=1,4 do w[k][n]=widget() end end
  for _,k in ipairs({'cap_components','itm_line_r1','itm_line_r3','itm_b_r','itm_name_r','itm_num_r','itm_ico_r','itm_ico_temp_r','cap_r','itm_name_t','itm_b_t','itm_ico_t','itm_ico_temp_t'}) do w[k]=widget() end
  return w
 end
@@ -566,4 +571,76 @@ pass('callback access or window errors delegate safely then reject only our tran
   assert(not w._bench_tx and w._bench_reason=='changed' and #outputs==0 and #debits==0)
  end
 end)
-print('44 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')
+-- Exercise real native selection + UpdateItem + GAR delayed UpdateUi together.
+local message_ui=env(work..'trio_bench_craft_ui.script')
+trio_bench_craft_ui.paint=message_ui.paint;trio_bench_craft_ui.spent_hint=message_ui.spent_hint
+zzzzzzzzzz_trio_bench_craft=hook
+local function post_window(r,pins)
+ local w=native_window(r);w.toolkits_workshop[r.tool]=true
+ local function text() return {SetText=function(s,v) s.text=v end,Show=noop} end
+ w._bench_ui.hit={};w._bench_ui.preview=text();w._bench_ui.preview_panel=text();w._bench_ui.candidate=text();w._bench_ui.detail=text()
+ w._bench_ui.panel={Show=noop};w._bench_ui.choose={Enable=noop};w._bench_ui.breakdown={Enable=noop}
+ gate_env.IterateStashesInRange=function(f,_,excluded) for _,id in ipairs({90,91}) do if id~=excluded then world[id]:iterate_inventory_box(f) end end end
+ w:On_CC_Mouse1('list',1)
+ if pins then w._bench_pins=pins;hook.refresh(w) end
+ w.last_cont='list'
+ local queue={}
+ CreateTimeEvent=function(_,_,_,f,...) local args={...};queue[#queue+1]=function() return f(unpack(args)) end end
+ return w,queue
+end
+local function pick(w,row,id)
+ w._bench_inv=logic.scan(90);local s=w._bench_ui;s.row=row;s.disassemble=false;s.open=true;s.rows={assert(w._bench_inv.items[id])}
+ s.list={GetSelectedItem=function() return {idx=1} end}
+ message_ui.open=function() end -- UI-only reconstruction; real choose/refresh/close remain exercised.
+ message_ui.choose(w);message_ui.close(w)
+end
+pass('own selected 67 percent debit resets only used pins and survives long real refresh without false donor preview',function()
+ object(1,'meat',.94);object(2,'meat',.67);object(3,'meat',.35);object(4,'rag');object(5,'rag')
+ local inv=logic.scan(90)
+ local w,q=post_window(recipe('twist',{'meat',1},{'rag',1}),{[1]={inv.items[2]}})
+ w:Craft();assert(not world[2] and world[1] and world[3]);near(outputs[1].data.cond,.67)
+ assert(w._bench_reselect[1]=='meat' and next(w._bench_pins)==nil and not w._bench_plan and not w.btn_craft.enabled)
+ w:Craft();assert(#outputs==1 and #q==1)
+ clock=5000;q[1]();q[1]() -- delayed and duplicate callback must not create another item
+ assert(w.craft_allow_r and w._bench_reason=='spent_selection' and not w.btn_craft.enabled and #outputs==1)
+ assert(w._bench_ui.preview.text:find('spent_selection',1,true) and not w._bench_ui.preview.text:find('94',1,true))
+ assert(w.info_text.text:find('spent_detail',1,true) and w.info_text.text:find('meat',1,true))
+ assert(w.itm_name[1].text=='[!] meat')
+ w:On_CC_Mouse1('list',1);assert(w._bench_reason=='spent_selection')
+ pick(w,2,5);assert(w._bench_reselect[1]=='meat' and not w.btn_craft.enabled)
+ pick(w,1,1);assert(not w._bench_reselect and not w._bench_reason and w.btn_craft.enabled and #outputs==1)
+ assert(w.itm_name[1].text=='meat' and w.itm_name[1].color==42)
+ q[1]();assert(w._bench_pins[1][1].id==1 and not w._bench_reason and #outputs==1)
+end)
+pass('own consumed manual ID with empty remainder stays an explicit selection barrier and allows missing-material path',function()
+ object(1,'casings',1,0,nil,15)
+ local inv=logic.scan(90);local w,q=post_window(recipe('ammo_out',{'casings',1}),{[1]={inv.items[1]}})
+ w:Craft();clock=5000;q[1]()
+ assert(w._bench_reason=='spent_selection' and w._bench_plan.missing and w._bench_plan.rows[1].paid==0 and not w.btn_craft.enabled)
+ assert(w._bench_reselect[1]=='casings' and next(w._bench_pins)==nil and #outputs==1)
+end)
+pass('automatic plans including empty pin rows gain no manual barrier after native delayed refresh',function()
+ object(1,'drug',1,0,5)
+ local w,q=post_window(recipe('rag',{'drug',1}),{[1]={}})
+ w:Craft();assert(world[1].uses==4 and w._bench_done and not w._bench_reselect)
+ w:Craft();assert(#outputs==1);clock=5000;q[1]()
+ assert(not w._bench_reason and not w._bench_done and w.btn_craft.enabled and w._bench_plan.cost[1].stock==4)
+ reset();object(1,'rag');w,q=post_window(recipe('rag',{'rag',1}),{})
+ w:Craft();q[1]();assert(w._bench_reason=='missing' and not w._bench_reselect and not w.btn_craft.enabled)
+end)
+pass('foreign loss of selected 67 percent remains changed through real refresh and never substitutes 94 percent',function()
+ object(1,'meat',.94);object(2,'meat',.67);object(3,'meat',.35)
+ local inv=logic.scan(90);local w=post_window(recipe('twist',{'meat',1}),{[1]={inv.items[2]}})
+ world[2]=nil;w:Craft();assert(w._bench_reason=='changed' and not w._bench_reselect and #outputs==0)
+ clock=5000;w:UpdateUi();assert(w._bench_reason=='changed' and w._bench_pins[1][1].id==2 and world[1] and world[3])
+end)
+pass('list rebuild clears visual hint and colors but does not unlock the same spent recipe',function()
+ object(1,'meat',.67);object(2,'meat',.94)
+ local inv=logic.scan(90);local w,q=post_window(recipe('twist',{'meat',1}),{[1]={inv.items[1]}})
+ w:Craft();q[1]();assert(w.itm_name[1].color~=42)
+ w:ListItems();assert(not w._bench_recipe and not w._bench_reason and w._bench_ui.preview.text=='' and w.itm_name[1].color==42)
+ w:On_CC_Mouse1('list',1);assert(w._bench_reason=='spent_selection' and not w.btn_craft.enabled)
+ w.recipes[1][2]={sec='rag',tool=1,rsp='ammo_recipe'};w.CC.list.cell[2]={flags={info=2}}
+ w:On_CC_Mouse1('list',2);assert(not w._bench_reselect and not w._bench_reason and w.btn_craft.enabled)
+end)
+print('49 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')

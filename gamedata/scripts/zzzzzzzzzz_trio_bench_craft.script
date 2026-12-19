@@ -42,6 +42,7 @@ end
 local function notice(w,reason)
     w._bench_reason=reason
     if reason then w.btn_craft:Enable(false) end
+    if reason=="spent_selection" and w.info_text then w.info_text:SetText(trio_bench_craft_ui.spent_hint(w)) end
     trio_bench_craft_ui.paint(w)
 end
 local function toolkit_snapshot(w)
@@ -53,7 +54,10 @@ local function build(w,inv)
     local recipe=w.recipes[w.last_type] and w.recipes[w.last_type][w.selected_index]
     if not recipe then return end
     local key=tostring(w.last_type)..":"..tostring(w.selected_index)
-    if key~=w._bench_key then w._bench_pins={}; w._bench_key=key end
+    if key~=w._bench_key then
+        w._bench_pins={}; w._bench_key=key
+        if key~=w._bench_reselect_key then w._bench_reselect,w._bench_reselect_key=nil,nil end
+    end
     w._bench_recipe=recipe
     w._bench_inv=inv or toolkit_snapshot(w)
     local p,reason=trio_bench_craft_logic.plan(w._bench_inv,recipe,w._bench_pins)
@@ -61,6 +65,7 @@ local function build(w,inv)
     w._bench_done=nil
     if not reason and p.missing then reason="missing" end
     if not reason and not w.toolkits_state[recipe.tool] then reason="workshop_tool" end
+    if w._bench_reselect then reason="spent_selection" end
     if not create then reason="handler" end
     notice(w,reason)
     if w._bench_ui.open then w.btn_craft:Enable(false) end
@@ -257,13 +262,26 @@ local function poll(w)
         w._bench_ui.breakdown:Enable(false)
         w._bench_recheck=time_continual()+3400
     else
-        notice(w,nil)
+        -- A successful own debit invalidates the input stamps, not the user's
+        -- trust in them. Never reinterpret consumed pins as a foreign loss.
+        w._bench_pins={}; w._bench_plan=nil
+        if next(tx.manual_rows) then
+            w._bench_reselect=tx.manual_rows
+            w._bench_reselect_key=tostring(tx.recipe_type)..":"..tostring(tx.recipe_index)
+            notice(w,"spent_selection")
+        else notice(w,nil) end
     end
 end
 local function begin(w,plan,extra)
     if w._bench_tx or not plan or not role() then return end
     local tx={actor=db.actor:id(),stash=stash(w),level=level.name(),role=role(),plan=plan,moved={},
         recipe_key=recipe_key(w._bench_recipe),recipe_type=w.last_type,recipe_index=w.selected_index}
+    tx.manual_rows={}
+    if not (extra and extra.disassemble) then
+        for n,pins in pairs(w._bench_pins or {}) do
+            if #pins>0 then tx.manual_rows[n]=plan.recipe[n][1] end
+        end
+    end
     for k,v in pairs(extra or {}) do tx[k]=v end
     w._bench_tx=tx
     w.btn_craft:Enable(false)
@@ -312,7 +330,7 @@ function on_game_start()
     function cls:InitControls(x,y) native.init(self,x,y); trio_bench_craft_ui.init(self); self._bench_pins={} end
     function cls:ListItems(...)
         clear_tx(self); self._bench_key=nil
-        self._bench_pins={}; self._bench_plan=nil; self._bench_recipe=nil
+        self._bench_pins={}; self._bench_plan=nil; self._bench_recipe=nil; self._bench_reason=nil
         self.craft_item_r,self.craft_allow_r,self.selected_index=nil,nil,nil
         if self.ShowComponents then self:ShowComponents(false) end
         trio_bench_craft_ui.paint(self)
@@ -326,11 +344,11 @@ function on_game_start()
         return true
     end
     function cls:Reset(...)
-        clear_tx(self); self._bench_key=nil; trio_bench_craft_ui.reset(self)
+        clear_tx(self); self._bench_key=nil; self._bench_reselect,self._bench_reselect_key=nil,nil; trio_bench_craft_ui.reset(self)
         return native.reset(self,...)
     end
     function cls:Close(...)
-        clear_tx(self); trio_bench_craft_ui.close(self)
+        clear_tx(self); self._bench_reselect,self._bench_reselect_key=nil,nil; trio_bench_craft_ui.close(self)
         return native.close(self,...)
     end
     function cls:Update(...)

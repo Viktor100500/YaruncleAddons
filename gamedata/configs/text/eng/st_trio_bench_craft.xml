@@ -95,4 +95,6 @@
   <string id="st_trio_craft_candidate_hint"><text>Highlight an instance to preview its result. Confirm selects the ID.</text></string>
   <string id="st_trio_craft_dit_key"><text>Hold Left Alt while clicking Disassemble (active DIT confirmation key).</text></string>
   <string id="st_trio_craft_outputs_per_round"><text>Amount per successful roll, for each round and component</text></string>
+  <string id="st_trio_craft_spent_selection"><text>Inputs spent. Select the marked ingredient again.</text></string>
+  <string id="st_trio_craft_spent_detail"><text>Inputs spent. For the next craft, select these ingredients again:</text></string>
 </string_table>
