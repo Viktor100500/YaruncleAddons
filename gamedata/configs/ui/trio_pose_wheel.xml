@@ -4,6 +4,11 @@
         <texture>ui_qaw_wheel_bg</texture>
     </bg>
 
+    <!-- One extra copy of the stock translucent ring; empty centre stays clear. -->
+    <ring_shade x="0" y="0" width="426" height="426" stretch="1">
+        <texture>ui_qaw_wheel_bg</texture>
+    </ring_shade>
+
     <cursor x="0" y="0" width="426" height="213" stretch="1">
         <texture>ui_qaw_cursor</texture>
     </cursor>

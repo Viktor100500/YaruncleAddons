@@ -110,14 +110,16 @@ local function attributes(path)
     for k,v in tag:gmatch('([%w_]+)="([^"]*)"') do values[k]=tonumber(v) or v end
     return values
 end
-local function xml_element(path)
+local function xml_element(path,parent)
     local e=element();local a=attributes(path)
-    e.w,e.h=a.width,a.height;e.pos={x=a.x,y=a.y};return e
+    e.w,e.h=a.width,a.height;e.pos={x=a.x,y=a.y};e.path=path;e.parent=parent;e.children={}
+    if parent then parent.children=parent.children or {};parent.children[#parent.children+1]=e end
+    return e
 end
 local xmlobj = {
     ReadAttribute = function(_,path,_,key) return tostring(attributes(path)[key]) end,
-    InitStatic = function(_,path) return xml_element(path) end,
-    InitTextWnd = function(_,path) return xml_element(path) end,
+    InitStatic = function(_,path,parent) return xml_element(path,parent) end,
+    InitTextWnd = function(_,path,parent) return xml_element(path,parent) end,
 }
 
 -- Haru: haru_arm + штатный обработчик Z
@@ -135,7 +137,15 @@ function WheelOption:SetState(s) if s ~= self.state then local p = self.state; s
 function WheelOption:IsState(s) return self.state == s end
 
 local Menu = newclass("UIAdvancedRadialMenu")
-function Menu:__init(xml) self.xml = xmlobj; self.options = {}; self.hovered_idx = 0; self.shown = false end
+function Menu:__init(xml)
+    self.xml=xmlobj;self.options={};self.hovered_idx=0;self.shown=false;self.children={}
+    -- The real Haru base creates bg before cursor, with X aspect correction.
+    self.bg=xmlobj:InitStatic('bg',self)
+    local ratio=(G.device().height/G.device().width)/.75
+    self.bg:SetWndSize(G.vector2():set(self.bg:GetWidth()*ratio,self.bg:GetHeight()))
+    self.bg:SetWndPos(G.vector2():set(512-self.bg:GetWidth()/2,384-self.bg:GetHeight()/2))
+    self.cursor=xmlobj:InitStatic('cursor',self)
+end
 function Menu:AddOption(o) if not o then return false end; self.options[#self.options + 1] = o; o.idx = #self.options; return true end
 function Menu:DrawOptions() for i, o in ipairs(self.options) do o:Draw(0, 0) end end
 function Menu:ShowDialog() self.shown = true end
@@ -171,6 +181,30 @@ end}
 local W=setmetatable({}, {__index=G})
 setfenv(assert(loadfile(base.."gamedata/scripts/trio_pose_wheel.script")),W)()
 W.on_game_start()
+if arg and arg[1]=="--shade" then
+    local texture=assert(layout_xml:match('<ring_shade[^>]*>%s*<texture>(.-)</texture>'))
+    check('stock ring texture reused',texture=='ui_qaw_wheel_bg')
+    for _,size in ipairs({{1280,800},{1920,1080}}) do
+        G.device=function() return {width=size[1],height=size[2]} end
+        check('shade open '..size[1],W.open_wheel())
+        local w=W.GUI;local shade=w.ring_shade;local bg=w.bg
+        check('shade belongs to bg '..size[1],shade.parent==bg and #bg.children==1)
+        check('shade local origin '..size[1],shade:GetWndPos().x==0 and shade:GetWndPos().y==0)
+        check('shade uses already scaled bg size '..size[1],shade:GetWidth()==bg:GetWidth() and shade:GetHeight()==bg:GetHeight())
+        check('root order keeps cursor and text above shade '..size[1],w.children[1]==bg and w.children[2]==w.cursor and w.children[3]==w.title)
+        for _,category in ipairs(C.categories()) do
+            w:SetPage(category.id);w:SetPage(nil)
+            check('page change retains only one shade '..category.id..' '..size[1],w.ring_shade==shade and #bg.children==1)
+        end
+        w:Close()
+        check('shade closes with owning wheel '..size[1],not W.GUI and not w:IsShown())
+        check('fresh wheel opens '..size[1],W.open_wheel())
+        check('fresh wheel owns one shade '..size[1],W.GUI.ring_shade~=shade and #W.GUI.bg.children==1)
+        W.close_wheel()
+    end
+    print(string.format('%s: %d/%d targeted ring shade checks (mock matches Haru bg/cursor ownership; no game)',fails==0 and 'PASS' or 'FAIL',total-fails,total))
+    os.exit(fails==0 and 0 or 1)
+end
 if arg and arg[1]=="--layout" then
     local title,label,hover,bg=attributes('title'),attributes('label'),attributes('hover_bg'),attributes('bg')
     local function overlaps(a,b)

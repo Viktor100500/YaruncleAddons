@@ -63,6 +63,11 @@ local function ensure_classes()
     class "TrioPoseWheel" (haru_arm.UIAdvancedRadialMenu)
     function TrioPoseWheel:__init(xml) super(xml)
         self.closed = false
+        -- Child of bg: darken its ring before the root cursor, highlights and text.
+        -- bg already has Haru's aspect correction; do not scale this copy again.
+        self.ring_shade = self.xml:InitStatic("ring_shade", self.bg)
+        self.ring_shade:SetWndPos(vector2():set(0, 0))
+        self.ring_shade:SetWndSize(vector2():set(self.bg:GetWidth(), self.bg:GetHeight()))
         self.title = scaled(self.xml, "TextWnd", "title", self)
         -- Centre horizontally; keep the vertical clearance declared by the XML.
         self.title:SetWndPos(vector2():set(512-self.title:GetWidth()/2, self.title:GetWndPos().y))
