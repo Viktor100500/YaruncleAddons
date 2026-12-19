@@ -410,6 +410,7 @@ function commit(inv,plan)
     end
     plan.used=true -- a repeated click/callback can never spend this plan twice
     local undo={}
+    local released_any=false
     local target=objects[plan.target.id]
     local target_before=target:condition()
     local success=pcall(function()
@@ -456,7 +457,7 @@ function commit(inv,plan)
                 local c=debit.cost
                 if c.removed and c.unit==unit then
                     assert(alife_release(objects[c.id])==true,"release refused")
-                    debit.released=true
+                    debit.released=true;released_any=true
                 end
             end
         end
@@ -493,7 +494,7 @@ function commit(inv,plan)
                 end)
             end
         end
-        return false,"error"
+        return false,released_any and "partial_error" or "error"
     end
     -- This native post-effect follows an accepted battery deletion. A throw
     -- cannot turn it into a failed/retryable debit or recreate the spent cell.

@@ -209,7 +209,8 @@ end)
 pass("release refused cannot improve target or spend bonus",function()
     reset(nil,1); local v=preview(); move(v.plan)
     local old=alife_release; alife_release=function() return false end
-    assert(not service.commit(service.scan(90),v.plan)); near(world[1].c,.82)
+    local ok,reason=service.commit(service.scan(90),v.plan)
+    assert(not ok and reason=="error");near(world[1].c,.82)
     assert(world[4] and world[2].uses==1 and world[3].uses==2)
     alife_release=old
 end)
@@ -492,7 +493,8 @@ end)
 pass("accepted material deletion is never recreated after exhausted tool refusal",function()
     reset(nil,1);local v=preview();move(v.plan)
     local old=alife_release;alife_release=function(o) if o:id()==2 then return false end return old(o) end
-    assert(not service.commit(service.scan(90),v.plan))
+    local ok,reason=service.commit(service.scan(90),v.plan)
+    assert(not ok and reason=="partial_error")
     assert(world[2].uses==1 and not world[4] and #debits==1);near(world[1].c,.82)
     assert(not service.commit(service.scan(90),v.plan));assert(#debits==1)
     alife_release=old
