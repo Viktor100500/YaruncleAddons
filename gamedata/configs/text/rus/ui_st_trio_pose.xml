@@ -4,10 +4,10 @@
         <text>YaruncleAddons</text>
     </string>
     <string id="ui_mcm_trio_pose_keybind">
-        <text>Клавиша сесть / встать</text>
+        <text>Клавиша поз</text>
     </string>
     <string id="ui_mcm_trio_pose_keybind_desc">
-        <text>Усаживает персонажа на землю; повторное нажатие или движение поднимает. Только в кооперативной сессии.</text>
+        <text>Короткое нажатие — сесть или встать. Удержание — круг категорий и поз. Движение поднимает. Только в кооперативной сессии.</text>
     </string>
     <string id="st_trio_pose_no_session">
         <text>Сидеть можно только в кооперативной сессии.</text>
@@ -29,5 +29,92 @@
     </string>
     <string id="st_trio_pose_no_motion">
         <text>Анимация сидения недоступна.</text>
+    </string>
+    <string id="trio_pose_cat_sit">
+        <text>На корточках</text>
+    </string>
+    <string id="trio_pose_cat_sit_knee">
+        <text>Поджав ногу</text>
+    </string>
+    <string id="trio_pose_cat_sit_ass">
+        <text>Подняв колени</text>
+    </string>
+    <string id="trio_pose_cat_standing">
+        <text>Стоя</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_0">
+        <text>Спокойно</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_1">
+        <text>Выпрямляться</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_2">
+        <text>Наклоняться</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_3">
+        <text>Долгая пауза</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_0">
+        <text>Спокойно</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_1">
+        <text>Шевелиться</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_2">
+        <text>Отклоняться</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_3">
+        <text>Пауза</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_0">
+        <text>Спокойно</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_1">
+        <text>Шевелиться</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_2">
+        <text>Покачиваться</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_3">
+        <text>Пауза</text>
+    </string>
+    <string id="trio_pose_name_idle_0_idle_2">
+        <text>Переминаться</text>
+    </string>
+    <string id="trio_pose_name_idle_0_idle_4">
+        <text>Ожидать</text>
+    </string>
+    <string id="trio_pose_name_drunk_idle_0">
+        <text>Пошатываться</text>
+    </string>
+    <string id="trio_pose_cat_rest">
+        <text>Отдыхать</text>
+    </string>
+    <string id="trio_pose_name_drink_idle_9">
+        <text>Расслабиться</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_0">
+        <text>Лечь на бок</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_2">
+        <text>Дремать сидя</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_3">
+        <text>Клевать носом</text>
+    </string>
+    <string id="trio_pose_wheel_title">
+        <text>Выберите позу</text>
+    </string>
+    <string id="trio_pose_wheel_back">
+        <text>Назад</text>
+    </string>
+    <string id="trio_pose_wheel_cancel">
+        <text>Отмена</text>
+    </string>
+    <string id="trio_pose_wheel_help">
+        <text>ЛКМ — выбрать   |   Esc / ПКМ — отмена</text>
+    </string>
+    <string id="trio_pose_wheel_unavailable">
+        <text>Сейчас принять эту позу нельзя.</text>
     </string>
 </string_table>

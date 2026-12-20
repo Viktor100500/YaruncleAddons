@@ -107,7 +107,7 @@ end
 -- (c.enter is optional and falls back to idle). Returns true, or false + reason.
 function play_local(c, phase)
     c = c or clips()
-    phase = phase or (c.enter and "enter" or "idle")
+    phase = phase or (c.enter_before and "enter_before" or c.enter and "enter" or "idle")
     local name = c[phase]
     if not name then return false, "no clip for " .. tostring(phase) end
     local ok, err = play(name)
@@ -118,29 +118,37 @@ end
 
 -- Call it from a periodic update: enter -> idle after the in clip, idle replayed when it ends
 -- (a stop-at-end clip would freeze on its last frame). Returns the running phase or nil.
-function tick_local(c)
+function tick_local(c, controlled)
     local s = loc
     if not s then return nil end
     c = c or clips()
     local age = now_ms() - s.t0
-    if s.phase == "enter" then
+    -- Shared lifecycle owns phase timing; only idle repetition is local.
+    if controlled and s.phase ~= "idle" then return s.phase end
+    if s.phase == "enter_before" then
+        if age >= c.enter_before_sec * 1000 - TICK_SLACK_MS then play_local(c, "enter") end
+    elseif s.phase == "enter" then
         if age >= (c.enter_sec or ENTER_SEC) * 1000 - TICK_SLACK_MS then play_local(c, "idle") end
     elseif s.phase == "idle" then
         if age >= (c.idle_sec or IDLE_SEC) * 1000 - TICK_SLACK_MS then play_local(c, "idle") end
     elseif s.phase == "exit" then
-        if age >= (c.exit_sec or EXIT_SEC) * 1000 then loc = nil end
+        if age >= (c.exit_sec or EXIT_SEC) * 1000 then
+            if c.exit_after then play_local(c, "exit_after") else loc = nil end
+        end
+    elseif s.phase == "exit_after" then
+        if age >= c.exit_after_sec * 1000 then loc = nil end
     end
     return loc and loc.phase or nil
 end
 
 -- Play the out clip on the local body and forget the pose. Safe to repeat.
-function stop_local(c)
+function stop_local(c, phase)
     local s = loc
     if not s then return false end
-    if s.phase == "exit" then return true end
+    if s.phase == "exit" or s.phase == "exit_after" then return true end
     c = c or clips()
     local ok = true
-    if c.exit then ok = play_local(c, "exit") end
+    if c.exit then ok = play_local(c, phase or "exit") end
     if not ok then loc = nil end
     return ok
 end

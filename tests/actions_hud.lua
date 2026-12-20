@@ -22,6 +22,8 @@ m.trio_pose={ground_idle=function() return sitting end,action_ids=function() ret
 play_action=function(id) played[#played+1]=id;sitting=false;return true end}
 local function wnd()
  local w={}; for _,k in ipairs{'SetWndRect','SetWndSize','SetTextureRect','SetStretchTexture','InitTexture','SetText'} do w[k]=function() end end
+ w.SetWndSize=function(self,p) self.w,self.h=p.x,p.y end
+ w.SetText=function(self,text) self.text=text end
  w.Show=function(self,shown) self.visible=shown end
  w.SetWndPos=function(self,p) self.x,self.y=p.x,p.y end
  return w
@@ -99,5 +101,52 @@ for _,res in ipairs{{1920,1080},{1280,800}} do
  check('rendered pointer matches hit-test '..wh.width,m.HUD.cursor.visible and m.HUD.cursor.x==cx and m.HUD.cursor.y==cy)
  point(0,0);event('on_before_key_release',100)
  print(string.format('%dx%d: panel pixels x=%.2f y=%.2f w=%.2f h=%.2f; 4+3 buttons',wh.width,wh.height,g.x*wh.width/1024,g.y*wh.height/768,g.w*wh.width/1024,g.h*wh.height/768))
+end
+-- Read the actual two localizations (Russian is CP1251, as passed to the game).
+local translations={}
+for _,lang in ipairs{'rus','eng'} do
+ local file=assert(io.open('gamedata/configs/text/'..lang..'/st_trio_actions.xml','rb'))
+ local xml=file:read('*a');file:close();translations[lang]={}
+ for id,text in xml:gmatch('<string id="([^"]+)"><text>(.-)</text></string>') do translations[lang][id]=text end
+end
+local all_ids=ids
+for _,res in ipairs{{1280,800},{1920,1080}} do
+ wh.width,wh.height=res[1],res[2]
+ for _,lang in ipairs{'rus','eng'} do
+  m.game.translate_string=function(id) return assert(translations[lang][id],id) end
+  for _,count in ipairs{1,7} do
+   m.on_destroy();ids=count==1 and {'smoke'} or all_ids;sitting=true;m.update()
+   local hud=m.HUD;local g=hud.geometry;local ratio=(wh.height/wh.width)/.75
+   local label=wh.width..' '..lang..' '..count
+   -- The accepted seven-action hint box is the minimum text area in both languages.
+   check('hint retains full seven-action width '..label,math.abs(hud.hint.w-432*ratio)<.01)
+   check('panel contains hint '..label,hud.hint.x>=0 and hud.hint.x+hud.hint.w<=g.w)
+   check('general actual localization '..label,hud.hint.text==translations[lang].st_trio_actions_hint)
+   check('panel centered '..label,math.abs(g.x+g.w/2-512)<.01 and #hud.buttons==count)
+   if count==1 then
+    local b=hud.buttons[1]
+    check('one centered button, original click size '..label,math.abs(b.x+b.w/2-512)<.01 and b.w==104*ratio and b.h==36)
+    check('single row height preserved '..label,g.h==71)
+   else
+    check('seven panel geometry unchanged '..label,g.w==440*ratio and g.h==110 and g.x==(1024-440*ratio)/2)
+    for i,b in ipairs(hud.buttons) do
+     local row=math.floor((i-1)/4);local n=math.min(4,7-row*4)
+     check('seven button geometry unchanged '..label..' '..i,b.x==g.x+(6+(4-n)*54+((i-1)%4)*108)*ratio and b.y==g.y+26+row*39 and b.w==104*ratio and b.h==36)
+    end
+   end
+   event('on_before_key_press',100)
+   check('hint outside click targets '..label,m.hovered()==nil)
+   for _,b in ipairs(hud.buttons) do
+    point(b.x+b.w/2,b.y+b.h/2)
+    check('hover actual localization '..label..' '..b.id,m.hovered()==b.id and hud.hint.text==translations[lang]['st_trio_actions_tip_'..b.id])
+   end
+   if count==1 then
+    local b=hud.buttons[1];point(b.x-1,b.y+b.h/2)
+    check('wide background is not a button '..label,m.hovered()==nil)
+   end
+   point(0,0);event('on_before_key_release',100)
+   print(string.format('%dx%d %s %d actions: panel %.2fpx hint %.2fpx button %.2fpx',wh.width,wh.height,lang,count,g.w*wh.width/1024,hud.hint.w*wh.width/1024,hud.buttons[1].w*wh.width/1024))
+  end
+ end
 end
 print('PASS '..total..' HUD checks')
