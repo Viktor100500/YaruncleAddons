@@ -54,7 +54,7 @@ local function capture(cc)
             end
             table.sort(children)
             for _,id in ipairs(children) do ids[#ids+1]=id end
-            local row={ids={},order=#rows+1}
+            local row={ids={},order=#rows+1,info=ci.flags and ci.flags.info}
             for _,id in ipairs(ids) do
                 if not seen[id] then row.ids[#row.ids+1],seen[id]=id,true end
             end
@@ -80,7 +80,7 @@ local function sync_trade(inv,bag,cc,state)
                     ids[#ids+1],seen[id]=id,true
                 end
             end
-            if #ids>0 then rows[#rows+1]={ids=ids,order=#rows+1} end
+            if #ids>0 then rows[#rows+1]={ids=ids,order=#rows+1,info=row.info} end
         end
     end
     append(state.full)
@@ -99,6 +99,32 @@ function transferred(inv,from,to)
     end)
 end
 local function rebuild(cc,rows,weighted)
+    if cc.owner and cc.owner.mode=="trade" and not weighted then
+        -- GAMMA's active Reinit prepares both the kind comparator and its
+        -- matching FindFreeCell. Replaying AddItem alone misses that state.
+        local items,info={},{}
+        for _,row in ipairs(rows) do
+            for _,id in ipairs(row.ids) do
+                local obj=object(id)
+                if obj then
+                    items[#items+1]=obj
+                    info[#items]=row.info
+                end
+            end
+        end
+        local deferred=cc.GetDeferredEnabled
+        local old_add=cc.disable_callback.On_CC_Add
+        -- before_native must expose the complete source to native Refresh in
+        -- this call. Limit synchronous rebuilding to this container/projection;
+        -- ordinary native category resets retain their deferred behaviour.
+        cc.GetDeferredEnabled=function() return false end
+        cc.disable_callback.On_CC_Add=true
+        local ok,err=pcall(cc.Reinit,cc,items,info)
+        cc.GetDeferredEnabled=deferred
+        cc.disable_callback.On_CC_Add=old_add
+        if not ok then error(err,0) end
+        return
+    end
     local method=cc.sort_method
     if weighted then cc.sort_method="sizekind" end
     local old_add=cc.disable_callback.On_CC_Add
@@ -146,7 +172,7 @@ local function project(cc,state)
     if not state.active then restore(cc,state); return end
     local rows={}
     for _,row in ipairs(state.full or {}) do
-        local selected={ids={},order=row.order,mass=0}
+        local selected={ids={},order=row.order,mass=0,info=row.info}
         for _,id in ipairs(row.ids) do
             local obj=object(id)
             if obj and (state.query=="" or predicate(ui_item.get_obj_name(obj),state.query)) then
