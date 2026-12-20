@@ -3,15 +3,18 @@
 -- Native ResetInventories needs after_native only; optional bag limits all hooks.
 local states=setmetatable({}, {__mode="k"})
 local function supported(inv)
-    return inv and (inv.mode=="inventory" or inv.mode=="loot")
+    return inv and (inv.mode=="inventory" or inv.mode=="loot" or inv.mode=="trade")
 end
 local function available(inv,bag)
-    return supported(inv) and (bag=="actor_bag" or (bag=="npc_bag" and inv.mode=="loot"))
+    return supported(inv) and (inv.mode=="trade" and (bag=="actor_trade_bag" or bag=="npc_trade_bag")
+        or inv.mode~="trade" and (bag=="actor_bag" or (bag=="npc_bag" and inv.mode=="loot")))
 end
 local function each_bag(inv,bag,fn)
     if not supported(inv) then return end
-    if not bag or bag=="actor_bag" then fn("actor_bag",inv.CC.actor_bag) end
-    if inv.mode=="loot" and (not bag or bag=="npc_bag") then fn("npc_bag",inv.CC.npc_bag) end
+    local actor=inv.mode=="trade" and "actor_trade_bag" or "actor_bag"
+    local npc=inv.mode=="trade" and "npc_trade_bag" or "npc_bag"
+    if not bag or bag==actor then fn(actor,inv.CC[actor]) end
+    if inv.mode~="inventory" and (not bag or bag==npc) then fn(npc,inv.CC[npc]) end
 end
 local function state_for(inv,bag,create)
     local all=states[inv]
@@ -51,7 +54,7 @@ local function capture(cc)
             end
             table.sort(children)
             for _,id in ipairs(children) do ids[#ids+1]=id end
-            local row={ids={},order=#rows+1}
+            local row={ids={},order=#rows+1,info=ci.flags and ci.flags.info}
             for _,id in ipairs(ids) do
                 if not seen[id] then row.ids[#row.ids+1],seen[id]=id,true end
             end
@@ -60,7 +63,68 @@ local function capture(cc)
     end
     return rows
 end
+-- Trade moves edit the grids immediately, before the next native refresh. Keep
+-- hidden source IDs, drop basket IDs, and merge returns without changing baskets.
+local function sync_trade(inv,bag,cc,state)
+    if inv.mode~="trade" or not state or not state.full then return false end
+    local actor=bag=="actor_trade_bag"
+    local basket=inv.CC[actor and "actor_trade" or "npc_trade"]
+    local owner=actor and db.actor or inv:GetPartner()
+    local allowed=inv:ParseInventory(owner,nil,true)
+    local rows,seen={},{}
+    local function append(source)
+        for _,row in ipairs(source) do
+            local ids={}
+            for _,id in ipairs(row.ids) do
+                if allowed[id] and not basket.indx_id[id] and not seen[id] then
+                    ids[#ids+1],seen[id]=id,true
+                end
+            end
+            if #ids>0 then rows[#rows+1]={ids=ids,order=#rows+1,info=row.info} end
+        end
+    end
+    append(state.full)
+    append(capture(cc))
+    state.full=rows
+    if state.dirty then state.projected=true end
+    return true
+end
+function transferred(inv,from,to)
+    if inv.mode~="trade" then return end
+    each_bag(inv,nil,function(name)
+        if name==from or name==to then
+            local state=state_for(inv,name)
+            if state then state.dirty=true end
+        end
+    end)
+end
 local function rebuild(cc,rows,weighted)
+    if cc.owner and cc.owner.mode=="trade" and not weighted then
+        -- GAMMA's active Reinit prepares both the kind comparator and its
+        -- matching FindFreeCell. Replaying AddItem alone misses that state.
+        local items,info={},{}
+        for _,row in ipairs(rows) do
+            for _,id in ipairs(row.ids) do
+                local obj=object(id)
+                if obj then
+                    items[#items+1]=obj
+                    info[#items]=row.info
+                end
+            end
+        end
+        local deferred=cc.GetDeferredEnabled
+        local old_add=cc.disable_callback.On_CC_Add
+        -- before_native must expose the complete source to native Refresh in
+        -- this call. Limit synchronous rebuilding to this container/projection;
+        -- ordinary native category resets retain their deferred behaviour.
+        cc.GetDeferredEnabled=function() return false end
+        cc.disable_callback.On_CC_Add=true
+        local ok,err=pcall(cc.Reinit,cc,items,info)
+        cc.GetDeferredEnabled=deferred
+        cc.disable_callback.On_CC_Add=old_add
+        if not ok then error(err,0) end
+        return
+    end
     local method=cc.sort_method
     if weighted then cc.sort_method="sizekind" end
     local old_add=cc.disable_callback.On_CC_Add
@@ -105,10 +169,10 @@ local function restore(cc,state)
     return true
 end
 local function project(cc,state)
-    if not state.active then state.projected=false; return end
+    if not state.active then restore(cc,state); return end
     local rows={}
     for _,row in ipairs(state.full or {}) do
-        local selected={ids={},order=row.order,mass=0}
+        local selected={ids={},order=row.order,mass=0,info=row.info}
         for _,id in ipairs(row.ids) do
             local obj=object(id)
             if obj and (state.query=="" or predicate(ui_item.get_obj_name(obj),state.query)) then
@@ -131,7 +195,9 @@ end
 function before_native(inv,bag)
     local changed=false
     each_bag(inv,bag,function(name,cc)
-        if restore(cc,state_for(inv,name)) then changed=true end
+        local state=state_for(inv,name)
+        sync_trade(inv,name,cc,state)
+        if restore(cc,state) then changed=true end
     end)
     return changed
 end
@@ -140,6 +206,7 @@ function after_native(inv,bag)
         local state=state_for(inv,name)
         if not state then return end
         state.projected=false
+        state.dirty=false
         state.waiting=loading(cc)
         state.full=nil
         if state.waiting then return end
@@ -159,9 +226,13 @@ function settle(inv,bag)
     local changed=false
     each_bag(inv,bag,function(name,cc)
         local state=state_for(inv,name)
-        if not state or not state.waiting or loading(cc) then return end
-        state.waiting=false
-        state.full=capture(cc)
+        if not state or loading(cc) then return end
+        if state.dirty and not state.waiting then
+            sync_trade(inv,name,cc,state)
+        elseif state.waiting then
+            state.full=capture(cc)
+        else return end
+        state.dirty,state.waiting=false,false
         project(cc,state)
         changed=true
     end)
@@ -170,10 +241,12 @@ end
 function change(inv,bag,query,weighted)
     if not available(inv,bag) then return false end
     local state=state_for(inv,bag,true)
+    local cc=inv.CC[bag]
+    sync_trade(inv,bag,cc,state)
     query=fold(query)
     weighted=weighted==true
-    if state.query==query and state.weighted==weighted and state.full and not state.waiting then return true end
-    local cc=inv.CC[bag]
+    if state.query==query and state.weighted==weighted and state.full and not state.waiting and not state.dirty then return true end
+    state.dirty=false
     state.query,state.weighted=query,weighted
     state.active=query~="" or weighted
     if loading(cc) then state.waiting=true; return true end
@@ -196,7 +269,9 @@ function counts(inv)
         end
         return n
     end
-    local a,b=state_for(inv,"actor_bag"),state_for(inv,"npc_bag")
-    return count(inv.CC.actor_bag),inv.mode=="loot" and count(inv.CC.npc_bag) or 0,
-        a and a.active or false,inv.mode=="loot" and b and b.active or false
+    local actor=inv.mode=="trade" and "actor_trade_bag" or "actor_bag"
+    local npc=inv.mode=="trade" and "npc_trade_bag" or "npc_bag"
+    local a,b=state_for(inv,actor),state_for(inv,npc)
+    return count(inv.CC[actor]),inv.mode~="inventory" and count(inv.CC[npc]) or 0,
+        a and a.active or false,inv.mode~="inventory" and b and b.active or false
 end

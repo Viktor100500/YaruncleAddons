@@ -1,6 +1,45 @@
 -- The loot grid can reuse the same cell after a stack shrinks.
 local key_state = key_state
 local held_source, held_index
+-- transfer_item queues the host's GE_TRADE events: parent can still be the
+-- source when another stale cell callback arrives. Keep those dispatched IDs
+-- until a real ownership outcome; hiding the dialog is not an acknowledgement.
+local dispatched = {}
+
+local function clear_dispatch(item)
+    if item then dispatched[item:id()] = nil end
+end
+
+local function awaiting_local_move(item)
+    local id = item:id()
+    local move = dispatched[id]
+    if not move then return false end
+    local owner = item:parent()
+    if move.section ~= item:section() or not owner or owner:id() ~= move.source then
+        dispatched[id] = nil
+        return false
+    end
+    return true
+end
+
+local function after_move(source, item, mode, bag)
+    if mode ~= "loot" or bag ~= EDDListType.iDeadBodyBag
+        or not item or not (item:section() == "bolt" or item:section() == "bolt_bullet") then return end
+    -- A peer already has an authoritative in-flight gate. Its refusal clears
+    -- that gate with the item still at the source, so do not add a local veto.
+    if XrrIsConnected and XrrIsConnected() then return end
+    local owner = item:parent()
+    if owner and owner:id() == source then
+        dispatched[item:id()] = {source = source, section = item:section()}
+    end
+end
+
+local function reconcile()
+    for id, move in pairs(dispatched) do
+        local item = level.object_by_id(id)
+        if not item then dispatched[id] = nil else awaiting_local_move(item) end
+    end
+end
 
 local function is_bolt(section)
     return section == "bolt" or section == "bolt_bullet"
@@ -15,7 +54,7 @@ end
 local function check_owner(flags, source, item, mode, bag)
     if mode == "loot" and bag == EDDListType.iDeadBodyBag and item and is_bolt(item:section()) then
         local owner = item:parent()
-        if not owner or owner:id() ~= source then
+        if not owner or owner:id() ~= source or awaiting_local_move(item) then
             flags.ret_value = false
         end
     end
@@ -79,6 +118,10 @@ function on_game_start()
         utils_ui.UICellContainer.On_Hover = hover
     end
     RegisterScriptCallback("ActorMenu_on_item_before_move", check_owner)
+    RegisterScriptCallback("ActorMenu_on_item_after_move", after_move)
+    RegisterScriptCallback("actor_on_update", reconcile)
+    RegisterScriptCallback("actor_on_item_take", clear_dispatch)
+    RegisterScriptCallback("game_object_on_net_destroy", clear_dispatch)
     RegisterScriptCallback("GUI_on_hide", function(name)
         if name == "UIInventory" then released() end
     end)

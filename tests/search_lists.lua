@@ -304,4 +304,198 @@ local ca,cn,fa,fn=search.counts(inv); assert(ca==0 and cn==0 and fa and not fn)
 inv.mode='trade'; local prior=ids(inv.CC.actor_bag)
 assert(not search.change(inv,'actor_bag','other',true))
 assert(ids(inv.CC.actor_bag)==prior)
+-- Trade source projections preserve the native category and never rebuild baskets.
+search.reset(inv);objects={};dimensions={};inv.mode='trade';inv.possible_kind={s_all=true}
+for _,name in ipairs({'actor_trade_bag','npc_trade_bag','actor_trade','npc_trade'}) do inv.CC[name]=cc(inv,name) end
+function in_actor_inv(o) return o.owner==actor end
+function in_npc_inv(npc,o) return o.owner==npc end
+function dup_table(src) local out={};for k,v in pairs(src)do out[k]=v end;return out end
+methods(util_src,'UICellContainer',cc_methods,'TransferItem')
+function cc_methods:RemoveItem(o) self:RemoveItem_byID(o:id()) end
+local old_callback=cc_methods.Callback
+function cc_methods:Callback(name,...)
+    old_callback(self,name,...)
+    if name=='On_CC_Trasfer' then search.transferred(self.owner,...) end
+end
+methods(ui_src,'UIInventory',UIInventory,'TMode_ResetInventories TMode_RefreshInventories On_Sort')
+inv.TMode_ResetInventories=UIInventory.TMode_ResetInventories
+inv.Picker_Toggle=noop
+local selected=1
+inv.sort_btn={}
+for i=1,2 do
+    local b={checked=i==1}
+    function b:GetCheck()return self.checked end
+    function b:SetCheck(v)self.checked=v end
+    inv.sort_btn[i]=b
+end
+function parse_list(_,section)
+    selected=tonumber(section:match('(%d+)$'))
+    return selected==1 and {s_all=true} or {heavy=true}
+end
+local function category(i)
+    inv.sort_btn[i]:SetCheck(true)
+    search.before_native(inv)
+    UIInventory.On_Sort(inv,i) -- ResetInventories(true), then remove both basket ID sets
+    search.after_native(inv)
+end
+local ab,nb,at,nt=inv.CC.actor_trade_bag,inv.CC.npc_trade_bag,inv.CC.actor_trade,inv.CC.npc_trade
+local a_bolt=make(50,'light','Bolt',.01,actor)
+make(51,'heavy','Bandage',.1,actor);make(52,'food','Bread',.3,actor)
+make(60,'light','Bolt',.01,box)
+local n_band=make(61,'heavy','Bandage',.1,box)
+make(62,'food','Bread',.3,box)
+UIInventory.TMode_ResetInventories(inv)
+assert(search.change(inv,'actor_trade_bag','Bolt',true))
+assert(search.change(inv,'npc_trade_bag','Bandage',false))
+assert(ids(ab)=='50' and ids(nb)=='61')
+ab.cell[1].flags={cost=123,tradable=true};nb.cell[1].flags={cost=456,tradable=true}
+ab:TransferItem(at,a_bolt);nb:TransferItem(nt,n_band)
+assert(ids(at)=='50' and ids(nt)=='61')
+assert(search.change(inv,'actor_trade_bag','',true)) -- before UpdateInfo/native refresh
+assert(ids(ab)=='51,52' and ids(nb)=='' and ids(at)=='50' and ids(nt)=='61')
+local at_cells,nt_cells=at.cell,nt.cell
+local at_flag,nt_flag=at.cell[1].flags,nt.cell[1].flags
+category(2)
+assert(selected==2 and inv.possible_kind.heavy and ids(ab)=='51' and ids(nb)=='')
+assert(search.change(inv,'npc_trade_bag','',false))
+assert(ids(nb)=='' and ids(nt)=='61','clearing query resurrected item from basket')
+assert(ids(at)=='50' and at.cell==at_cells and nt.cell==nt_cells)
+assert(at.cell[1].flags==at_flag and nt.cell[1].flags==nt_flag and nt_flag.cost==456)
+-- A return outside the selected category stays hidden even when its query is empty.
+at:TransferItem(ab,a_bolt)
+assert(search.settle(inv,'actor_trade_bag'))
+assert(ids(ab)=='51' and ids(at)=='' and inv.possible_kind.heavy)
+nt:TransferItem(nb,n_band)
+assert(search.change(inv,'npc_trade_bag','Bandage',false))
+assert(ids(nb)=='61' and ids(nt)=='' and inv.possible_kind.heavy)
+-- Native refresh after an actual ownership exchange retains independent queries.
+assert(search.change(inv,'actor_trade_bag','Bolt',true))
+n_band.owner=actor
+search.before_native(inv);UIInventory.TMode_RefreshInventories(inv);search.after_native(inv)
+assert(ids(ab)=='' and ids(nb)=='' and ids(at)=='' and ids(nt)=='')
+category(1)
+assert(selected==1 and ids(ab)=='50' and ids(nb)=='')
+assert(search.change(inv,'actor_trade_bag','',false))
+assert(ids(ab)=='50,51,52,61' and ids(nb)=='' and inv.possible_kind.s_all)
+assert(not search.change(inv,'actor_trade','x',true) and not search.change(inv,'actor_bag','x',true))
+print('PASS trade lists: real On_Sort/Reset/Refresh/TransferItem, independent queries, baskets/flags/prices, category return, ownership exchange')
 print('PASS search_lists: independent query/stack-weight switches, raw mass, native order, CP1251, row-major, categories, transfer/01 IDs, deferred, scope')
+
+-- The active GAMMA optimizer prepares a placement closure in Reinit. The old
+-- ID-only replay bypassed it; the simpler container checks above cannot see it.
+objects={};dimensions={};search.reset(inv);inv.possible_kind={s_all=true}
+local kinds={tool='tools',medkit='medical',food='food'}
+local rax={SORTFAVS=false,SORTJUNK=false,favorite_itms={},junk_itms={},
+    item_order={tools=1,medical=2,food=3,na=4},get_sort_kind=function(sec)return kinds[sec]end}
+local seax=setmetatable({zzz_rax_sortingplus_mcm=rax},{__index=_G})
+setfenv(assert(loadfile('GAMMA/mods/464- Inventory Open Lag Reducer - sea-ex/gamedata/scripts/seax_sortingplus_opt_sort_by_kind.script')),seax)()
+-- Native fallback has a separate, initially cold kind cache.
+ab_k={};item_order=rax.item_order
+local clock=100
+function time_continual()clock=clock+100;return clock end
+function size_table(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
+function RemoveTimeEvent()end
+local settings={enabled=true,deferredLimit=1,sort_step2=120,icon_step=30}
+function is_empty(t)return next(t)==nil end
+function is_not_empty(t)return next(t)~=nil end
+methods(util_src,'UICellContainer',cc_methods,'RemoveIndex RemoveItem RemoveItem_byID')
+methods(util_src,'UICellItem',ci_methods,'PopChild HasChild ResetToChild FindChildIdByBestCondition')
+cc_methods.Update=noop
+local optimizer=setmetatable({utils_ui={UICellContainer=cc_methods},
+    seax_sortingplus_opt_sort_by_kind=seax,
+    ui_mcm={get=function(key)return settings[key:match('/([^/]+)$')]end},
+    device=function()return {time_delta=16}end},{__index=_G})
+setfenv(assert(loadfile('GAMMA/mods/468- Inventory Antifreeze - Demonized/gamedata/scripts/demonized_utils_ui_uicellcontainer_optimize_mcm.script')),optimizer)()
+optimizer.patch()
+local function optimized(bag)
+    local c=cc(inv,bag)
+    c.sort_method='kind';c.deferredInitialized=true;c.original_FindFreeCell=c.FindFreeCell
+    c.itemsData={};c.itemsMap={};c.t={};c.sorterUpdateTime=0;c.deferredIcon={Show=noop}
+    c.deferredLimit=1;c.addItemKey=65537
+    return c
+end
+for _,bag in ipairs({'actor_trade_bag','npc_trade_bag','actor_trade','npc_trade'})do inv.CC[bag]=optimized(bag)end
+ab,nb,at,nt=inv.CC.actor_trade_bag,inv.CC.npc_trade_bag,inv.CC.actor_trade,inv.CC.npc_trade
+local a_tool=make(100,'tool','Radio',.1,actor)
+local a_food=make(101,'food','Bread',.2,actor)
+local n_med1=make(110,'medkit','Medkit',.3,box)
+local n_med2=make(111,'medkit','Medkit',.3,box)
+local n_tool=make(112,'tool','Radio',.1,box)
+for _,o in pairs(objects)do function o:get_remaining_uses()return self:section()=='medkit' and 2 or 1 end end
+local function ready(c)
+    for _=1,20 do if not(c.sorter or c.deferred)then return end;c:Update()end
+    error('native deferred sorter did not settle')
+end
+local function signature(c)
+    local rows={}
+    for i=1,c.idxer do
+        local ci=c.cell[i]
+        if ci.ID then rows[#rows+1]=ci.section..':'..ci.area.x..','..ci.area.y end
+    end
+    return table.concat(rows,';')
+end
+UIInventory.TMode_ResetInventories(inv)
+assert(ab.deferred and nb.deferred,'native category must retain deferred sorting')
+ready(ab);ready(nb)
+nb.cell[nb.indx_id[110]].flags.info='custom row info'
+local expected=signature(ab)
+assert(ab.cell[1].section=='tool' and ab.cell[2].area.y>ab.cell[1].area.y,'native kind groups need separate rows')
+local deferred_method=ab.GetDeferredEnabled
+local updates=resets.actor_trade_bag
+assert(search.change(inv,'actor_trade_bag','Bread',false) and ids(ab)=='101')
+assert(ab.GetDeferredEnabled==deferred_method and not ab.deferred,'one source rebuild must finish synchronously')
+assert(search.change(inv,'actor_trade_bag','',false) and signature(ab)==expected,'clear must restore native kind placement')
+assert(not search.settle(inv) and resets.actor_trade_bag==updates+2,'idle frames must not rebuild')
+assert(search.change(inv,'npc_trade_bag','Medkit',false) and ids(nb)=='110,111')
+-- Preserve custom per-row info through native Reinit as well as computed flags.
+assert(search.change(inv,'npc_trade_bag','',false))
+assert(nb.cell[nb.indx_id[110]].flags.info=='custom row info')
+assert(search.change(inv,'actor_trade_bag','Radio',false))
+assert(search.change(inv,'npc_trade_bag','Medkit',false))
+local all_med=ids(nb)
+nb.cell[nb.indx_id[110]].flags={cost=456,tradable=true}
+nb:TransferItem(nt,n_med1)
+assert(search.settle(inv,'npc_trade_bag') and ids(nb)=='111' and ids(nt)=='110')
+assert(nt.cell[nt.indx_id[110]].flags.cost==456 and nt.cell[1].flags.tradable)
+assert(search.change(inv,'npc_trade_bag','',false) and ids(nb)=='111,112')
+assert(ids(ab)=='100' and ids(nt)=='110','opposite query and basket must survive clear')
+nt:TransferItem(nb,n_med1)
+assert(search.settle(inv,'npc_trade_bag') and ids(nb)=='110,111,112' and ids(nt)=='')
+assert(search.change(inv,'npc_trade_bag','Medkit',false) and ids(nb)==all_med,'returned stack must retain both original IDs')
+-- Weighted projections keep their explicit order, then disable back to kind.
+assert(search.change(inv,'npc_trade_bag','',true) and nb.cell[1].section=='medkit')
+assert(search.change(inv,'npc_trade_bag','',false) and nb.cell[1].section=='tool')
+-- A category Reset may still be deferred while search waits for its real IDs.
+function parse_list(_,section)
+    selected=tonumber(section:match('(%d+)$'))
+    return selected==1 and {s_all=true} or {food=true}
+end
+assert(search.change(inv,'actor_trade_bag','Radio',false))
+category(2);assert(search.pending(inv));ready(ab);ready(nb);search.settle(inv)
+category(1);assert(search.pending(inv));ready(ab);ready(nb);search.settle(inv)
+assert(ids(ab)=='100' and ids(nb)=='110,111,112')
+-- The temporary per-container override must be restored on native error too.
+local native_reinit=ab.Reinit
+ab.Reinit=function()error('intentional native failure')end
+local ok=pcall(search.change,inv,'actor_trade_bag','Bread',false)
+assert(not ok and ab.GetDeferredEnabled==deferred_method and ab.disable_callback.On_CC_Add==nil)
+ab.Reinit=native_reinit
+print('PASS active GAMMA optimizer + seax: native kind placement/clear, deferred categories, synchronous scoped restore, opposite queries, stack return, basket flags, weight and error cleanup')
+
+-- GAMMA labels multiuse stacks by total uses, not number of object IDs.
+methods(util_src,'UICellItem',ci_methods,'Add_Counter')
+local counter_class={Add_Counter=ci_methods.Add_Counter}
+local counter_patch=setmetatable({utils_ui={UICellItem=counter_class},get_object_by_id=function(id)return objects[id]end},{__index=_G})
+setfenv(assert(loadfile('GAMMA/mods/337- QoL Bundle - Utjan/gamedata/scripts/stacks_to_uses.script')),counter_patch)()
+counter_patch.on_game_start()
+local function counter(children)
+    local text={Show=function(self,v)self.shown=v end,TextControl=function(self)return self end,SetText=function(self,v)self.text=v end}
+    local cell={cnt=text,childs=children,showcase=0,Print=noop,HasChild=function(self)return next(self.childs)~=nil end}
+    counter_class.Add_Counter(cell,{},n_med1,'medkit')
+    return text
+end
+local combined=counter({[111]=1})
+assert(combined.shown and combined.text=='x4' and size_table({[110]=true,[111]=true})==2)
+assert(not counter({}).shown,'singleton must have no stack label even with two uses')
+assert(n_med1:get_remaining_uses()+n_med2:get_remaining_uses()==4)
+print('PASS actual stacks_to_uses: two medkit IDs with two uses each display x4; split singleton labels hide without losing IDs/uses')

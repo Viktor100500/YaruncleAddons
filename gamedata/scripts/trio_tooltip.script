@@ -1,0 +1,238 @@
+-- Extend the existing GAMMA item hint after parts/crafting additions.
+-- UI coordinates are the engine's 1024 x 768 canvas, including at 16:10.
+local W, H, PAD, FOOT = 1024, 768, 8, 28
+local instances = setmetatable({}, {__mode='k'})
+
+function geometry(x, y, w, h, offset)
+    local view = H - PAD * 2 - (h > H - PAD * 2 and FOOT or 0)
+    local max = math.max(0, h - view)
+    offset = math.max(0, math.min(max, offset or 0))
+    x = math.max(PAD, math.min(W - PAD - w, x + w > W - PAD and x - w or x))
+    if max > 0 then return x, PAD - offset, view, max, offset end
+    return x, math.max(PAD, math.min(H - PAD - h, y + h > H - PAD and y - h or y)), view, max, 0
+end
+
+-- Same list as UIItemSheet's Disassembly section: duplicates encode quantity.
+-- No evaluation, RNG, spawning or modification of item condition takes place.
+function composition(sec, env)
+    env = env or {}
+    local ini = env.ini or (itms_manager and itms_manager.ini_parts)
+    local sys = env.sys or ini_sys
+    if not (sec and ini and sys) then return {} end
+    sec = sys:r_string_ex(sec, 'parent_section') or sec
+    if sys:r_string_ex(sec, 'kind') == 'i_quest' then return {} end
+    local list = env.list or parse_list(ini, 'nor_parts_list', sec)
+    local counts, result = {}, {}
+    for _, part in ipairs(list or {}) do
+        if sys:section_exist(part) then counts[part] = (counts[part] or 0) + 1 end
+    end
+    for part, count in pairs(counts) do result[#result + 1] = { section = part, count = count } end
+    table.sort(result, function(a,b) return a.section < b.section end)
+    return result
+end
+
+local function point(x, y) return vector2():set(x, y) end
+local function hide(self)
+    local s = self._trio_tooltip
+    if s then s.offset, s.max, s.index, s.key_down = 0, 0, 0, nil; s.nav:Show(false); s.band:Show(false); s.parts:Show(false); s.key = nil end
+end
+
+local zones = {{'desc'}, {'stats_dialog'}, {'ammo'}, {'parts','parts_txt'},
+    {'recipes','recipes_txt'}, {'cooking','cooking_txt'}}
+
+local function restore(self, s)
+    -- Upstream can return early for the same item, or rebuild stats on Ctrl.
+    -- Always give it its own geometry, never our previous collision correction.
+    for name, r in pairs(s.original or {}) do
+        if self[name] == r.wnd then
+            r.wnd:SetWndPos(point(r.x,r.y))
+            r.wnd:SetWndSize(point(r.w,r.h))
+        end
+    end
+end
+
+local function rect(wnd)
+    local p = wnd:GetWndPos()
+    return {x=p.x,y=p.y,w=wnd:GetWidth(),h=wnd:GetHeight(),wnd=wnd}
+end
+
+local function overlaps(a,b)
+    return a.x < b.x+b.w and b.x < a.x+a.w and a.y < b.y+b.h and b.y < a.y+a.h
+end
+
+local function extent(self, s)
+    s.original = {frame=rect(self.frame)}
+    local placed, h = {}, self.frame:GetHeight()
+    for _, names in ipairs(zones) do
+        local members = {}
+        for _, name in ipairs(names) do
+            local wnd = self[name]
+            if wnd then
+                s.original[name] = rect(wnd)
+                if wnd:IsShown() then
+                    -- Craft/parts captions are siblings, not children of the
+                    -- icon block; upstream may give them the entire desc height.
+                    if name:sub(-4) == '_txt' then wnd:AdjustHeightToText() end
+                    members[#members+1] = rect(wnd)
+                end
+            end
+        end
+        if #members > 0 then
+            local a = {x=math.huge,y=math.huge,w=0,h=0}
+            local right,bottom = 0,0
+            for _,r in ipairs(members) do
+                a.x,a.y = math.min(a.x,r.x),math.min(a.y,r.y)
+                right,bottom = math.max(right,r.x+r.w),math.max(bottom,r.y+r.h)
+            end
+            a.w,a.h = right-a.x,bottom-a.y
+            local dy = 0
+            -- Preserve normal GAMMA columns. Only a real collision with an
+            -- earlier zone moves the whole caption+icons block down intact.
+            for _=1,#placed do
+                local next_y = a.y
+                for _,b in ipairs(placed) do
+                    if overlaps(a,b) then next_y = math.max(next_y,b.y+b.h+10) end
+                end
+                if next_y == a.y then break end
+                dy,a.y = dy+next_y-a.y,next_y
+            end
+            for _,r in ipairs(members) do r.wnd:SetWndPos(point(r.x,r.y+dy)) end
+            placed[#placed+1] = a
+            h = math.max(h,a.y+a.h+10)
+        end
+    end
+    return h
+end
+
+function layout(self)
+    local s = self._trio_tooltip
+    if not s or not self:IsShown() then return end
+    local c = GetCursorPosition()
+    local x,y,view,max,off = geometry(c.x,c.y,self.frame:GetWidth(),s.height,s.offset)
+    s.offset, s.max, s.view = off, max, view
+    self.dialog:SetWndPos(point(x,y))
+    s.nav:Show(max > 0)
+    s.band:Show(max > 0)
+    if max > 0 then
+        -- A child of the same hint, pinned to the visible lower edge.
+        s.band:SetWndPos(point(0,PAD+view-y))
+        -- A stretched static has no native frame corners extending over text.
+        -- Cover the bottom screen padding too: intermediate-page content must
+        -- not reappear in the eight units beneath the navigation line.
+        s.band:SetWndSize(point(self.frame:GetWidth(),FOOT+PAD))
+        s.nav:SetWndPos(point(12, PAD + view - y))
+        s.nav:SetWndSize(point(self.frame:GetWidth() - 24, FOOT))
+        local pages = math.ceil(max / math.max(1,view-60)) + 1
+        local page = off == max and pages or math.floor(off / math.max(1,view-60)) + 1
+        s.nav:SetText(string.format(game.translate_string('st_trio_tooltip_pages'),page,pages))
+    end
+end
+
+function page(self, direction)
+    local s = self and self._trio_tooltip
+    if not s or not self:IsShown() or s.max <= 0 then return false end
+    local step = math.max(1,s.view-60)
+    s.index = math.max(0,math.min(math.ceil(s.max/step),(s.index or 0)+direction))
+    s.offset = math.min(s.max,s.index*step)
+    layout(self)
+    return true
+end
+
+local function focused(cc, info)
+    if not (info and info:IsShown() and cc.hover and cc.hover.idx) then return false end
+    local ci = cc.cell and cc.cell[cc.hover.idx]
+    if not (ci and ci:IsShown() and ci:IsCursorOverWindow()) then return false end
+    if info.id then return ci.ID == info.id end
+    return ci.section == info.section
+end
+
+function keyboard(cc, dik, action)
+    local info = cc.owner and cc.owner.item_info
+    local s = info and info._trio_tooltip
+    local direction = dik == DIK_keys.DIK_NEXT and 1 or dik == DIK_keys.DIK_PRIOR and -1
+    if not direction then return false end
+    -- Release belongs to the hint that latched the press, even after the
+    -- cursor leaves its cell or an edit field takes focus.
+    if s and action == ui_events.WINDOW_KEY_RELEASED and s.key_down then
+        s.key_down[dik] = nil
+    end
+    if not (s and s.max > 0 and focused(cc,info)) then return false end
+    -- No navigation while any native/edit search box owns text input.
+    if trio_search_ui and trio_search_ui.focused and trio_search_ui.focused(cc.owner) then return false end
+    if action == ui_events.WINDOW_KEY_PRESSED then
+        -- Several shown containers can receive the same press. The latch
+        -- also prevents keyboard repeat from skipping unread pages.
+        s.key_down = s.key_down or {}
+        if not s.key_down[dik] then
+            s.key_down[dik] = true
+            page(info,direction)
+        end
+    end
+    return true
+end
+
+function install()
+    local class = utils_ui.UIInfoItem
+    if class._trio_tooltip_installed then return end
+    class._trio_tooltip_installed = true
+    local init, update, reset, show = class.__init, class.Update, class.Reset, class.Show
+    class.__init = function(self,...)
+        init(self,...)
+        local xml = CScriptXmlInit(); xml:ParseFile('ui_trio_tooltip.xml')
+        local parts = xml:InitTextWnd('composition', self.dialog)
+        local band = xml:InitStatic('navigation_frame', self.dialog)
+        local nav = xml:InitTextWnd('navigation', self.dialog)
+        self._trio_tooltip = { parts=parts, band=band, nav=nav, offset=0, index=0, max=0, xml=xml }
+        instances[self] = true
+        hide(self)
+    end
+    class.Reset = function(self,...)
+        hide(self)
+        return reset(self,...)
+    end
+    class.Show = function(self,state,...)
+        if state == false then hide(self) end
+        return show(self,state,...)
+    end
+    class.Update = function(self,obj,sec,flags)
+        local s = self._trio_tooltip
+        if s then restore(self,s) end
+        update(self,obj,sec,flags)
+        if not s or not self:IsShown() then return end
+        local key = self.id and ('id:'..tostring(self.id)) or ('sec:'..tostring(self.section))
+        local base = extent(self,s)
+        if key ~= s.key then
+            s.key, s.offset, s.index, s.key_down, s.text_width = key, 0, 0, nil, nil
+            local rows = composition(obj and obj:section() or self.section)
+            local lines = {}
+            for _, row in ipairs(rows) do
+                lines[#lines + 1] = ui_item.get_sec_name(row.section)..'  x'..row.count
+            end
+            -- CUITextWnd/ CUILines use a literal backslash+n, not a raw LF.
+            s.text = #lines > 0 and (game.translate_string('st_trio_tooltip_composition')..'\\n'..table.concat(lines,'\\n')..'\\n'..game.translate_string('st_trio_tooltip_uncertain')) or nil
+        end
+        s.parts:Show(s.text ~= nil)
+        if s.text then
+            s.parts:SetWndPos(point(12,base+4))
+            local width = self.frame:GetWidth()-24
+            if s.text_width ~= width then
+                s.parts:SetWndSize(point(width,20))
+                s.parts:SetText(s.text);s.parts:AdjustHeightToText()
+                s.text_width = width
+            end
+            s.height = base + s.parts:GetHeight() + 16
+        else s.height = base end
+        self.frame:SetWndSize(point(self.frame:GetWidth(),s.height + (s.height > H-PAD*2 and FOOT or 0)))
+        layout(self)
+    end
+    RegisterScriptCallback('GUI_on_hide', function()
+        for info in pairs(instances) do
+            if info.owner and not info.owner:IsShown() then info:Reset();info:Show(false) end
+        end
+    end)
+    local previous = utils_ui.UICellContainer.OnKeyboard
+    utils_ui.UICellContainer.OnKeyboard = function(self,dik,action)
+        if keyboard(self,dik,action) then return true end
+        return previous(self,dik,action)
+    end
+end
