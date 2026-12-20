@@ -112,10 +112,11 @@ function apply(obj,key)
         att:set_parent_bone("bip01_head")
         stage="set_position"
         att:set_position(row.pos[1],row.pos[2],row.pos[3])
-        -- X-Ray XYZ uses HPB(y,x,z): Rz(-90)*Rx(5) = Ry(-5)*Rz(-90).
-        -- Validate the actual attachment transform against calibration.json in-game.
+        -- The engine passes these degrees to setHPB(heading,pitch,bank).
+        -- Head bone +X points up: bank +90 stands the helmet on it, heading 5
+        -- tips the brim 5 degrees forward. Bank -90 hid it inside the neck.
         stage="set_rotation"
-        att:set_rotation(0,-5,-90)
+        att:set_rotation(5,0,90)
         stage="set_scale"
         att:set_scale(row.scale)
     end)

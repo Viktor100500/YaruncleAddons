@@ -50,7 +50,10 @@ local function fixture()
             end})
         end
         for _,method in ipairs({'set_type' ,'set_parent_bone','set_position','set_rotation','set_scale'}) do
-            at[method]=function() if ctx.fail==method then error('setter failed') end end
+            at[method]=function(_,x,y,z)
+                if ctx.fail==method then error('setter failed') end
+                if method=='set_rotation' then ctx.rotation={x,y,z} end
+            end
         end
         self.atts[name]=at
         if ctx.fail=='add_nil' then return nil end
@@ -71,6 +74,11 @@ local o=fixture();check(model.apply(o,'a'),'valid resource attaches')
 check(ctx.adds==1 and ctx.reads==2,'read allowlisted keys once')
 check(model.inspect(o).attached and model.inspect(o).key=='a','own attachment inspect')
 check(model.apply(o,'a') and ctx.adds==1,'stable attachment is reused')
+-- Where the engine's setHPB sends the helmet's own up axis, in head bone space.
+local h,p,b=math.rad(ctx.rotation[1]),math.rad(ctx.rotation[2]),math.rad(ctx.rotation[3])
+local up_x=math.sin(p)*math.sin(h)*math.cos(b)+math.cos(h)*math.sin(b)
+local up_z=math.sin(h)*math.sin(b)-math.sin(p)*math.cos(h)*math.cos(b)
+check(up_x>0.99 and up_z>0 and up_z<0.2,'helmet stands on head bone +X, brim tipped forward')
 model.clear();check(not o.atts[NAME] and ctx.removes==1,'own attachment cleaned')
 for _,missing in ipairs({'novice_outfit/actor_visual','helm_hardhat/visual'}) do
     o=fixture();ctx.lines[missing]=true
