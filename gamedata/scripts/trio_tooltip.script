@@ -116,7 +116,10 @@ function layout(self)
     if max > 0 then
         -- A child of the same hint, pinned to the visible lower edge.
         s.band:SetWndPos(point(0,PAD+view-y))
-        s.band:SetWndSize(point(self.frame:GetWidth(),FOOT))
+        -- A stretched static has no native frame corners extending over text.
+        -- Cover the bottom screen padding too: intermediate-page content must
+        -- not reappear in the eight units beneath the navigation line.
+        s.band:SetWndSize(point(self.frame:GetWidth(),FOOT+PAD))
         s.nav:SetWndPos(point(12, PAD + view - y))
         s.nav:SetWndSize(point(self.frame:GetWidth() - 24, FOOT))
         local pages = math.ceil(max / math.max(1,view-60)) + 1
@@ -177,7 +180,7 @@ function install()
         init(self,...)
         local xml = CScriptXmlInit(); xml:ParseFile('ui_trio_tooltip.xml')
         local parts = xml:InitTextWnd('composition', self.dialog)
-        local band = xml:InitFrame('navigation_frame', self.dialog)
+        local band = xml:InitStatic('navigation_frame', self.dialog)
         local nav = xml:InitTextWnd('navigation', self.dialog)
         self._trio_tooltip = { parts=parts, band=band, nav=nav, offset=0, index=0, max=0, xml=xml }
         instances[self] = true

@@ -25,7 +25,9 @@ check(sy==8 and v==724 and mx==700,'oversize geometry uses reserved footer')
 local cursor={x=1010,y=750};GetCursorPosition=function()return cursor end
 game={translate_string=function(k) return ({st_trio_tooltip_pages='PgUp / PgDn (%d/%d)',st_trio_tooltip_composition='Disassembly',st_trio_tooltip_uncertain='Normal recovery rules.'})[k] or k end}
 ui_item={get_sec_name=function(s)return s end};ini_sys=sys;itms_manager={ini_parts={}};parse_list=function(_,_,s)return s=='empty' and {} or {'wire','cloth','wire'} end
-CScriptXmlInit=function()return {ParseFile=function()end,InitTextWnd=function()return wnd()end,InitFrame=function()return wnd()end} end
+CScriptXmlInit=function()return {ParseFile=function()end,InitTextWnd=function()return wnd()end,
+ InitStatic=function()local w=wnd();w.kind='static';return w end,
+ InitFrame=function()local w=wnd();w.kind='frame';return w end} end
 local callback
 RegisterScriptCallback=function(_,fn)callback=fn end
 local native_calls=0
@@ -57,6 +59,12 @@ key(cc,209,0);key(cc,209,1);check(st.offset==700 and st.index==2,'last page clam
 key(cc,209,0);key(cc,201,1);check(st.offset==664 and st.index==1,'reverse returns previous exact page')
 key(cc,201,0);key(cc,201,1);check(st.offset==0 and st.index==0,'reverse returns first page')
 check(st.band:IsShown() and st.band.y+info.dialog.y==732,'opaque footer at visible edge')
+check(st.band.kind=='static' and st.band:GetHeight()==36 and st.band.y+info.dialog.y+st.band:GetHeight()==768,
+ 'static footer has exact bounds without frame corner overshoot and masks the bottom eight units')
+st.height=2200;st.offset=664;m.layout(info)
+check(st.offset>0 and st.offset<st.max and st.band.y+info.dialog.y==732 and st.band.y+info.dialog.y+st.band:GetHeight()==768,
+ 'intermediate page keeps the footer and bottom padding covered at the same screen bounds')
+st.height=1424;st.offset=0;m.layout(info)
 check(key(cc,30,1)=='native' and native_calls==1,'ordinary keys pass through')
 cell.section='other';check(key(cc,209,1)=='native','another cell cannot page the hint');cell.section='item'
 key(cc,201,0);key(cc,209,1)
@@ -111,6 +119,8 @@ check(sample.recipes.y>=810 and sample.recipes_txt.y==sample.recipes.y and st2.h
 while st2.offset<st2.max do m.page(sample,1) end
 check(st2.parts.y+st2.parts:GetHeight()+sample.dialog.y<=732 and st2.nav.y+sample.dialog.y==732,
  'last composition line and fixed navigation remain visible on the last page')
+check(st2.band.y+sample.dialog.y==732 and st2.parts.y+st2.parts:GetHeight()+sample.dialog.y<st2.band.y+sample.dialog.y,
+ 'last page static background starts below the final composition line')
 upstream_layout=function(s)
  s.desc=box(12,60,453,60);s.stats_dialog:Show(false);s.ammo:Show(false)
  for _,name in ipairs({'parts','parts_txt','recipes','recipes_txt','cooking','cooking_txt'})do s[name]:Show(false)end
