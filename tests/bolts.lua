@@ -1,5 +1,7 @@
 -- Focused checks, real handlers from the MO2 winners, inventory is a deterministic stub.
--- Run from the installation root. Pass --base to omit YaruncleAddons and expose the stale cell.
+-- Run from the installation root: luajit <mod>/tests/bolts.lua <mod>.
+-- Pass --base to omit YaruncleAddons and expose the stale cell.
+local base = arg[1] and arg[1] ~= "--base" and arg[1] or "YaruncleAddons"
 local providers = {
     ui_inventory = "G.A.M.M.A. Accurate Defense Values",
     utils_ui = "G.A.M.M.A. Guns Have No Condition",
@@ -30,16 +32,22 @@ end
 
 local function noop() end
 local objs, requests, pending, calls, callbacks = {}, {}, {}, {}, {}
-local missing, shift
+local missing, shift, deferred, peer
+local in_flight, moves = {}, {}
+function XrrIsConnected() return peer end
+function XrrWorld() return {IsItemIntentPending=function(_,id) return in_flight[id] end} end
 function key_state(k) return k==shift and 1 or 0 end
 DIK_keys={DIK_LSHIFT=1,DIK_RSHIFT=2}
 EDDListType={iDeadBodyBag=4}
-function RegisterScriptCallback(k,f) callbacks[k]=f end
+function RegisterScriptCallback(k,f)
+    callbacks[k]=callbacks[k] or {}
+    table.insert(callbacks[k],f)
+end
 function SendScriptCallback(k,flags,id,item,...)
     if k=="ActorMenu_on_item_before_move" and item then
         calls[item:id()]=(calls[item:id()] or 0)+1
     end
-    if callbacks[k] then callbacks[k](flags,id,item,...) end
+    for _,f in ipairs(callbacks[k] or {}) do f(flags,id,item,...) end
 end
 function CreateTimeEvent(group,id,dt,f) pending[group..id]=f end
 local function tick()
@@ -73,6 +81,11 @@ local function transfer(self,item,to)
     local k=item:id()
     requests[k]=(requests[k] or 0)+1
     assert(to==actor and item.owner==self and requests[k]==1,"duplicate or wrong owner #"..k)
+    if deferred then
+        moves[k]={item=item,to=to}
+        if peer then in_flight[k]=true end
+        return
+    end
     item.owner=to
     if not to.slot and item:section()=="bolt" then to.slot=k else to.ruck[k]=true end
 end
@@ -114,7 +127,15 @@ module("grok_dnpcav_base_move_monkey_patch")
 ini_sys={section_for_each=noop}
 module("stash_capacities")
 local fast=module("ish_fast_transfer")
-local fix=arg[1]~="--base" and module("trio_bolt_loot","YaruncleAddons/gamedata/scripts/trio_bolt_loot.script")
+-- Use the actual xrRazom pending gate rather than a second implementation.
+local f=assert(io.open("GAMMA/mods/xrRazom Co-op/gamedata/scripts/xrr_callbacks.script"))
+local xrr=f:read("*a"):gsub("\r",""); f:close()
+local gate=assert(xrr:match("local function on_item_before_move%b().-\nend%f[%W]"))
+local env=setmetatable({}, {__index=_G})
+setfenv(assert(loadstring(gate:gsub("local function", "function", 1))),env)()
+RegisterScriptCallback("ActorMenu_on_item_before_move",env.on_item_before_move)
+local fix=arg[1]~="--base" and module("trio_bolt_loot",base.."/gamedata/scripts/trio_bolt_loot.script")
+print("addon="..(fix and base or "BASE"))
 fast.on_game_start()
 if fix then fix.on_game_start() end
 SendScriptCallback("actor_on_first_update")
@@ -177,4 +198,64 @@ if fix then
 end
 reopen("reopen corpse","11,12,13")
 for k=10,13 do assert(objs[k]:parent()==actor and requests[k]==1) end
+-- Both the host's queued GE_TRADE events and a peer's host-authoritative
+-- intent return before parent changes. Repeat stale dispatches while waiting,
+-- including reopening the dialog; neither is a second transfer request.
+local function settle(k,accept)
+    local move=assert(moves[k]); moves[k]=nil; in_flight[k]=nil
+    if accept then
+        move.item.owner=move.to
+        if not actor.slot and move.item:section()=="bolt" then actor.slot=k else actor.ruck[k]=true end
+        SendScriptCallback("actor_on_item_take",move.item)
+    end
+    SendScriptCallback("actor_on_update")
+end
+local serial=20
+for _,remote in ipairs({false,true}) do
+    for _,src in ipairs({box,corpse}) do
+        for _,gesture in ipairs({"double click","Shift"}) do
+            peer,deferred=remote,true
+            local k=serial; serial=serial+1
+            -- Cover a free slot and an occupied slot in the deferred cases.
+            if gesture=="double click" then actor.slot=nil else actor.slot=10 end
+            local item=make(k,k%2==0 and "bolt" or "bolt_bullet",src)
+            view(src,k)
+            local function dispatch()
+                if gesture=="Shift" then hover() else cc:On_Mouse1_DB(1) end
+            end
+            dispatch()
+            assert(requests[k]==1 and item:parent()==src,"request is not ownership confirmation")
+            dispatch()
+            SendScriptCallback("GUI_on_hide","UIInventory")
+            view(src,k)
+            dispatch()
+            assert(requests[k]==1 and item:parent()==src,"pending transfer must survive reopening")
+            if remote then
+                -- A refusal clears the native in-flight gate without moving.
+                settle(k,false)
+                requests[k]=nil
+                dispatch()
+                assert(requests[k]==1 and item:parent()==src,"refused intent can be retried by a new gesture")
+            end
+            settle(k,true)
+            dispatch()
+            assert(requests[k]==1 and item:parent()==actor,"confirmed stale cell must not transfer again")
+            local in_slot=actor.slot==k and 1 or 0
+            local in_ruck=actor.ruck[k] and 1 or 0
+            assert(in_slot+in_ruck==1,"receiver must have exactly one copy across slot 6 and ruck")
+            local remaining=0
+            (src.box and src.iterate_inventory_box or src.iterate_inventory)(src,function(_,o) if o:id()==k then remaining=remaining+1 end end)
+            assert(remaining==0,"source must have no copy after confirmation")
+            print((remote and "peer" or "host").." "..(src.box and "box" or "corpse").." "..gesture.." owner="..item:parent():id().." source="..remaining.." slot6="..in_slot.." ruck="..in_ruck.." total="..(in_slot+in_ruck).." requests=1")
+            -- A genuine later return of this ID must not retain a veto.
+            item.owner=src; actor.ruck[k]=nil
+            if actor.slot==k then actor.slot=nil end
+            requests[k]=nil
+            view(src,k); dispatch()
+            assert(requests[k]==1,"same ID can be taken after a genuine return")
+            settle(k,true)
+
+        end
+    end
+end
 print("PASS")
