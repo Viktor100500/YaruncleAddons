@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="st_trio_tooltip_composition"><text>Disassembly components</text></string>
+    <string id="st_trio_tooltip_uncertain"><text>Quantities are from Details. Actual yield and part condition may vary.</text></string>
+    <string id="st_trio_tooltip_pages"><text>PgUp / PgDn - read more (%d/%d)</text></string>
+</string_table>

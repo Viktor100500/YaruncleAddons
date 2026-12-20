@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="st_trio_tooltip_composition"><text>Состав разборки</text></string>
+    <string id="st_trio_tooltip_uncertain"><text>Количество указано по «Подробнее». Фактический выход и состояние деталей могут отличаться.</text></string>
+    <string id="st_trio_tooltip_pages"><text>PgUp / PgDn — читать дальше (%d/%d)</text></string>
+</string_table>
