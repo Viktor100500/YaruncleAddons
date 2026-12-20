@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="windows-1251"?>
 <w>
-    <nav x="581" y="20" width="92" height="26">
+    <furniture_entry x="246" y="184" width="101" height="28">
         <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">trio_nearby_entry</text>
         <texture>ui_button_ordinary</texture>
-    </nav>
+    </furniture_entry>
+    <equipped x="100" y="647" width="35" height="23" stretch="1"><texture>ui_inGame2_checkbox</texture></equipped>
+    <equipped_label x="140" y="647" width="200" height="23"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_equipped</text></equipped_label>
     <!-- Local to the native left header; the existing 04 search row starts y119. -->
     <sources x="17" y="19" width="235" height="20" stretch="1" list_length="4" always_show_scroll="0">
         <list_font r="215" g="215" b="215" font="letterica16"/>

@@ -15,7 +15,7 @@ local settings={
     prt_o_fabrics_1={kind="i_part",repair_type="fabrics"},af_medusa={class="SCRPTART",kind="i_arty"},
     af_container={kind="i_arty_cont"},
     itm_artefactskit={repair_tool=true,repair_only="af_medusa",repair_use_parts=true,
-        repair_min_condition=0,repair_max_condition=.99,repair_add_condition=0,max_uses=10},
+        repair_min_condition=0,repair_max_condition=.99,repair_add_condition=0,repair_parts_match=true,max_uses=10},
     condition_tool={repair_tool=true,repair_only="outfit_novice",repair_min_condition=.1,repair_max_condition=.99,repair_add_condition=.1}
 }
 ini_sys={r_float_ex=function(_,s,k) return settings[s] and settings[s][k] end,
@@ -39,11 +39,36 @@ function GetItemList(kind)
 end
 local world,parts={},{}
 local actor={id=function() return 0 end}
-function actor:iterate_inventory(f) for _,o in pairs(world) do if o.owner==0 and o.sec then f(self,o) end end end
+function actor:iterate_inventory(f) for _,o in pairs(world) do if o.owner==0 and o.sec and not o.hidden then f(self,o) end end end
 local function box(id)
     local b={id=function() return id end,clsid=function() return 1 end}
     function b:iterate_inventory_box(f) for _,o in pairs(world) do if o.owner==id and o.sec then f(self,o) end end end
     world[id]=b; return b
+end
+-- Fixtures for the shared storage contract; access logic itself is covered by
+-- nearby_storage.lua. The service must consume only its accepted sources.
+trio_nearby_storage={}
+function trio_nearby_storage.scan(stashId)
+    local snap={range=10,sources={},by_id={},owner_by_id={}}
+    for _,id in ipairs({90,91}) do
+        local b=world[id]
+        if b and not b.denied and (not b.requires_stash or stashId==id) then
+            local src={id=id,items={}};snap.by_id[id]=src;snap.sources[#snap.sources+1]=src
+            for oid,o in pairs(world) do
+                if o.owner==id and o.sec then src.items[#src.items+1]=o;snap.owner_by_id[oid]=id end
+            end
+        end
+    end
+    return snap
+end
+function trio_nearby_storage.check_item(stashId,boxId,itemId,from_actor,snap)
+    snap=snap or trio_nearby_storage.scan(stashId)
+    local o=world[itemId]
+    if snap.by_id[boxId] and o and o.owner==(from_actor and 0 or boxId) then return o,snap.by_id[boxId] end
+end
+function alife_object(id)
+    local o=world[id]
+    return o and {parent_id=o.server_owner or o.owner}
 end
 function get_object_by_id(id) return world[id] end
 function GetStashesInRange(range) assert(range==10); return {90,91,90} end
@@ -178,14 +203,15 @@ end)
 pass("471 lowest-condition bonus by section, stable exact ID",function()
     reset(); object(6,"duct_tape",.5,90)
     local v=preview({target=1,tool=2,bonus=6}); assert(v.ok and #v.bonuses==1 and v.bonuses[1].id==6)
-    assert(preview().reason=="invalid_bonus")
+    assert(preview().ok and preview({target=1,tool=2}).bonuses[1].id==6)
     move(v.plan); assert(service.commit(service.scan(90),v.plan)); assert(world[4] and not world[6])
 end)
 pass("release refused cannot improve target or spend bonus",function()
     reset(nil,1); local v=preview(); move(v.plan)
     local old=alife_release; alife_release=function() return false end
-    assert(not service.commit(service.scan(90),v.plan)); near(world[1].c,.82)
-    assert(world[4] and world[2].uses==0 and world[3].uses==2)
+    local ok,reason=service.commit(service.scan(90),v.plan)
+    assert(not ok and reason=="error");near(world[1].c,.82)
+    assert(world[4] and world[2].uses==1 and world[3].uses==2)
     alife_release=old
 end)
 pass("ceil, achievement and detached-part condition policy",function()
@@ -246,15 +272,36 @@ pass("availability disappears after final matching tool, target remains listed",
     move(v.plan); assert(service.commit(service.scan(90),v.plan)); assert(not world[2])
     v=preview({target=1}); assert(#v.targets==1 and not target_row(v,1).available and v.reason=="no_tool")
 end)
-pass("native melter is not ordinary repair; artifacts remain unavailable",function()
-    reset(); object(20,"itm_artefactskit",1,90,10); object(21,"af_medusa",.4,91)
+pass("native melter donor formula, charge and artefact state",function()
+    reset(); object(20,"itm_artefactskit",1,90,3); object(21,"af_medusa",.4,91)
+    object(22,"af_medusa",.37,0)
     local v=preview({target=21,tool=20})
-    assert(not v.artifact_recipe and not v.ok and v.reason=="artifact_unavailable")
-    assert(target_row(v,21).category=="artifacts" and not target_row(v,21).available and #v.tools==0)
-    settings.itm_artefactskit.repair_only="af_medusa,outfit_novice"
-    assert(preview({target=1,tool=20}).reason=="incompatible")
+    assert(v.artifact_recipe and not v.ok and v.reason=="donor_required")
+    assert(target_row(v,21).category=="artifacts" and #v.tools==1)
+    v=preview({target=21,tool=20,bonus=22})
+    assert(v.ok and v.plan.operation=="melter" and v.bonus==37 and v.after==77)
+    zz_item_artefact={cond_t={}}
+    move(v.plan);assert(service.commit(service.scan(90),v.plan))
+    near(world[21].c,.77);near(zz_item_artefact.cond_t[21],.77)
+    assert(world[20].uses==2 and not world[22])
+    world[20].uses=1
+    v=preview({target=21,tool=20});assert(not v.ok and v.reason=="melter_charge")
+    zz_item_artefact=nil
+end)
+pass("melter junk achievement is applied before floor and division",function()
+    reset()
+    settings.af_junk_a={class="SCRPTART",kind="i_arty_junk"}
+    settings.af_junk_b={class="SCRPTART",kind="i_arty_junk"}
+    settings.itm_artefactskit.repair_only="af_medusa,af_junk_a"
+    settings.itm_artefactskit.repair_parts_sections="af_junk_b"
+    object(20,"itm_artefactskit",1,90,3);object(21,"af_junk_a",.89,0);object(22,"af_junk_b",.345,91)
+    game_achievements.has_achievement=function() return true end
+    local v=preview({target=21,tool=20,bonus=22})
+    assert(v.ok and v.bonus==12 and v.after==98)
+    game_achievements.has_achievement=function() return false end
+    settings.af_junk_a,settings.af_junk_b=nil,nil
     settings.itm_artefactskit.repair_only="af_medusa"
-    assert(world[20].uses==10 and #debits==0); near(world[21].c,.4)
+    settings.itm_artefactskit.repair_parts_sections=nil
 end)
 pass("compatible ordinary artifact recipe support does not require held tool",function()
     reset(); object(21,"af_medusa",.4,91)
@@ -289,10 +336,10 @@ local function pending_take()
         dlg_state=hidden, dlg_repair=hidden, dlg_upgrade=hidden, dlg_craft=hidden}
     local class={Update=noop,Close=noop,OnKeyboard=noop}
     local entry=setmetatable({
-        ui_workshop={UIWorkshop=class}, trio_service_logic=service,
+        ui_workshop={UIWorkshop=class},ui_inventory={UIInventory={InitProperties=noop}}, trio_service_logic=service,
         XrrIsHosted=function() return false end, XrrIsConnected=function() return false end,
         level={name=function() return "room" end,object_by_id=get_object_by_id},
-        time_continual=function() return clock end, xrr_register_cleanup=noop,
+        time_continual=function() return clock end, xrr_register_cleanup=noop, itms_manager={},
         printf=function(_,err) error(err) end
     },{__index=_G})
     actor.alive=function() return true end
@@ -312,7 +359,7 @@ local function pending_take()
     entry.confirm(window,preview().plan,done)
     assert(#requests==1 and requests[1]==2 and #debits==0)
     local function tick(t) clock=t;class.Update(window) end
-    return tick,result,requests,window,class
+    return tick,result,requests,window,class,entry
 end
 pass("partial transfer then timeout; late item does not spend",function()
     local tick,result,requests=pending_take()
@@ -337,4 +384,235 @@ pass("closing a pending dialog cancels even if TAKE later arrives",function()
     assert(w.trio_tx==nil and not result.reason and #requests==1)
     assert(world[2].uses==2 and world[4] and #debits==0);near(world[1].c,.82)
 end)
-print("26 service tests passed; engine/UI/network require separate acceptance")
+pass("unrelated inventory mutation preserves exact selected plan",function()
+    reset();local v=preview()
+    object(31,"glue_e",.73,0,1)
+    world[3].uses=1
+    assert(service.validate(service.scan(90),v.plan))
+    world[2].uses=1
+    assert(not service.validate(service.scan(90),v.plan))
+    assert(#debits==0 and world[4]);near(world[1].c,.82)
+end)
+pass("shared denied box never supplies a target, tool or bonus",function()
+    reset();world[90].denied=true
+    assert(not service.scan(90).items[2])
+    local v=preview();assert(not v.ok and not v.plan)
+    assert(#debits==0 and world[2].uses==2)
+end)
+pass("TAKE waits for server parent and actor inventory enumeration",function()
+    local tick,result,requests=pending_take()
+    world[2].owner=0;world[2].server_owner=90;tick(100)
+    assert(not result.reason and #requests==1 and #debits==0)
+    world[2].server_owner=0;world[2].hidden=true;tick(200)
+    assert(not result.reason and #requests==1 and #debits==0)
+    world[2].hidden=nil;tick(300)
+    assert(not result.reason and #requests==2 and requests[2]==4)
+    world[4].owner=0;tick(400)
+    assert(result.ok and result.reason=="ok" and world[2].uses==1 and not world[4])
+    near(world[1].c,.9)
+end)
+pass("access revoked before TAKE causes no transfer or resource debit",function()
+    local tick,result,requests=pending_take()
+    world[91].denied=true;world[2].owner=0;tick(100)
+    assert(not result.ok and result.reason=="changed" and #requests==1)
+    assert(world[2].uses==2 and world[4] and #debits==0)
+end)
+pass("native battery swap returns old cell and consumes chosen ID",function()
+    reset()
+    settings.pda_test={class="D_PDA"};settings.battery_test={}
+    item_device={device_battery="battery_test",dev_consumption={pda_test={1}},dev_critical={pda_test=.05}}
+    object(40,"pda_test",.27,90);object(41,"battery_test",.84,91);object(42,"battery_test",.96,0)
+    local created
+    alife_create_item=function(sec,holder,opts) created={sec=sec,cond=opts.cond};return {} end
+    local v=preview({target=40,tool=41})
+    assert(v.ok and v.plan.operation=="battery" and v.after==84 and service.supports("pda_test"))
+    assert(target_row(v,40).category=="devices")
+    move(v.plan);assert(service.commit(service.scan(90),v.plan))
+    near(world[40].c,.84);assert(not world[41] and world[42])
+    assert(created.sec=="battery_test");near(created.cond,.27)
+    world[42].c=.7;v=preview({target=40,tool=42});assert(not v.ok and v.reason=="battery_weaker")
+    item_device=nil;alife_create_item=nil
+end)
+pass("real panel confirm ignores unrelated changes but rejects selected charge change",function()
+    reset()
+    local env=setmetatable({CUIScriptWnd={},trio_service_logic=service,time_continual=function() return 0 end,
+        game={translate_string=function(k) return k end}},{__index=_G})
+    env.class=function(name) return function() env[name]={} end end
+    local ui_script=script:gsub("trio_service_logic%.script$","trio_service_ui.script")
+    setfenv(assert(loadfile(ui_script)),env)()
+    local called=false
+    env.zzzzzzzz_trio_service={confirm=function(_,plan) assert(plan.tool.id==2 and plan.bonus.id==4);called=true end}
+    local p=setmetatable({active=true,v=preview(),owner={stashId=90},epoch=1,
+        render=noop,summary=function() return "preview" end},{__index=env.TrioServicePanel})
+    object(50,"glue_e",1,0,1)
+    p:confirm();assert(called and p.pending and #debits==0)
+    called=false;p.pending=false;p.v=preview();world[2].uses=1
+    p.refresh=function() end
+    p:confirm();assert(not called and p.receipt=="st_trio_service_changed" and #debits==0)
+end)
+pass("nearby All property and open share the linked stash context",function()
+    local _,_,_,_,_,entry=pending_take()
+    world[90].requires_stash=true;world[1].owner=90
+    local inv={npc_id=false,_trio_nearby={stash=90}}
+    assert(entry.source_context(inv)==90)
+    assert(entry.ui_inventory.UIInventory.TrioServiceAvailable(inv,world[1]))
+    assert(not entry.ui_inventory.UIInventory.TrioServiceAvailable({npc_id=false},world[1]))
+end)
+pass("missing server entity blocks every mutation",function()
+    reset(nil,1);local v=preview();move(v.plan)
+    local old=alife_object;alife_object=function(id) if id~=2 then return old(id) end end
+    assert(not service.commit(service.scan(90),v.plan))
+    assert(world[2].uses==1 and world[4] and #debits==0);near(world[1].c,.82)
+    alife_object=old
+end)
+pass("ignored target setter never produces a success receipt",function()
+    reset();local v=preview();move(v.plan)
+    world[1].set_condition=noop
+    local ok,reason=service.commit(service.scan(90),v.plan)
+    assert(not ok and reason=="error");near(world[1].c,.82)
+    assert(world[2].uses==2 and world[4] and #debits==0)
+end)
+pass("ignored WPO part write never reports success",function()
+    reset();object(10,"wpn_ak74",.83,0);object(11,"cleaning_kit_r5",1,0,5)
+    parts[10]={prt_w_bolt_6=72}
+    local v=preview({target=10,tool=11,part="prt_w_bolt_6"})
+    local old=item_parts.set_parts_con;item_parts.set_parts_con=noop
+    local ok,reason=service.commit(service.scan(90),v.plan)
+    assert(not ok and reason=="error" and parts[10].prt_w_bolt_6==72)
+    near(world[10].c,.83);assert(world[11].uses==5 and #debits==0)
+    item_parts.set_parts_con=old
+end)
+pass("second resource refusal restores reversible first charge",function()
+    reset();local v=preview();move(v.plan)
+    local old=alife_release;alife_release=function() return false end
+    assert(not service.commit(service.scan(90),v.plan))
+    assert(world[2].uses==2 and world[4] and #debits==1);near(world[1].c,.82)
+    assert(not service.commit(service.scan(90),v.plan));assert(world[2].uses==2)
+    alife_release=old
+end)
+pass("accepted material deletion is never recreated after exhausted tool refusal",function()
+    reset(nil,1);local v=preview();move(v.plan)
+    local old=alife_release;alife_release=function(o) if o:id()==2 then return false end return old(o) end
+    local ok,reason=service.commit(service.scan(90),v.plan)
+    assert(not ok and reason=="partial_error")
+    assert(world[2].uses==1 and not world[4] and #debits==1);near(world[1].c,.82)
+    assert(not service.commit(service.scan(90),v.plan));assert(#debits==1)
+    alife_release=old
+end)
+pass("ignored last-use zero refuses before deleting material",function()
+    reset(nil,1);local v=preview();move(v.plan)
+    world[2].set_remaining_uses=noop
+    assert(not service.commit(service.scan(90),v.plan))
+    assert(world[2].uses==1 and world[4] and #debits==0);near(world[1].c,.82)
+end)
+pass("failed debit restores WPO condition and installed parts",function()
+    reset();object(10,"wpn_ak74",.83,0);object(11,"cleaning_kit_r5",1,0,5)
+    parts[10]={prt_w_bolt_6=72}
+    local v=preview({target=10,tool=11,part="prt_w_bolt_6"})
+    local old=utils_item.discharge;utils_item.discharge=function() return nil end
+    assert(not service.commit(service.scan(90),v.plan))
+    near(world[10].c,.83);assert(parts[10].prt_w_bolt_6==72 and world[11].uses==5)
+    utils_item.discharge=old
+end)
+pass("throwable bolt is not a service context target",function()
+    assert(not service.supports("bolt"));assert(service.supports("prt_w_bolt_6"))
+end)
+pass("display float32 noise is normalized without changing native melter arithmetic",function()
+    near(service.display_percent(.98000001907349),98)
+    near(service.display_percent(.10000000149012),10)
+    near(service.display_percent(.20000000298023),20)
+    near(service.display_percent(.821),82.1)
+    reset();object(10,"af_medusa",.20000000298023,0)
+    object(11,"itm_artefactskit",1,0,4);object(12,"af_medusa",.6700000166893,0)
+    local v=preview({target=10,tool=11,bonus=12})
+    assert(v.ok and v.before==21 and v.display_before==20 and v.after==88)
+    assert(service.commit(service.scan(90),v.plan));near(world[10].c,.88)
+end)
+local function panel_env()
+    local env=setmetatable({CUIScriptWnd={},trio_service_logic=service,
+        utils_xml={get_color_con=function() return "" end,get_color=function() return "" end},
+        vector2=function() return {set=function(self,x,y) self.x=x;self.y=y;return self end} end,
+        game={translate_string=function(k) return k end}},{__index=_G})
+    env.class=function(name) return function() env[name]={} end end
+    local path=script:gsub("trio_service_logic%.script$","trio_service_ui.script")
+    setfenv(assert(loadfile(path)),env)()
+    return env
+end
+pass("service summary distinguishes charge and native artifact restoration",function()
+    local env=panel_env()
+    local p=setmetatable({inv={items={}},category="devices"},{__index=env.TrioServicePanel})
+    local text=p:summary({before=10.000000149012,display_before=10,after=89.999997615814,operation="battery",bonus=0,cost={},ok=true})
+    assert(text:find("st_trio_service_charge 10%% > 90%%") and not text:find("st_trio_service_condition"))
+    text=p:summary({before=11,display_before=10,after=11,bonus=0,cost={},ok=false,reason="no_tool"})
+    assert(text:find("st_trio_service_charge 10%% > 10%%") and not text:find("> 11%%"))
+    p.category="artifacts"
+    text=p:summary({before=21,display_before=20,after=88,operation="melter",base=0,bonus=67,cost={},ok=true,artifact_recipe=true})
+    assert(text:find("20%% > 88%%") and text:find("st_trio_service_recovery") and not text:find("+0%%"))
+end)
+pass("service badge owns separate controls and preserves native overlays",function()
+    local env=panel_env()
+    local function control()
+        return {shown=false,Show=function(self,b) self.shown=b end,SetText=function(self,t) self.text=t end,
+            IsShown=function(self) return self.shown end,AdjustWidthToText=function(self) self.width=#self.text*7 end,
+            GetWidth=function(self) return self.width end,SetWndSize=function(self,v) self.width=v.x;self.height=v.y end}
+    end
+    local ci={ID=4,flags={info=8},cell={},ctxt=control(),cond_text=control(),IsShown=function() return true end}
+    ci.ctxt.text="native other icon";ci.cond_text.text="70%"
+    local p=setmetatable({CC={bonus={cell={ci}}},xml={
+        InitStatic=function(_,path) assert(path=="bonus_badge:bg");return control() end,
+        InitTextWnd=function(_,path) assert(path=="bonus_badge:text");return control() end}},{__index=env.TrioServicePanel})
+    p:bonus_labels()
+    assert(ci._trio_bonus_text.text=="+8" and ci._trio_bonus_text.shown and ci._trio_bonus_bg.width==18)
+    assert(ci.ctxt.text=="native other icon" and ci.cond_text.text=="70%")
+    ci.flags.info=.5;p:bonus_labels();assert(ci._trio_bonus_text.text=="+0.5")
+    ci.flags.info=nil;p:bonus_labels();assert(not ci._trio_bonus_text.shown and not ci._trio_bonus_bg.shown)
+end)
+pass("service grid normalizes visible snapshot text without world reads or charge overwrite",function()
+    local env=panel_env();env.get_object_by_id=function() error("unexpected world lookup") end
+    local writes=0
+    local function text(value) return {value=value,IsShown=function() return true end,
+        GetText=function(self) return self.value end,SetText=function(self,v) self.value=v;writes=writes+1 end} end
+    local cell={ID=1,IsShown=function() return true end,cond_text=text("99%")}
+    local charge={ID=2,IsShown=function() return true end,cond_text=text("4 charges")}
+    local p=setmetatable({CC={target={cell={cell,charge}}},inv={items={[1]={cond=.98000001907349},[2]={uses=4,cond=1}}}},{__index=env.TrioServicePanel})
+    p:grid_percentages();assert(cell.cond_text.value=="98%" and charge.cond_text.value=="4 charges" and writes==1)
+    p:grid_percentages();assert(writes==1)
+end)
+pass("donor grid expands cached cells then restores ordinary material dimensions",function()
+    local env=panel_env()
+    local cell={grid_size=35,grid_line=2}
+    local cc={cell={cell},Reset=noop,SetGridSpecs=function(self,size,line) self.grid_size=size;self.grid_line=line end,
+        Scroll_Reinit=noop,Show=noop,On_Select=noop,GetCell_ID=function() return false end}
+    local p=setmetatable({CC={bonus=cc},v={operation="melter"},sel={},bonus_labels=noop},{__index=env.TrioServicePanel})
+    p:fill("bonus",{});assert(cc.grid_size==50 and cell.grid_size==50 and cell.grid_line==2)
+    p.v.operation="repair";p:fill("bonus",{});assert(cc.grid_size==35 and cell.grid_size==35 and cell.grid_line==2)
+    p.v.operation="melter";p:fill("bonus",{});assert(cell.grid_size==50)
+end)
+pass("donor condition has its own middle row while ordinary condition position stays native",function()
+    local env=panel_env()
+    local function control(text,x,y) return {text=text,pos={x=x,y=y},IsShown=function() return true end,
+        GetText=function(self) return self.text end,SetText=function(self,v) self.text=v end,
+        GetWndPos=function(self) return self.pos end,SetWndPos=function(self,v) self.pos=v end} end
+    local ordinary={ID=1,IsShown=function() return true end,cond_text=control("70%",0,25)}
+    local donor={ID=2,IsShown=function() return true end,cond_text=control("67%",20,0),cond_text_bg=control("",19,0)}
+    local p=setmetatable({v={operation="melter"},CC={target={cell={ordinary}},bonus={cell={donor}}},
+        inv={items={[1]={cond=.7},[2]={cond=.67}}}},{__index=env.TrioServicePanel})
+    p:grid_percentages()
+    assert(donor.cond_text.pos.x==3 and donor.cond_text.pos.y==21 and donor.cond_text_bg.pos.y==21)
+    assert(ordinary.cond_text.pos.y==25 and donor.cond_text.text=="67%")
+end)
+pass("service equipped label uses shared filter without changing owner or shared flag",function()
+    local env=panel_env();local wearable=true;local object={}
+    env.get_object_by_id=function(id) assert(id==7);return object end
+    env.trio_nearby_equipped={filter=function(mode,obj) assert(mode._trio_equipped==true and obj==object);return wearable end}
+    env.utils_xml.set_upgr_icon=noop
+    env.ui_item={get_sec_name=function(s) return s end}
+    local d={};for _,key in ipairs({"name","source","stock","effect","reason","icon","temp"}) do
+        d[key]={SetText=function(self,t) self.text=t end,Show=noop}
+    end
+    local row={id=7,source="actor",owner=0,sec="novice_outfit",cond=.82}
+    local p=setmetatable({drawn={},details={target=d},v={},owner={_trio_equipped=false}},{__index=env.TrioServicePanel})
+    p:detail("target",row);assert(d.source.text:find("st_trio_service_equipped") and row.owner==0 and row.source=="actor" and p.owner._trio_equipped==false)
+    wearable=false;p.drawn={};p:detail("target",row);assert(d.source.text:find("st_trio_service_actor"))
+end)
+print("Service logic and dialog checks passed; engine/UI/network require separate acceptance")

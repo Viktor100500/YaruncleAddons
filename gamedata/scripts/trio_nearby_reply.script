@@ -1,0 +1,26 @@
+-- UI feedback for the existing tokenless container protocol. This measures the
+-- observed callback latency, not a proof of response causality or host CPU time.
+function begin(s,ids,now)
+    s.reply_wait={generation=s.generation,started=now,deadline=now+5000,ids={}}
+    for _,id in ipairs(ids) do s.reply_wait.ids[id]=true end
+    if not next(s.reply_wait.ids) then s.reply_wait=nil end
+end
+function arrive(s,id,now)
+    local w=s.reply_wait
+    if not w or w.generation~=s.generation or not w.ids[id] then return false end
+    w.ids[id]=nil
+    if debug_log and log then log(string.format('[trio_nearby] observed_reply source=%d generation=%d elapsed_ms=%d',id,w.generation,now-w.started)) end
+    if not next(w.ids) then s.reply_wait=nil end
+    return true
+end
+function poll(s,now)
+    local w=s.reply_wait
+    if not w then return false end
+    if w.generation~=s.generation then s.reply_wait=nil;return false end
+    if now>=w.deadline then
+        if debug_log and log then log('[trio_nearby] reply timeout generation='..w.generation..' elapsed_ms='..(now-w.started)) end
+        s.reply_wait=nil;s.reason='timeout';s.dirty=true
+        return false
+    end
+    return true
+end

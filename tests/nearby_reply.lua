@@ -1,0 +1,7 @@
+local r={};setmetatable(r,{__index=_G});local f=assert(loadfile('gamedata/scripts/trio_nearby_reply.script'));setfenv(f,r);f()
+local s={generation=1};r.begin(s,{10,20},100)
+assert(r.poll(s,200));assert(not r.arrive(s,30,300));assert(r.arrive(s,10,400));assert(r.poll(s,450))
+s.generation=2;assert(not r.arrive(s,20,500));assert(not r.poll(s,500))
+r.begin(s,{20},600);assert(not r.arrive(s,10,650));assert(r.arrive(s,20,700));assert(not r.poll(s,800))
+r.begin(s,{10},1000);assert(r.poll(s,5999));assert(not r.poll(s,6000));assert(s.reason=='timeout' and s.dirty)
+print('PASS delayed/foreign/late/generation/empty-timeout reply states')
