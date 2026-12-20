@@ -16,7 +16,9 @@ local native_six,sorted=0,0
 local detector_animation=false
 local source=assert(io.open("GAMMA/mods/447- FDDA Redone - lizzardman/gamedata/scripts/liz_fdda_redone_consumables.script")):read("*a")
 local handler=assert(source:match("function on_before_key_press%b().-\nend"))
-local detector=setmetatable({check_anim={anim_playing=false},key_bindings={kDETECTOR=21},
+-- FDDA versions with a menu guard consume the key only in gameplay.
+-- Reproduce that path first; the inventory wrapper is tested separately.
+local detector=setmetatable({actor_menu={get_last_mode=function()return 0 end},check_anim={anim_playing=false},key_bindings={kDETECTOR=21},
     dik_to_bind=function()return 21 end,printf=function()end},{__index=_G})
 setfenv(assert(loadstring(handler,"@active-FDDA/detector")),detector)()
 DIK_keys={DIK_6=7,DIK_5=6,DIK_7=8,DIK_LSHIFT=42,DIK_RSHIFT=54,DIK_LCONTROL=29,DIK_ESCAPE=1,DIK_RETURN=28,MOUSE_1=256,MOUSE_2=257,MOUSE_3=258}

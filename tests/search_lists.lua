@@ -53,6 +53,10 @@ local function methods(src,class,target,names)
         local s=assert(src:match('function '..class..':'..name..'%b().-\nend%f[%W]'),name)
         -- UICellItem is a constructor stub while its methods are real functions.
         if class=='UICellItem' then s=s:gsub('function UICellItem:', 'function ci_methods:') end
+        -- Recent GAMMA builds close over a file-local grid helper.
+        if name=='FreeRoom' and s:find('is_row_used',1,true) then
+            s=assert(src:match('local function is_row_used%b().-\nend%f[%W]'))..'\n'..s
+        end
         local env=setmetatable({ci_methods=ci_methods},{__index=_G})
         setfenv(assert(loadstring(s,'@MO2/'..name)),env)()
     end
