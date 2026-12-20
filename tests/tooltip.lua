@@ -9,7 +9,9 @@ local function wnd(w,h)
   SetWndPos=function(s,p)s.x,s.y=p.x,p.y end,GetWndPos=function(s)return {x=s.x,y=s.y} end,
   SetWndSize=function(s,p)s.w,s.h=p.x,p.y end,GetWidth=function(s)return s.w end,GetHeight=function(s)return s.h end,
   Show=function(s,v)s.shown=v end,IsShown=function(s)return s.shown end,SetText=function(s,t)s.text=t;s.writes=(s.writes or 0)+1 end,
-  AdjustHeightToText=function(s)s.h=20*(1+select(2,s.text:gsub('\n',''))) end,IsCursorOverWindow=function()return true end}
+  -- Both engine newline parsers recognize the two bytes backslash+n.
+  -- CUITextWnd::SetText passes the string through without converting LF.
+  AdjustHeightToText=function(s)s.h=20*(1+select(2,s.text:gsub('\\n',''))) end,IsCursorOverWindow=function()return true end}
 end
 local sys={r_string_ex=function(_,sec,key) if sec=='quest' and key=='kind' then return 'i_quest' end;if sec=='scope' and key=='parent_section' then return 'item' end end,section_exist=function(_,sec)return sec~='bad' end}
 local rows=m.composition('item',{sys=sys,ini={},list={'wire','cloth','wire','bad'}})
@@ -22,7 +24,7 @@ local _,sy,v,mx=m.geometry(10,760,485,1424,0)
 check(sy==8 and v==724 and mx==700,'oversize geometry uses reserved footer')
 local cursor={x=1010,y=750};GetCursorPosition=function()return cursor end
 game={translate_string=function(k) return ({st_trio_tooltip_pages='PgUp / PgDn (%d/%d)',st_trio_tooltip_composition='Disassembly',st_trio_tooltip_uncertain='Normal recovery rules.'})[k] or k end}
-ui_item={get_sec_name=function(s)return s end};ini_sys=sys;itms_manager={ini_parts={}};parse_list=function(_,_,s)return s=='empty' and {} or {'wire','wire'} end
+ui_item={get_sec_name=function(s)return s end};ini_sys=sys;itms_manager={ini_parts={}};parse_list=function(_,_,s)return s=='empty' and {} or {'wire','cloth','wire'} end
 CScriptXmlInit=function()return {ParseFile=function()end,InitTextWnd=function()return wnd()end,InitFrame=function()return wnd()end} end
 local callback
 RegisterScriptCallback=function(_,fn)callback=fn end
@@ -37,7 +39,11 @@ DIK_keys={DIK_NEXT=209,DIK_PRIOR=201};ui_events={WINDOW_KEY_PRESSED=1,WINDOW_KEY
 m.install();local c=utils_ui.UIInfoItem
 local info=setmetatable({},{__index=c});info:__init();info:Update(nil,'item')
 local st=info._trio_tooltip
-check(st.text and st.parts:IsShown() and st.parts.text:find('wire  x2',1,true),'same hint has composition quantities')
+check(st.text and st.parts:IsShown() and st.parts.text=='Disassembly\\ncloth  x1\\nwire  x2\\nNormal recovery rules.',
+ 'header, each component with quantity, and note use engine newline tokens')
+check(not st.parts.text:find('\n',1,true),'SetText receives no raw LF')
+check(st.parts:GetHeight()==80 and st.height==1296 and info.frame:GetHeight()==1324,
+ 'four explicit engine lines contribute full composition height before layout')
 local writes=st.parts.writes;info:Update(nil,'item');check(st.parts.writes==writes,'same item does not rebuild text each frame')
 -- Force exactly the regression geometry: 0 -> 664 -> 700 -> 664 -> 0.
 st.height=1424;st.offset,st.index=0,0;m.layout(info)

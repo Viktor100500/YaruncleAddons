@@ -151,7 +151,8 @@ function install()
             for _, row in ipairs(rows) do
                 lines[#lines + 1] = ui_item.get_sec_name(row.section)..'  x'..row.count
             end
-            s.text = #lines > 0 and (game.translate_string('st_trio_tooltip_composition')..'\n'..table.concat(lines,'\n')..'\n'..game.translate_string('st_trio_tooltip_uncertain')) or nil
+            -- CUITextWnd/ CUILines use a literal backslash+n, not a raw LF.
+            s.text = #lines > 0 and (game.translate_string('st_trio_tooltip_composition')..'\\n'..table.concat(lines,'\\n')..'\\n'..game.translate_string('st_trio_tooltip_uncertain')) or nil
         end
         s.parts:Show(s.text ~= nil)
         if s.text then
