@@ -37,13 +37,69 @@ local function hide(self)
     if s then s.offset, s.max, s.index, s.key_down = 0, 0, 0, nil; s.nav:Show(false); s.band:Show(false); s.parts:Show(false); s.key = nil end
 end
 
-local function extent(self)
-    local h = self.frame:GetHeight()
-    -- GAMMA's extension sometimes adjusts frame to description after placing
-    -- parts/recipes on the right. Include their actual bottom edge as well.
-    for _, name in ipairs({'desc','stats_dialog','ammo','parts','recipes','cooking'}) do
-        local child = self[name]
-        if child and child:IsShown() then h = math.max(h, child:GetWndPos().y + child:GetHeight() + 10) end
+local zones = {{'desc'}, {'stats_dialog'}, {'ammo'}, {'parts','parts_txt'},
+    {'recipes','recipes_txt'}, {'cooking','cooking_txt'}}
+
+local function restore(self, s)
+    -- Upstream can return early for the same item, or rebuild stats on Ctrl.
+    -- Always give it its own geometry, never our previous collision correction.
+    for name, r in pairs(s.original or {}) do
+        if self[name] == r.wnd then
+            r.wnd:SetWndPos(point(r.x,r.y))
+            r.wnd:SetWndSize(point(r.w,r.h))
+        end
+    end
+end
+
+local function rect(wnd)
+    local p = wnd:GetWndPos()
+    return {x=p.x,y=p.y,w=wnd:GetWidth(),h=wnd:GetHeight(),wnd=wnd}
+end
+
+local function overlaps(a,b)
+    return a.x < b.x+b.w and b.x < a.x+a.w and a.y < b.y+b.h and b.y < a.y+a.h
+end
+
+local function extent(self, s)
+    s.original = {frame=rect(self.frame)}
+    local placed, h = {}, self.frame:GetHeight()
+    for _, names in ipairs(zones) do
+        local members = {}
+        for _, name in ipairs(names) do
+            local wnd = self[name]
+            if wnd then
+                s.original[name] = rect(wnd)
+                if wnd:IsShown() then
+                    -- Craft/parts captions are siblings, not children of the
+                    -- icon block; upstream may give them the entire desc height.
+                    if name:sub(-4) == '_txt' then wnd:AdjustHeightToText() end
+                    members[#members+1] = rect(wnd)
+                end
+            end
+        end
+        if #members > 0 then
+            local a = {x=math.huge,y=math.huge,w=0,h=0}
+            local right,bottom = 0,0
+            for _,r in ipairs(members) do
+                a.x,a.y = math.min(a.x,r.x),math.min(a.y,r.y)
+                right,bottom = math.max(right,r.x+r.w),math.max(bottom,r.y+r.h)
+            end
+            a.w,a.h = right-a.x,bottom-a.y
+            local dy = 0
+            -- Preserve normal GAMMA columns. Only a real collision with an
+            -- earlier zone moves the whole caption+icons block down intact.
+            for _=1,#placed do
+                local next_y = a.y
+                for _,b in ipairs(placed) do
+                    if overlaps(a,b) then next_y = math.max(next_y,b.y+b.h+10) end
+                end
+                if next_y == a.y then break end
+                dy,a.y = dy+next_y-a.y,next_y
+            end
+            for _,r in ipairs(members) do r.wnd:SetWndPos(point(r.x,r.y+dy)) end
+            placed[#placed+1] = a
+            h = math.max(h,a.y+a.h+10)
+        end
     end
     return h
 end
@@ -137,13 +193,11 @@ function install()
     end
     class.Update = function(self,obj,sec,flags)
         local s = self._trio_tooltip
-        -- Restore original frame before upstream modules use its dimensions.
-        if s and s.base_height then self.frame:SetWndSize(point(self.frame:GetWidth(),s.base_height)) end
+        if s then restore(self,s) end
         update(self,obj,sec,flags)
         if not s or not self:IsShown() then return end
         local key = self.id and ('id:'..tostring(self.id)) or ('sec:'..tostring(self.section))
-        local base = extent(self)
-        s.base_height = base
+        local base = extent(self,s)
         if key ~= s.key then
             s.key, s.offset, s.index, s.key_down, s.text_width = key, 0, 0, nil, nil
             local rows = composition(obj and obj:section() or self.section)
