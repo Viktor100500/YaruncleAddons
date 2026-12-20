@@ -304,4 +304,79 @@ local ca,cn,fa,fn=search.counts(inv); assert(ca==0 and cn==0 and fa and not fn)
 inv.mode='trade'; local prior=ids(inv.CC.actor_bag)
 assert(not search.change(inv,'actor_bag','other',true))
 assert(ids(inv.CC.actor_bag)==prior)
+-- Trade source projections preserve the native category and never rebuild baskets.
+search.reset(inv);objects={};dimensions={};inv.mode='trade';inv.possible_kind={s_all=true}
+for _,name in ipairs({'actor_trade_bag','npc_trade_bag','actor_trade','npc_trade'}) do inv.CC[name]=cc(inv,name) end
+function in_actor_inv(o) return o.owner==actor end
+function in_npc_inv(npc,o) return o.owner==npc end
+function dup_table(src) local out={};for k,v in pairs(src)do out[k]=v end;return out end
+methods(util_src,'UICellContainer',cc_methods,'TransferItem')
+function cc_methods:RemoveItem(o) self:RemoveItem_byID(o:id()) end
+local old_callback=cc_methods.Callback
+function cc_methods:Callback(name,...)
+    old_callback(self,name,...)
+    if name=='On_CC_Trasfer' then search.transferred(self.owner,...) end
+end
+methods(ui_src,'UIInventory',UIInventory,'TMode_ResetInventories TMode_RefreshInventories On_Sort')
+inv.TMode_ResetInventories=UIInventory.TMode_ResetInventories
+inv.Picker_Toggle=noop
+local selected=1
+inv.sort_btn={}
+for i=1,2 do
+    local b={checked=i==1}
+    function b:GetCheck()return self.checked end
+    function b:SetCheck(v)self.checked=v end
+    inv.sort_btn[i]=b
+end
+function parse_list(_,section)
+    selected=tonumber(section:match('(%d+)$'))
+    return selected==1 and {s_all=true} or {heavy=true}
+end
+local function category(i)
+    inv.sort_btn[i]:SetCheck(true)
+    search.before_native(inv)
+    UIInventory.On_Sort(inv,i) -- ResetInventories(true), then remove both basket ID sets
+    search.after_native(inv)
+end
+local ab,nb,at,nt=inv.CC.actor_trade_bag,inv.CC.npc_trade_bag,inv.CC.actor_trade,inv.CC.npc_trade
+local a_bolt=make(50,'light','Bolt',.01,actor)
+make(51,'heavy','Bandage',.1,actor);make(52,'food','Bread',.3,actor)
+make(60,'light','Bolt',.01,box)
+local n_band=make(61,'heavy','Bandage',.1,box)
+make(62,'food','Bread',.3,box)
+UIInventory.TMode_ResetInventories(inv)
+assert(search.change(inv,'actor_trade_bag','Bolt',true))
+assert(search.change(inv,'npc_trade_bag','Bandage',false))
+assert(ids(ab)=='50' and ids(nb)=='61')
+ab.cell[1].flags={cost=123,tradable=true};nb.cell[1].flags={cost=456,tradable=true}
+ab:TransferItem(at,a_bolt);nb:TransferItem(nt,n_band)
+assert(ids(at)=='50' and ids(nt)=='61')
+assert(search.change(inv,'actor_trade_bag','',true)) -- before UpdateInfo/native refresh
+assert(ids(ab)=='51,52' and ids(nb)=='' and ids(at)=='50' and ids(nt)=='61')
+local at_cells,nt_cells=at.cell,nt.cell
+local at_flag,nt_flag=at.cell[1].flags,nt.cell[1].flags
+category(2)
+assert(selected==2 and inv.possible_kind.heavy and ids(ab)=='51' and ids(nb)=='')
+assert(search.change(inv,'npc_trade_bag','',false))
+assert(ids(nb)=='' and ids(nt)=='61','clearing query resurrected item from basket')
+assert(ids(at)=='50' and at.cell==at_cells and nt.cell==nt_cells)
+assert(at.cell[1].flags==at_flag and nt.cell[1].flags==nt_flag and nt_flag.cost==456)
+-- A return outside the selected category stays hidden even when its query is empty.
+at:TransferItem(ab,a_bolt)
+assert(search.settle(inv,'actor_trade_bag'))
+assert(ids(ab)=='51' and ids(at)=='' and inv.possible_kind.heavy)
+nt:TransferItem(nb,n_band)
+assert(search.change(inv,'npc_trade_bag','Bandage',false))
+assert(ids(nb)=='61' and ids(nt)=='' and inv.possible_kind.heavy)
+-- Native refresh after an actual ownership exchange retains independent queries.
+assert(search.change(inv,'actor_trade_bag','Bolt',true))
+n_band.owner=actor
+search.before_native(inv);UIInventory.TMode_RefreshInventories(inv);search.after_native(inv)
+assert(ids(ab)=='' and ids(nb)=='' and ids(at)=='' and ids(nt)=='')
+category(1)
+assert(selected==1 and ids(ab)=='50' and ids(nb)=='')
+assert(search.change(inv,'actor_trade_bag','',false))
+assert(ids(ab)=='50,51,52,61' and ids(nb)=='' and inv.possible_kind.s_all)
+assert(not search.change(inv,'actor_trade','x',true) and not search.change(inv,'actor_bag','x',true))
+print('PASS trade lists: real On_Sort/Reset/Refresh/TransferItem, independent queries, baskets/flags/prices, category return, ownership exchange')
 print('PASS search_lists: independent query/stack-weight switches, raw mass, native order, CP1251, row-major, categories, transfer/01 IDs, deferred, scope')
