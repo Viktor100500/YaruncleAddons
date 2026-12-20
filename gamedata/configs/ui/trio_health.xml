@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<w>
+ <background x="0" y="0" width="1024" height="768" stretch="1"><texture r="18" g="24" b="17">ui_inGame2_white_rect</texture></background>
+ <left_panel x="18" y="120" width="238" height="582" stretch="1"><texture r="33" g="42" b="30">ui_inGame2_white_rect</texture></left_panel>
+ <middle_panel x="264" y="120" width="392" height="582" stretch="1"><texture r="33" g="42" b="30">ui_inGame2_white_rect</texture></middle_panel>
+ <right_panel x="664" y="120" width="342" height="582" stretch="1"><texture r="33" g="42" b="30">ui_inGame2_white_rect</texture></right_panel>
+ <title x="24" y="20" width="970" height="36"><text font="graffiti22" color="ui_6"/></title>
+ <context x="270" y="106" width="722" height="24"><text font="letterica16" color="ui_6"/></context>
+ <filter x="0" y="0" width="180" height="32" stretch="1"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c"/></filter>
+ <part x="24" y="0" width="225" height="44" stretch="1"><texture>ui_button_ordinary</texture><text font="letterica16" align="l" x="6" y="2" complex_mode="1"/></part>
+ <bar_temporary x="6" y="39" width="211" height="4" horz="1" min="0" max="100"><progress stretch="1"><texture>ui_hud_bhs_bar_green</texture></progress></bar_temporary>
+ <bar_base x="6" y="39" width="211" height="4" horz="1" min="0" max="100"><progress stretch="1"><texture>ui_hud_bhs_bar</texture></progress></bar_base>
+ <silhouette x="197" y="470" width="48" height="124" stretch="1"><texture a="40">ui_hud_bhs_health</texture></silhouette>
+ <state x="28" y="526" width="219" height="170"><text font="letterica16" complex_mode="1" color="ui_3"/></state>
+ <timer x="28" y="468" width="217" height="54"><text font="letterica16" complex_mode="1" color="ui_6"/></timer>
+ <item x="0" y="0" width="380" height="62" stretch="1"><texture>ui_button_ordinary</texture></item>
+ <icon x="8" y="9" width="44" height="44" stretch="1"/>
+ <item_name x="57" y="7" width="315" height="24"><text font="letterica16" color="ui_6"/></item_name>
+ <item_reason x="57" y="31" width="315" height="26"><text font="letterica16" color="ui_3"/></item_reason>
+ <page_button x="0" y="0" width="174" height="28" stretch="1"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c"/></page_button>
+ <pages x="270" y="672" width="380" height="22"><text font="letterica16" align="c" color="ui_3"/></pages>
+ <detail x="678" y="139" width="314" height="493" vert_interval="4"/>
+ <detail_text x="0" y="0" width="295" height="450"><text font="letterica16" complex_mode="1" color="ui_6"/></detail_text>
+ <apply x="678" y="650" width="314" height="36" stretch="1"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c"/></apply>
+ <cancel x="850" y="714" width="148" height="30" stretch="1"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c"/></cancel>
+ <note x="24" y="714" width="810" height="38"><text font="letterica16" complex_mode="1" color="ui_3"/></note>
+</w>
