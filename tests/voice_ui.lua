@@ -184,7 +184,12 @@ check("syntax: оба .script компилируются", ok_syntax)
 
 local W = load_script("trio_voice_wheel")
 local M = load_script("trio_voice_mcm")
+G.trio_head = { available = function() return true end, get_option = function() return { id = "face", type = "list" } end }
 local P = load_script("trio_pose_mcm")
+check("Local meshes enable the face selector", P.on_mcm_load().gr[5].id == "face")
+G.trio_head.available = function() return false end
+check("No face selector without generated models", P.on_mcm_load().gr[4].id == "keybind")
+G.trio_head.available = function() return true end
 
 -- Худший порядок: наш on_game_start раньше Voiced Actor, затем штатные регистрации
 W.on_game_start()

@@ -1,7 +1,7 @@
 -- YaruncleAddons: one visible page for voice and sitting controls.
 -- Keep this root for trio_pose/keybind and native MCM key conflict handling.
 function on_mcm_load()
-    return {
+    local page = {
         id = "trio_pose",
         sh = true,
         gr = {
@@ -12,4 +12,9 @@ function on_mcm_load()
             { id = "health_key", type = "key_bind", val = 2, def = DIK_keys.DIK_F8 },
         }
     }
+    if trio_head.available() then
+        table.insert(page.gr, 4, { id = "face_desc", type = "desc", text = "ui_mcm_trio_pose_face_desc" })
+        table.insert(page.gr, 5, trio_head.get_option())
+    end
+    return page
 end

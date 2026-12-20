@@ -117,4 +117,142 @@
     <string id="trio_pose_wheel_unavailable">
         <text>Сейчас принять эту позу нельзя.</text>
     </string>
+    <string id="ui_mcm_trio_pose_face">
+        <text>Лицо без шлема</text>
+    </string>
+    <string id="ui_mcm_trio_pose_face_desc">
+        <text>Лицо персонажа, когда шлем снят.</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_auto">
+        <text>По группировке</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f00">
+        <text>Усатый 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f01">
+        <text>Коротко стриженный 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f03">
+        <text>Коротко стриженный 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f04">
+        <text>Усатый 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f07">
+        <text>Коротко стриженный 3</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_camo">
+        <text>В камуфляжной краске</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_dolg">
+        <text>Долговец</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh1">
+        <text>Грех 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh6">
+        <text>Грех 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh8">
+        <text>Грех 3</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_hero">
+        <text>Седой</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_isg">
+        <text>С бородкой</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_max">
+        <text>Коротко стриженный 4</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_mono2">
+        <text>Монолит 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_mono3">
+        <text>Монолит 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_paint">
+        <text>С раскрашенным лицом</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_rngd1">
+        <text>Ренегат 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_rngd2">
+        <text>Ренегат 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army2">
+        <text>Военный 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army3">
+        <text>Военный 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army4">
+        <text>Военный 3</text>
+    </string>
+    <string id="trio_head_face_auto">
+        <text>По группировке</text>
+    </string>
+    <string id="trio_head_face_f00">
+        <text>Усатый 1</text>
+    </string>
+    <string id="trio_head_face_f01">
+        <text>Коротко стриженный 1</text>
+    </string>
+    <string id="trio_head_face_f03">
+        <text>Коротко стриженный 2</text>
+    </string>
+    <string id="trio_head_face_f04">
+        <text>Усатый 2</text>
+    </string>
+    <string id="trio_head_face_f07">
+        <text>Коротко стриженный 3</text>
+    </string>
+    <string id="trio_head_face_camo">
+        <text>В камуфляжной краске</text>
+    </string>
+    <string id="trio_head_face_dolg">
+        <text>Долговец</text>
+    </string>
+    <string id="trio_head_face_greh1">
+        <text>Грех 1</text>
+    </string>
+    <string id="trio_head_face_greh6">
+        <text>Грех 2</text>
+    </string>
+    <string id="trio_head_face_greh8">
+        <text>Грех 3</text>
+    </string>
+    <string id="trio_head_face_hero">
+        <text>Седой</text>
+    </string>
+    <string id="trio_head_face_isg">
+        <text>С бородкой</text>
+    </string>
+    <string id="trio_head_face_max">
+        <text>Коротко стриженный 4</text>
+    </string>
+    <string id="trio_head_face_mono2">
+        <text>Монолит 1</text>
+    </string>
+    <string id="trio_head_face_mono3">
+        <text>Монолит 2</text>
+    </string>
+    <string id="trio_head_face_paint">
+        <text>С раскрашенным лицом</text>
+    </string>
+    <string id="trio_head_face_rngd1">
+        <text>Ренегат 1</text>
+    </string>
+    <string id="trio_head_face_rngd2">
+        <text>Ренегат 2</text>
+    </string>
+    <string id="trio_head_face_army2">
+        <text>Военный 1</text>
+    </string>
+    <string id="trio_head_face_army3">
+        <text>Военный 2</text>
+    </string>
+    <string id="trio_head_face_army4">
+        <text>Военный 3</text>
+    </string>
 </string_table>

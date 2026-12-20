@@ -1,0 +1,223 @@
+-- The player's head: a helmet when one is worn, otherwise a bare face of the
+-- chosen faction or the face picked in MCM.
+--
+-- Each supported outfit has a generated model (tools/build_heads.py) holding the
+-- body and every head. All parts but the wanted ones get an invisible texture.
+--
+-- In co-op every player publishes a short head key through xrRazom's per-player
+-- variables, and applies the others' keys to their avatars. The key is a face id,
+-- a helmet id, "helmet:face" for an open helmet, or "-" for the outfit's own model.
+local POLL=300
+local VAR="trio_head"
+local HIDDEN_SHADER,HIDDEN_TEXTURE="models\\model_aref","trio\\invisible"
+local MCM_KEY="trio_pose/face"
+local DEFAULT_FACE={stalker="f07",bandit="paint",csky="f01",dolg="dolg",freedom="camo",
+    killer="isg",ecolog="f03",army="army3",monolith="mono2",renegade="rngd1",greh="greh1",isg="isg"}
+local next_poll,started=0,false
+local sent={}
+
+local function data()
+    local catalog=trio_head_data
+    if catalog and catalog.suits and next(catalog.suits) then return catalog end
+end
+
+function available() return data()~=nil end
+
+local function path(value)
+    return (tostring(value or ""):lower():gsub("/","\\"):gsub("%.ogf$",""))
+end
+
+local function is_helmet(id)
+    for _,head in pairs(data().helmets) do
+        if head==id then return true end
+    end
+    return false
+end
+
+local function known_face(id)
+    for _,head in ipairs(data().heads) do
+        if head.id==id and not is_helmet(id) then return true end
+    end
+    return false
+end
+
+function face()
+    local chosen=ui_mcm and ui_mcm.get and ui_mcm.get(MCM_KEY)
+    if type(chosen)=="string" and known_face(chosen) then return chosen end
+    local community=get_actor_true_community and get_actor_true_community()
+        or db.actor:character_community()
+    return DEFAULT_FACE[tostring(community):gsub("^actor_","")] or DEFAULT_FACE.stalker
+end
+
+local function original_visual(section)
+    local ini=system_ini()
+    if not section or section=="" or not ini:section_exist(section) then return nil end
+    if ini:line_exist(section,"helmet_avaliable") and not ini:r_bool(section,"helmet_avaliable") then return nil end
+    if not ini:line_exist(section,"actor_visual") then return nil end
+    return path(ini:r_string(section,"actor_visual"))
+end
+
+local function head_entry(id)
+    for _,entry in ipairs(data().heads) do
+        if entry.id==id then return entry end
+    end
+end
+
+-- The head key for what the local player wears.
+function key(actor)
+    local helmet=actor:item_in_slot(12)
+    if not helmet then return face() end
+    local id=data().helmets[helmet:section()]
+    if not id then return "-" end
+    local entry=head_entry(id)
+    return entry and entry.face and (id..":"..face()) or id
+end
+
+-- Indices (from 0, in file order) of the parts that stay visible.
+local function visible_parts(suit,value)
+    local first,second=value:match("^([%w]+):([%w]+)$")
+    first=first or value
+    local entry=head_entry(first)
+    if not entry then return nil end
+    -- A face brings its own neck, so the body's neck skin goes.
+    local face_id=second or (not is_helmet(first) and first) or nil
+    local shown={}
+    for i=0,suit.body-1 do shown[i]=true end
+    if face_id then
+        for _,i in ipairs(suit.neck) do shown[i]=nil end
+    end
+    local at=suit.body
+    for _,head in ipairs(data().heads) do
+        if head.id==first or head.id==face_id then
+            for i=at,at+head.parts-1 do shown[i]=true end
+        end
+        at=at+head.parts
+    end
+    return shown
+end
+
+local function paint(shaders,shown,set,reset)
+    if type(shaders)~="table" then return end
+    local ids={}
+    for id in pairs(shaders) do ids[#ids+1]=id end
+    table.sort(ids)
+    for index,id in ipairs(ids) do
+        local hidden=path(shaders[id].texture)==HIDDEN_TEXTURE
+        if shown[index-1] then
+            if hidden then reset(id) end
+        elseif not hidden then
+            set(id)
+        end
+    end
+end
+
+-- Puts the head named by value on a character wearing the outfit section.
+function apply(obj,section,value)
+    local original=original_visual(section)
+    local suit=original and data().suits[original]
+    if not suit then return end
+    local shown=visible_parts(suit,value)
+    local current=path(obj:get_visual_name())
+    if not shown then
+        -- Give the outfit its own model back.
+        if current==suit.model then obj:set_visual_name(original) end
+        return
+    end
+    if current~=suit.model then
+        -- Leave models set by anything else alone.
+        if current~=original and not current:find("^trio_head\\") then return end
+        obj:set_visual_name(suit.model)
+    end
+    paint(obj:get_shaders(),shown,
+        function(id) obj:set_shader(id,HIDDEN_SHADER,HIDDEN_TEXTURE) end,
+        function(id) obj:reset_shader(id) end)
+    -- The first person legs are a separate copy of the model (local actor only).
+    if obj.get_legs_shaders and db and rawequal(obj,db.actor) then
+        paint(obj:get_legs_shaders(),shown,
+            function(id) obj:set_legs_shader(id,HIDDEN_SHADER,HIDDEN_TEXTURE) end,
+            function(id) obj:reset_legs_shader(id) end)
+    end
+end
+
+local function in_session()
+    return XrrPlayers and ((XrrIsHosted and XrrIsHosted()) or (XrrIsConnected and XrrIsConnected()))
+end
+
+-- Writes only changes, and repeats them now and then for players who reconnect.
+local function publish(slot,value,write)
+    local last=sent[slot]
+    if last and last.value==value and time_global()-last.at<5000 then return end
+    sent[slot]={value=value,at=time_global()}
+    write(value)
+end
+
+-- The host reads what each peer published and passes it on to the other peers,
+-- because a peer can only read variables set on itself.
+local function sync(own)
+    local players=XrrPlayers()
+    local host=XrrIsHost and XrrIsHost()
+    local peers={}
+    for i=1,players:GetPeerCount() do
+        local nick,netid=players:GetPeerNicknameAt(i),players:GetPeerNetidAt(i)
+        if nick and nick~="" then
+            peers[#peers+1]={nick=nick,netid=netid,host=players:IsPeerHostAt(i),outfit=players:GetPeerOutfitAt(i)}
+        end
+    end
+    if not host then publish(VAR,own,function(v) players:SetPeerVar(VAR,v) end) end
+    for _,peer in ipairs(peers) do
+        local value
+        if host then
+            value=players:GetPeerVarOf(peer.nick,VAR)
+        else
+            value=players:GetPeerVar(peer.host and VAR.."_host" or VAR.."_"..peer.nick)
+        end
+        if host then
+            publish(peer.nick.."|host",own,function(v) players:SetPeerVarOf(peer.nick,VAR.."_host",v) end)
+            for _,other in ipairs(peers) do
+                if other.nick~=peer.nick and value and value~="" then
+                    publish(other.nick.."|"..peer.nick,value,function(v) players:SetPeerVarOf(other.nick,VAR.."_"..peer.nick,v) end)
+                end
+            end
+        end
+        if value and value~="" then
+            local avatar_id=players:PeerAvatarId(peer.netid)
+            local avatar=type(avatar_id)=="number" and level.object_by_id(avatar_id)
+            if avatar and not rawequal(avatar,db.actor) and players:IsPlayerDummy(avatar_id) then
+                apply(avatar,peer.outfit,value)
+            end
+        end
+    end
+end
+
+function update()
+    local actor=db and db.actor
+    if not actor or not actor:alive() or not data() then return end
+    local outfit=actor:item_in_slot(7)
+    local own=outfit and key(actor) or "-"
+    if outfit then apply(actor,outfit:section(),own) end
+    if in_session() then sync(own) end
+end
+
+function get_option()
+    local content={{"auto","trio_head_face_auto"}}
+    if data() then
+        for _,head in ipairs(data().heads) do
+            if not is_helmet(head.id) then content[#content+1]={head.id,"trio_head_face_"..head.id} end
+        end
+    end
+    return {id="face",type="list",val=0,def="auto",content=content}
+end
+
+function on_game_start()
+    if started or not available() then return end
+    started=true
+    RegisterScriptCallback("actor_on_update",function()
+        if time_global()<next_poll then return end
+        next_poll=time_global()+POLL
+        local ok,err=pcall(update)
+        if not ok and printf then
+            printf("[trio_head] update failed: %s",tostring(err))
+            next_poll=time_global()+10000
+        end
+    end)
+end

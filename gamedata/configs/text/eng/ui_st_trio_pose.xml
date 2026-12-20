@@ -117,4 +117,142 @@
     <string id="trio_pose_wheel_unavailable">
         <text>You cannot take this pose now.</text>
     </string>
+    <string id="ui_mcm_trio_pose_face">
+        <text>Face without helmet</text>
+    </string>
+    <string id="ui_mcm_trio_pose_face_desc">
+        <text>Your face when no helmet is worn.</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_auto">
+        <text>By faction</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f00">
+        <text>Moustache 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f01">
+        <text>Short hair 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f03">
+        <text>Short hair 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f04">
+        <text>Moustache 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f07">
+        <text>Short hair 3</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_camo">
+        <text>Camo paint</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_dolg">
+        <text>Duty</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh1">
+        <text>Sin 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh6">
+        <text>Sin 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh8">
+        <text>Sin 3</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_hero">
+        <text>Grey hair</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_isg">
+        <text>Goatee</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_max">
+        <text>Short hair 4</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_mono2">
+        <text>Monolith 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_mono3">
+        <text>Monolith 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_paint">
+        <text>Painted face</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_rngd1">
+        <text>Renegade 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_rngd2">
+        <text>Renegade 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army2">
+        <text>Military 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army3">
+        <text>Military 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army4">
+        <text>Military 3</text>
+    </string>
+    <string id="trio_head_face_auto">
+        <text>By faction</text>
+    </string>
+    <string id="trio_head_face_f00">
+        <text>Moustache 1</text>
+    </string>
+    <string id="trio_head_face_f01">
+        <text>Short hair 1</text>
+    </string>
+    <string id="trio_head_face_f03">
+        <text>Short hair 2</text>
+    </string>
+    <string id="trio_head_face_f04">
+        <text>Moustache 2</text>
+    </string>
+    <string id="trio_head_face_f07">
+        <text>Short hair 3</text>
+    </string>
+    <string id="trio_head_face_camo">
+        <text>Camo paint</text>
+    </string>
+    <string id="trio_head_face_dolg">
+        <text>Duty</text>
+    </string>
+    <string id="trio_head_face_greh1">
+        <text>Sin 1</text>
+    </string>
+    <string id="trio_head_face_greh6">
+        <text>Sin 2</text>
+    </string>
+    <string id="trio_head_face_greh8">
+        <text>Sin 3</text>
+    </string>
+    <string id="trio_head_face_hero">
+        <text>Grey hair</text>
+    </string>
+    <string id="trio_head_face_isg">
+        <text>Goatee</text>
+    </string>
+    <string id="trio_head_face_max">
+        <text>Short hair 4</text>
+    </string>
+    <string id="trio_head_face_mono2">
+        <text>Monolith 1</text>
+    </string>
+    <string id="trio_head_face_mono3">
+        <text>Monolith 2</text>
+    </string>
+    <string id="trio_head_face_paint">
+        <text>Painted face</text>
+    </string>
+    <string id="trio_head_face_rngd1">
+        <text>Renegade 1</text>
+    </string>
+    <string id="trio_head_face_rngd2">
+        <text>Renegade 2</text>
+    </string>
+    <string id="trio_head_face_army2">
+        <text>Military 1</text>
+    </string>
+    <string id="trio_head_face_army3">
+        <text>Military 2</text>
+    </string>
+    <string id="trio_head_face_army4">
+        <text>Military 3</text>
+    </string>
 </string_table>
