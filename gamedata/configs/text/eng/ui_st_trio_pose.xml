@@ -7,7 +7,7 @@
         <text>Pose key</text>
     </string>
     <string id="ui_mcm_trio_pose_keybind_desc">
-        <text>Tap to sit or stand. Hold to choose a category and pose. Move to stand up. Co-op session only.</text>
+        <text>Press to open the pose wheel immediately. Tap and hold work alike. Choose Leave pose to stand up; Esc / RMB only close the wheel. Co-op session only.</text>
     </string>
     <string id="st_trio_pose_no_session">
         <text>Sitting works only in a co-op session.</text>
@@ -107,6 +107,9 @@
     </string>
     <string id="trio_pose_wheel_back">
         <text>Back</text>
+    </string>
+    <string id="trio_pose_wheel_exit">
+        <text>Leave pose</text>
     </string>
     <string id="trio_pose_wheel_cancel">
         <text>Cancel</text>

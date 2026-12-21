@@ -1,7 +1,7 @@
 --[[
   YaruncleAddons: shared ground and furniture pose lifecycle.
 
-  End sits on the ground or ends the current pose. A furniture interaction supplies
+  End immediately opens the pose wheel. A furniture interaction supplies
   its own NPC clip names and releases its reservation in on_end(reason).
 
   Network and phases. With api == "gesture" a single XrrPlayers():SendPeerGesture(base, edge)
@@ -39,8 +39,6 @@ local PHASE_SLACK_MS = 100
 local DEFAULT_ENTER_S, DEFAULT_EXIT_S = 2.37, 2.37
 
 local st = nil          -- nil when standing; else { api, base, clips, cam_prev, cam_mode, next_hb }
-local last_press = 0
-local HOLD_MS = 400
 local key_hold, pending_pose
 local start_pose
 
@@ -470,13 +468,20 @@ function ground_idle()
     return kind() == "ground" and phase() == "idle"
 end
 
+local function action_idle()
+    return st ~= nil and st.phase == "idle"
+end
+
 function action_ids()
-    if not ground_idle() then return {} end
+    if not action_idle() then return {} end
     local allowed = st.clips.actions
     local result = {}
     for _, id in ipairs(trio_actions_motion.list()) do
         local include = allowed == nil
         for _, candidate in ipairs(allowed or {}) do if candidate == id then include = true; break end end
+        -- Furniture must opt in to both an action and its compatible clip family.
+        if st.kind == "furniture" and not (allowed and st.clips.action_variants
+           and st.clips.action_variants[id]) then include = false end
         if include then result[#result + 1] = id end
     end
     return result
@@ -487,7 +492,7 @@ function actions_ready()
 end
 
 function play_action(id)
-    if not ground_idle() or refusal() or other_ui() then return false end
+    if not action_idle() or refusal() or other_ui() then return false end
     local allowed = false
     for _, candidate in ipairs(action_ids()) do if candidate == id then allowed = true; break end end
     if not allowed then return false end
@@ -555,49 +560,33 @@ end
 
 -- Callbacks
 
-local function complete_hold(held, now)
-    if held.long or now - held.since < HOLD_MS then return end
-    held.long = true
-    if not other_ui() and not refusal() and (not st or ground_idle())
-       and trio_pose_wheel and trio_pose_wheel.open_wheel then
+-- One physical press owns the release, including while a modal wheel is open.
+-- Neither auto-repeat, update ticks nor release can issue a second command.
+local function on_key_press(dik)
+    local key = get_key()
+    if not key or key <= 0 or dik ~= key or key_hold then return end
+    key_hold = {key=dik}
+    if other_ui() then return end
+    local why = refusal()
+    if why then tip(why); return end
+    if trio_pose_wheel and trio_pose_wheel.open_wheel then
         trio_pose_wheel.open_wheel()
     end
 end
 
-local function on_key_press(dik)
-    local key = get_key()
-    if not key or key <= 0 or dik ~= key or key_hold then return end
-    local now = time_global()
-    if now - last_press < 250 then return end
-    last_press = now
-    if other_ui() then return end
-    key_hold = {key=dik, since=now, long=false, session=in_session()}
-end
-
 local function on_key_release(dik)
-    local held = key_hold
-    if not held or held.key ~= dik then return end
-    key_hold = nil
-    if held.key ~= get_key() or other_ui() or held.session ~= in_session() then return end
-    complete_hold(held, time_global())
-    if not held.long then toggle() end
+    if key_hold and key_hold.key == dik then key_hold = nil end
 end
 
-local function update_key(now)
-    local held = key_hold
-    if not held then return end
-    -- A modal window may consume on_key_release. Never carry a stale hold
-    -- into the next physical press after that window has closed.
-    if key_state and key_state(held.key) == 0 then key_hold = nil; return end
-    local why = refusal()
-    if held.key ~= get_key() or other_ui() or held.session ~= in_session()
-       or (why and why ~= "st_trio_pose_no_session") then key_hold = nil; return end
-    complete_hold(held, now)
+local function update_key()
+    -- A modal window may consume on_key_release. Observe the physical release
+    -- without unlatching merely because opening our wheel captured input.
+    if key_hold and key_state and key_state(key_hold.key) == 0 then key_hold = nil end
 end
 
 local function on_update()
     local now = time_global()
-    update_key(now)
+    update_key()
     if pending_pose and (other_ui() or refusal()) then pending_pose = nil end
     local s = st
     if not s then return end

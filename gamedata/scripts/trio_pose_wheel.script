@@ -29,23 +29,49 @@ function close_wheel()
     GUI = nil
     if w then w:Close() end
 end
+local function posed()
+    return trio_pose and trio_pose.is_posed and trio_pose.is_posed() or false
+end
+local function can_choose()
+    return not posed() or trio_pose.ground_idle()
+end
+local function can_exit()
+    return posed() and trio_pose.phase() ~= "exit"
+end
+local function context()
+    return tostring(posed()) .. ":" .. tostring(can_choose()) .. ":" .. tostring(can_exit())
+end
 -- Pure menu description, shared by UI and contract tests. No action panel here.
 function build_sectors(category)
     local result = {}
-    local items = category and trio_pose_catalog.list(category) or trio_pose_catalog.categories()
+    local items = {}
+    if can_choose() then
+        items = category and trio_pose_catalog.list(category) or trio_pose_catalog.categories()
+    else
+        category = nil
+    end
     for _, item in ipairs(items) do
         result[#result+1] = {kind=category and "pose" or "category", id=item.id, label=item.label}
     end
     if category then result[#result+1] = {kind="back", label="trio_pose_wheel_back"} end
+    if can_exit() then result[#result+1] = {kind="exit", label="trio_pose_wheel_exit"} end
     result[#result+1] = {kind="cancel", label="trio_pose_wheel_cancel"}
     return result
 end
 function select_pose(id)
     -- Unregister before trio_pose tests other_ui; never start under a modal dialog.
-    local allowed = actor_ok() and not other_ui()
+    local allowed = actor_ok() and not other_ui() and can_choose()
     close_wheel()
     if not allowed or not (trio_pose and trio_pose.select_pose) then hint(); return false end
     local accepted = trio_pose.select_pose(id)
+    if not accepted then hint() end
+    return accepted == true
+end
+function exit_pose()
+    local allowed = actor_ok() and not other_ui() and can_exit()
+    close_wheel()
+    if not allowed or not trio_pose.stop then hint(); return false end
+    local accepted = trio_pose.stop("command")
     if not accepted then hint() end
     return accepted == true
 end
@@ -77,7 +103,9 @@ local function ensure_classes()
     end
     function TrioPoseWheel:SetPage(category)
         self:Reset()
+        if not can_choose() then category = nil end
         self.category = category
+        self.pose_context = context()
         local title = "trio_pose_wheel_title"
         for _, c in ipairs(trio_pose_catalog.categories()) do
             if c.id == category then title=c.label end
@@ -89,7 +117,8 @@ local function ensure_classes()
         self:DrawOptions()
     end
     function TrioPoseWheel:UpdateCallback()
-        if not actor_ok() or other_ui() then self:Close() end
+        if not actor_ok() or other_ui() then self:Close()
+        elseif self.pose_context ~= context() then self:SetPage(nil) end
     end
     function TrioPoseWheel:OnKeyboardCallback(dik, action)
         if action == ui_events.WINDOW_KEY_PRESSED and
@@ -130,6 +159,7 @@ local function ensure_classes()
         if s.kind=="category" then self.parent:SetPage(s.id)
         elseif s.kind=="back" then self.parent:SetPage(nil)
         elseif s.kind=="pose" then return select_pose(s.id)
+        elseif s.kind=="exit" then return exit_pose()
         else close_wheel() end
     end
     classes_ready=true

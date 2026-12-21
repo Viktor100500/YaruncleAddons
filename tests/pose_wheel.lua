@@ -172,8 +172,18 @@ G.XrrPlayers=function() return {IsLocalWounded=function() return actor.wounded e
 local C=setmetatable({}, {__index=G})
 setfenv(assert(loadfile(base.."gamedata/scripts/trio_pose_catalog.script")),C)()
 G.trio_pose_catalog=C
+local active_kind,active_phase=nil,nil
+local exits=0
 local selected={}
-G.trio_pose={select_pose=function(id)
+G.trio_pose={is_posed=function() return active_kind~=nil end,
+    ground_idle=function() return active_kind=="ground" and active_phase=="idle" end,
+    phase=function() return active_phase end,
+    stop=function(reason)
+        assert(not next(G._GUIs),"exit must follow dialog unregister")
+        assert(reason=="command")
+        exits=exits+1;active_kind,active_phase=nil,nil;return true
+    end,
+    select_pose=function(id)
     assert(not next(G._GUIs), "selection must follow dialog unregister")
     selected[#selected+1]=id
     return id~="reject"
@@ -294,5 +304,35 @@ W.open_wheel();G._GUIs.Other=true
 check("foreign UI before click blocks selection",not W.select_pose("sit_2_idle_0") and #selected==before)
 G._GUIs.Other=nil
 check("selection failure returned",W.select_pose("reject")==false)
+before=#selected
+-- Active free idle keeps the full picker plus explicit exit on every page.
+active_kind,active_phase="ground","idle"
+W.open_wheel()
+check("free idle retains categories and adds exit",#W.GUI.options==7 and W.GUI.options[6].sector.kind=="exit")
+W.GUI:OnButtonClick(3)
+check("free variant page has exit and cancel",#W.GUI.options==7 and W.GUI.options[6].sector.kind=="exit" and W.GUI.options[7].sector.kind=="cancel")
+W.GUI:OnKeyboard(G.DIK_keys.DIK_ESCAPE,1)
+check("Esc preserves active free pose",not W.GUI and active_kind=="ground" and exits==0)
+for _,state in ipairs({{"furniture","idle"},{"furniture","action"},{"ground","action"},{"ground","enter"}}) do
+    active_kind,active_phase=state[1],state[2]
+    W.open_wheel()
+    check("busy pose shows exit and cancel only",#W.GUI.options==2 and W.GUI.options[1].sector.kind=="exit" and W.GUI.options[2].sector.kind=="cancel")
+    check("stale free pose click blocked",not W.select_pose("sit_2_idle_0") and #selected==before)
+    W.open_wheel();W.GUI:OnKeyboard(G.DIK_keys.MOUSE_2,1)
+    check("RMB preserves busy pose",not W.GUI and active_kind==state[1] and exits==0)
+    W.open_wheel();W.GUI:OnButtonClick(2)
+    check("cancel sector preserves busy pose",not W.GUI and active_kind==state[1] and exits==0)
+end
+active_kind,active_phase="ground","idle"
+W.open_wheel();W.GUI:OnButtonClick(3)
+active_phase="action";W.GUI:Update()
+check("phase change removes incompatible variants",#W.GUI.options==2 and W.GUI.category==nil)
+W.GUI:OnButtonClick(1)
+check("explicit exit closes before command",not W.GUI and active_kind==nil and exits==1)
+active_kind,active_phase="furniture","exit"
+W.open_wheel()
+check("exiting pose cannot issue duplicate exit",#W.GUI.options==1 and W.GUI.options[1].sector.kind=="cancel")
+W.close_wheel()
+active_kind,active_phase=nil,nil
 print(string.format("%s: %d/%d pose wheel flow checks (stub UI; no game/network)",fails==0 and "PASS" or "FAIL",total-fails,total))
 os.exit(fails==0 and 0 or 1)

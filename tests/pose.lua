@@ -70,22 +70,23 @@ local function check(name, cond, extra)
     print(("%s %s%s"):format(cond and "PASS" or "FAIL", name, cond and "" or (" | " .. tostring(extra))))
 end
 local function joined() return table.concat(calls, ",") end
-local function press() S.now = S.now + 1000; cb.on_key_press(207); cb.on_key_release(207) end
+-- Lifecycle tests invoke the public command directly; physical input is tested below.
+local function command() S.now = S.now + 1000; toggle() end
 
 -- 1. sit, stand: one network call per transition, camera there and back
 reset()
-press()
+command()
 check("sit: one ENTER then camera", joined() == "gesture:test_sit:0,cam:2", joined())
 check("sit: posed", is_posed())
 check("free camera initial tilt preserves yaw", S.direction_calls == 1 and S.direction_cam == 2
     and S.direction_yaw == -0.73 and S.direction_pitch == 0.48)
-press()
+command()
 check("stand: one EXIT then camera back", joined() == "gesture:test_sit:0,cam:2,gesture:test_sit:2,cam:0", joined())
 check("stand: not posed", not is_posed())
 
 -- 2. repeated cancel is safe
 reset()
-press()
+command()
 stop("move"); stop("move"); stop("command")
 local exits = 0
 for _, c in ipairs(calls) do if c == "gesture:test_sit:2" then exits = exits + 1 end end
@@ -93,7 +94,7 @@ check("double cancel: one EXIT", exits == 1, joined())
 
 -- 3. wounded: the wounded camera is not touched, state dropped
 reset()
-press()
+command()
 S.wounded = true; S.cam = 1          -- xrRazom sets look-at on going down
 local n = #calls
 cb.actor_on_update()
@@ -101,11 +102,11 @@ local touched = false
 for i = n + 1, #calls do if calls[i]:sub(1, 4) == "cam:" then touched = true end end
 check("wounded: posed dropped", not is_posed())
 check("wounded: camera untouched", not touched and S.cam == 1, joined())
-check("wounded: sit refused", (function() press(); return not is_posed() and tips[#tips] == "st_trio_pose_wounded" end)())
+check("wounded: sit refused", (function() command(); return not is_posed() and tips[#tips] == "st_trio_pose_wounded" end)())
 
 -- 4. movement lifts the pose and the camera
 reset()
-press()
+command()
 S.mstate = 1                         -- mcFwd
 cb.actor_on_update()
 check("move: cancelled", not is_posed() and joined() == "gesture:test_sit:0,cam:2,gesture:test_sit:2,cam:0", joined())
@@ -119,37 +120,37 @@ local cases = {
     { "moving", { mstate = 2 }, "st_trio_pose_moving" },
 }
 for _, c in ipairs(cases) do
-    reset(c[2]); press()
+    reset(c[2]); command()
     check("refuse " .. c[1], #calls == 0 and not is_posed() and tips[#tips] == c[3], joined() .. " " .. tostring(tips[#tips]))
 end
-reset(); motion.avail = false; press(); motion.avail = true
+reset(); motion.avail = false; command(); motion.avail = true
 check("refuse unavailable motion", #calls == 0 and tips[#tips] == "st_trio_pose_no_motion")
 
 -- 6. hit stands up; death and level change drop quietly / cleanly
-reset(); press(); cb.actor_on_hit_callback(nil, 0.1)
+reset(); command(); cb.actor_on_hit_callback(nil, 0.1)
 check("hit: EXIT + camera back", not is_posed() and joined():find("gesture:test_sit:2,cam:0", 1, true) ~= nil, joined())
-reset(); press(); S.alive = false; cb.actor_on_before_death()
+reset(); command(); S.alive = false; cb.actor_on_before_death()
 check("death: no EXIT, no camera", not is_posed() and joined() == "gesture:test_sit:0,cam:2", joined())
-reset(); press(); cb.on_before_level_changing()
+reset(); command(); cb.on_before_level_changing()
 check("level change: EXIT + camera back", not is_posed() and joined():find("gesture:test_sit:2,cam:0", 1, true) ~= nil, joined())
-reset(); press(); S.session = false; cb.actor_on_update()
+reset(); command(); S.session = false; cb.actor_on_update()
 check("session lost: dropped, no EXIT, camera back", not is_posed() and joined() == "gesture:test_sit:0,cam:2,cam:0", joined())
-reset(); press(); cb.actor_on_net_destroy()
+reset(); command(); cb.actor_on_net_destroy()
 check("net destroy: state cleared", not is_posed())
 
 -- 7. camera the player changed meanwhile is kept; third person already is left alone
-reset(); press(); S.cam = 1; press()
+reset(); command(); S.cam = 1; command()
 check("camera changed by player is kept", S.cam == 1 and joined() == "gesture:test_sit:0,cam:2,gesture:test_sit:2", joined())
-reset({ cam = 2 }); press(); press()
+reset({ cam = 2 }); command(); command()
 check("existing free camera direction untouched", S.direction_calls == nil)
 check("already third person: untouched", joined() == "gesture:test_sit:0,gesture:test_sit:2" and S.cam == 2, joined())
-reset({ cam = 1 }); press(); press()
+reset({ cam = 1 }); command(); command()
 check("look-at: free-look then restore", S.cam == 1 and joined() == "gesture:test_sit:0,cam:2,gesture:test_sit:2,cam:1", joined())
 
 -- 8. anim api (the chosen NPC clip set): one peer set + one local play per transition,
 -- timers do in -> idle, the idle is refreshed, a forced end shortens the avatar's override
 motion.api = "anim"
-reset(); press()
+reset(); command()
 check("anim enter: peer in + local play + camera", joined() == "anim:in:2.37,local:play_local,cam:2", joined())
 S.now = S.now + 1000; cb.actor_on_update()
 check("anim: nothing before the in clip ends", #calls == 3, joined())
@@ -157,24 +158,24 @@ S.now = S.now + 1300; cb.actor_on_update()
 check("anim: idle after the in clip", calls[5] == "anim:idle:1.6" and #calls == 5, joined())
 S.now = S.now + 1000; cb.actor_on_update()
 check("anim: idle refreshed", calls[6] == "anim:idle:1.6" and #calls == 6, joined())
-press()
+command()
 check("anim stand: camera held for visible out", S.cam == 2 and is_posed(), joined())
 S.now = S.now + 2370; cb.actor_on_update()
 check("anim stand: out clip + local stop + camera", joined():find("anim:out:2.37,local:stop_local,local:reset_local,cam:0", 1, true) ~= nil, joined())
 check("anim stand: not posed", not is_posed())
-reset(); press(); S.mstate = 1; cb.actor_on_update()
+reset(); command(); S.mstate = 1; cb.actor_on_update()
 check("anim move: avatar override shortened, local reset",
     calls[4] == "anim:in:0" and calls[5] == "local:reset_local" and calls[6] == "cam:0", joined())
-reset(); press(); S.wounded = true; S.cam = 1; cb.actor_on_update()
+reset(); command(); S.wounded = true; S.cam = 1; cb.actor_on_update()
 check("anim wounded: shortened, wounded camera untouched", calls[4] == "anim:in:0" and S.cam == 1 and not is_posed(), joined())
-reset(); press(); S.alive = false; cb.actor_on_before_death()
+reset(); command(); S.alive = false; cb.actor_on_before_death()
 check("anim death: nothing sent, local reset", not is_posed() and joined() == "anim:in:2.37,local:play_local,cam:2,local:reset_local", joined())
-reset(); press(); stop("command"); stop("command"); stop("move")
+reset(); command(); stop("command"); stop("command"); stop("move")
 local outs = 0
 for _, c in ipairs(calls) do if c == "anim:out:2.37" then outs = outs + 1 end end
 check("anim double cancel: one out", outs == 1, joined())
 S.now = S.now + 2370; cb.actor_on_update()
-reset(); press(); stop("command"); S.wounded = true; S.cam = 1; cb.actor_on_update()
+reset(); command(); stop("command"); S.wounded = true; S.cam = 1; cb.actor_on_update()
 check("wounded during out: cancel out and preserve camera",
     not is_posed() and S.cam == 1 and calls[#calls - 1] == "anim:out:0", joined())
 -- Both kinds share the same lifecycle. The caller owns a rejected reservation.
@@ -191,8 +192,8 @@ check("busy refuses a second pose", not start() and #ended == 0)
 furniture.idle = "other"
 S.now = S.now + 1050; cb.actor_on_update()
 check("independent furniture idle", not ground_idle() and phase() == "idle" and calls[5] == "anim:rest:1.6", joined())
-press()
-check("End keeps reservation through exit", phase() == "exit" and #ended == 0 and S.cam == 2)
+command()
+check("command keeps reservation through exit", phase() == "exit" and #ended == 0 and S.cam == 2)
 S.now = S.now + 1500; cb.actor_on_update()
 check("one release at exit", ended[1] == "command" and not stop("cancel") and #ended == 1 and S.cam == 0)
 reset()
@@ -230,7 +231,7 @@ level.is_input_captured = function() return S.ui end
 local function radius()
     return math.sqrt(S.eye.x^2 + (S.eye.y - 0.50)^2 + S.eye.z^2)
 end
-reset(); press()
+reset(); command()
 check("world body without first-person hands", S.cam==0 and S.body==1 and S.hands==false)
 check("ground entering, hidden", kind()=="ground" and phase()=="enter" and not ground_idle())
 S.now = S.now + 2500; cb.actor_on_update(); cb.actor_on_update()
@@ -245,21 +246,21 @@ S.wall = 1.15; cb.actor_on_update()
 check("collision limits radius", math.abs(radius()-0.99)<0.001)
 S.wounded = true; S.cam = 1; cb.actor_on_update(); cb.actor_on_update()
 check("wound restores body, removes only our effector once", S.body == 0 and S.removed == 1 and S.cam == 1 and not ground_idle())
-reset({cam=2, body=2}); press()
+reset({cam=2, body=2}); command()
 check("existing orbit starts with same level framing", S.cam==0 and S.body==1 and S.rot.x==0.73 and S.rot.y==-0.30)
 stop("move")
 check("restore original body and camera after movement", S.cam==2 and S.body==2 and S.removed==1)
-reset({cam=1, body=1}); press(); press(); S.now=S.now+2500; cb.actor_on_update()
-check("End restores original look-at", S.cam==1 and S.body==1 and S.removed==1)
-reset(); press(); S.cam=2; S.body=2; cb.actor_on_update(); stop("cancel")
+reset({cam=1, body=1}); command(); command(); S.now=S.now+2500; cb.actor_on_update()
+check("command restores original look-at", S.cam==1 and S.body==1 and S.removed==1)
+reset(); command(); S.cam=2; S.body=2; cb.actor_on_update(); stop("cancel")
 check("preserve an external camera and body change", S.cam==2 and S.body==2 and S.removed==1)
-reset(); press(); S.alive=false; cb.actor_on_before_death()
+reset(); command(); S.alive=false; cb.actor_on_before_death()
 check("leave the death camera, restore body draw mode", S.body==0 and not S.removed and not is_posed())
-reset(); press(); cb.actor_on_net_destroy()
+reset(); command(); cb.actor_on_net_destroy()
 check("no body override left after destroy", S.body==0 and not is_posed())
 -- Initial vertical input must not bend the actor through the NPC clip.
 for _, input_pitch in ipairs({-1.1, 0, 1.1}) do
-    reset({input_p=input_pitch}); press()
+    reset({input_p=input_pitch}); command()
     check("neutral actor before clip " .. input_pitch, S.pitch_at_send == 0, S.pitch_at_send)
     check("same horizontal orbit " .. input_pitch, S.rot.x == 0.73 and S.rot.y == -0.30)
     stop("cancel")
@@ -268,7 +269,7 @@ for _, input_pitch in ipairs({-1.1, 0, 1.1}) do
 end
 local play_local_ok = motion.play_local
 motion.play_local = function() return false end
-reset({cam=2, input_p=-0.8}); press()
+reset({cam=2, input_p=-0.8}); command()
 check("failed local start restores camera and direction",
     not is_posed() and S.cam == 2 and S.direction_yaw == -0.73 and S.direction_pitch == 0.8 and not S.eye)
 motion.play_local = play_local_ok
@@ -276,7 +277,7 @@ reset({input_h=1.7});
 check("furniture uses prepared heading", start("furniture", {idle="rest", idle_sec=6, heading=0.4})
     and S.direction_yaw==0.4 and S.direction_pitch==0)
 stop("cancel")
-reset(); press(); S.cam=2; cb.actor_on_update(); S.cam=0
+reset(); command(); S.cam=2; cb.actor_on_update(); S.cam=0
 local direction_calls = S.direction_calls
 stop("cancel")
 check("lost camera ownership cannot restore view on later mode zero", S.direction_calls == direction_calls)
@@ -286,43 +287,48 @@ check("failed orbit refuses without leaving camera or callback", not start("furn
     and not is_posed() and S.body==0 and S.removed==1 and S.direction_pitch==0.9 and on_end_calls==0)
 motion.api = nil
 
--- The shared page keeps the native key path; the consumer reads changes immediately.
-reset()
-mcm_values["trio_pose/keybind"] = 23
-press()
-check("saved custom key: End ignored", not is_posed() and #calls == 0)
-S.now = S.now + 1000; cb.on_key_press(23); cb.on_key_release(23)
-check("saved custom key: pose consumer uses I", is_posed())
-stop("cancel")
-mcm_values["trio_pose/keybind"] = 207
-press()
-check("reset key: pose consumer uses End immediately", is_posed())
-stop("cancel")
-
--- Short and hold share the saved binding. A hold owns its release even when
--- the picker is unavailable or cancelled; it must never also toggle a pose.
-motion.api = "anim"
+-- Immediate key handling: saved MCM binding, repeat suppression, release and
+-- cancellation must never start/stop a pose or issue a delayed second command.
 local wheels=0
 trio_pose_wheel={open_wheel=function() wheels=wheels+1; return true end}
-reset(); S.now=S.now+1000; cb.on_key_press(207)
-check("short press waits for release", not is_posed())
+local function tap(key) cb.on_key_press(key); cb.on_key_release(key) end
+reset()
+mcm_values["trio_pose/keybind"]=23
+tap(207)
+check("saved custom key: End ignored",wheels==0 and not is_posed())
+cb.on_key_press(23)
+check("saved custom key opens immediately",wheels==1 and not is_posed())
+cb.on_key_release(23)
+check("custom release has no action",wheels==1 and not is_posed())
+mcm_values["trio_pose/keybind"]=207
+tap(207)
+check("MCM reset uses End immediately",wheels==2 and not is_posed())
+-- A fresh press needs no debounce interval.
+cb.on_key_press(207)
+check("short press opens without update or release",wheels==3 and not is_posed())
+for i=1,4 do S.now=S.now+1000; cb.on_key_press(207); cb.actor_on_update() end
+check("long hold and repeat open only once",wheels==3 and not is_posed())
 cb.on_key_release(207)
-check("short release starts once", is_posed())
+check("long release never toggles",wheels==3 and not is_posed())
+S.ui=true;tap(207);S.ui=false
+check("foreign GUI blocks press and release",wheels==3 and not is_posed())
+cb.on_key_press(207);S.ui=true;cb.actor_on_update();S.ui=false
+cb.on_key_press(207)
+check("cancelled modal while held cannot reopen",wheels==4 and not is_posed())
+cb.on_key_release(207);tap(207)
+check("next physical press opens after cancellation",wheels==5 and not is_posed())
+trio_pose_wheel.open_wheel=function() wheels=wheels+1;return false end
+tap(207)
+check("unavailable picker never falls back to sitting",wheels==6 and not is_posed())
+reset({session=false});tap(207)
+check("offline input refused without fallback",wheels==6 and not is_posed())
+reset();start("furniture",{idle="rest",idle_sec=6});tap(207)
+check("End on furniture opens picker and preserves reservation",wheels==7 and kind()=="furniture" and phase()=="idle")
 stop("cancel")
-reset(); S.now=S.now+1000; cb.on_key_press(207); S.now=S.now+401; cb.actor_on_update(); cb.actor_on_update()
-check("hold opens one picker", wheels==1 and not is_posed())
-cb.on_key_release(207)
-check("hold release never toggles", not is_posed())
-reset(); S.now=S.now+1000; cb.on_key_press(207); S.now=S.now+401; cb.on_key_release(207)
-check("release after threshold opens picker without update", wheels==2 and not is_posed())
-wheels=1
-reset(); S.now=S.now+1000; cb.on_key_press(207); S.ui=true; cb.actor_on_update(); S.ui=false; cb.on_key_release(207)
-check("GUI cancels held key without a delayed tap", not is_posed() and wheels==1)
-reset(); S.now=S.now+1000; cb.on_key_press(207); S.session=false; cb.actor_on_update(); S.session=true; cb.on_key_release(207)
-check("session change cancels held key", not is_posed() and wheels==1)
-reset(); start("furniture", {idle="rest",idle_sec=6}); S.now=S.now+1000; cb.on_key_press(207); S.now=S.now+401; cb.actor_on_update(); cb.on_key_release(207)
-check("hold never intercepts furniture", kind()=="furniture" and wheels==1)
-press(); check("short key still leaves furniture", not is_posed())
+motion.api="anim"
+reset();start();tap(207)
+check("End during entry preserves pose",wheels==8 and phase()=="enter")
+stop("cancel")
 
 local catalogue = {
     first={enter="in",enter_sec=.5,idle="rest1",idle_sec=4,exit="out",exit_sec=.5,actions={"smoke"}},
@@ -334,6 +340,33 @@ trio_actions_motion={list=function() return {"smoke","vodka","guitar"} end,
     choose=function(id,_,variant) S.chosen=id; S.variant=variant; return {id=id,clip="action",duration=100,clip_ms=100,sound=""} end,
     start=function() return true end, stop=function() end}
 trio_actions_sync={begin=function() end, finish=function() end}
+-- Furniture actions require an explicit action and compatible variant. The
+-- furniture kind remains ineligible for free-pose switching throughout.
+for _,clips in ipairs({{idle="rest",idle_sec=6},
+    {idle="rest",idle_sec=6,actions={}},
+    {idle="rest",idle_sec=6,actions={"smoke"}}}) do
+    reset();start("furniture",clips)
+    check("furniture default denies actions",#action_ids()==0 and not play_action("smoke"))
+    stop("cancel")
+end
+local seated={idle="chair",idle_sec=6,exit="rise",exit_sec=.5,
+    actions={"smoke","vodka"},action_variants={smoke="seat",vodka="seat"}}
+reset();local furniture_ends=0
+start("furniture",seated,function() furniture_ends=furniture_ends+1 end)
+seated.actions[1]="guitar";seated.action_variants.smoke="wrong"
+check("furniture whitelist snapshotted",table.concat(action_ids(),",")=="smoke,vodka" and not ground_idle())
+check("furniture rejects direct incompatible action",not play_action("guitar"))
+check("furniture starts matching variant",play_action("smoke") and S.variant=="seat" and phase()=="action")
+tap(207)
+check("End during action preserves controller",kind()=="furniture" and phase()=="action" and furniture_ends==0)
+check("action hides further actions and free switching",#action_ids()==0 and not play_action("vodka") and not select_pose("first"))
+S.now=S.now+101;cb.actor_on_update()
+check("action returns to furniture idle without release",kind()=="furniture" and phase()=="idle" and not ground_idle() and furniture_ends==0)
+check("idle furniture still rejects free pose switching",not select_pose("first"))
+play_action("vodka");stop("command")
+check("exit action retains furniture reservation",phase()=="exit" and furniture_ends==0)
+S.now=S.now+501;cb.actor_on_update()
+check("exit releases furniture once",not is_posed() and furniture_ends==1)
 reset()
 check("catalogue selection rejects unknown id", not select_pose("unknown") and not is_posed())
 check("selected pose enters shared controller", select_pose("first") and phase()=="enter")
@@ -371,13 +404,13 @@ check("no-exit pose switches", select_pose("second") and ground_idle())
 stop("cancel")
 check("no-exit change restores first view", S.cam==2 and S.direction_yaw==-1.2 and S.direction_pitch==-.6)
 -- Haru may consume release after closing before our next update.
-reset(); S.now=S.now+1000; cb.on_key_press(207)
+reset();cb.on_key_press(207)
+local before_wheels=wheels
 key_state=function() return 0 end
 cb.actor_on_update()
 key_state=nil
-press()
-check("consumed modal release cannot latch next key", is_posed())
-stop("cancel")
+tap(207)
+check("consumed modal release cannot latch next key",wheels==before_wheels+1 and not is_posed())
 
 -- Real local player and controller together: skipped updates must not consume a
 -- newly started sleep stage or release a furniture reservation before standing.
@@ -414,10 +447,10 @@ for _, stage in ipairs({"first","second"}) do
     if stage=="second" then advance(1700); advance(3000) else advance(500) end
     local before=releases
     stop("command")
-    check("End during "..stage.." uses correct reverse", S.local_clip==(stage=="first" and "stand" or "situp"))
-    if stage=="second" then advance(4030); check("late End keeps final stand", is_posed() and S.local_clip=="stand" and releases==before) end
+    check("command during "..stage.." uses correct reverse", S.local_clip==(stage=="first" and "stand" or "situp"))
+    if stage=="second" then advance(4030); check("late command keeps final stand", is_posed() and S.local_clip=="stand" and releases==before) end
     advance(700)
-    check("End during "..stage.." releases once", not is_posed() and releases==before+1 and not E.is_playing_local())
+    check("command during "..stage.." releases once", not is_posed() and releases==before+1 and not E.is_playing_local())
 end
 reset(); start("furniture",bed,bed_end); advance(1700); advance(3000)
 local before=releases; S.mstate=1; cb.actor_on_update(); advance(9000)

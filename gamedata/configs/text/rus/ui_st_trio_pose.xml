@@ -7,7 +7,7 @@
         <text>Клавиша поз</text>
     </string>
     <string id="ui_mcm_trio_pose_keybind_desc">
-        <text>Короткое нажатие — сесть или встать. Удержание — круг категорий и поз. Движение поднимает. Только в кооперативной сессии.</text>
+        <text>Нажатие сразу открывает круг поз. Короткое нажатие и удержание одинаковы. Для выхода выберите «Завершить позу»; Esc / ПКМ только закрывают круг. Только в кооперативной сессии.</text>
     </string>
     <string id="st_trio_pose_no_session">
         <text>Сидеть можно только в кооперативной сессии.</text>
@@ -107,6 +107,9 @@
     </string>
     <string id="trio_pose_wheel_back">
         <text>Назад</text>
+    </string>
+    <string id="trio_pose_wheel_exit">
+        <text>Завершить позу</text>
     </string>
     <string id="trio_pose_wheel_cancel">
         <text>Отмена</text>
