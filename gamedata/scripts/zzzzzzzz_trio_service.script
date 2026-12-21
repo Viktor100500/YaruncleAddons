@@ -162,6 +162,8 @@ local function back(w)
 end
 
 function open(w,target_id)
+    -- UI events are not item IDs; inventory entry supplies an explicit number.
+    if type(target_id) ~= "number" then target_id = nil end
     if w.trio_active then return end
     if not w.trio_panel then
         w.trio_panel = trio_service_ui.create(w, function() back(w) end)
@@ -199,6 +201,9 @@ function open_target(inv,id)
             local xml=CScriptXmlInit();xml:ParseFile("ui_workshop.xml")
             self.background=xml:InitStatic("background",self)
             self.dialog=xml:InitStatic("workshop:frame",self)
+            -- The stock frame itself paints inactive workshop navigation icons.
+            local service_xml=CScriptXmlInit();service_xml:ParseFile("trio_service.xml")
+            self.service_header=service_xml:InitStatic("standalone_header",self.dialog)
             self.cap_tab=xml:InitTextWnd("workshop:cap_tab",self.dialog)
             self.item_info=utils_ui.UIInfoItem(self,500)
             self.upgr_info=utils_ui.UIInfoUpgr(self,500)
@@ -276,7 +281,7 @@ function on_game_start()
         xml:ParseFile("trio_service.xml")
         self.trio_button = xml:Init3tButton("nav", self.dialog)
         self:Register(self.trio_button, "trio_service_nav")
-        self:AddCallback("trio_service_nav", ui_events.BUTTON_CLICKED, open, self)
+        self:AddCallback("trio_service_nav", ui_events.BUTTON_CLICKED, function() open(self) end, self)
     end
 
     function cls:Update()

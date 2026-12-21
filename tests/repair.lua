@@ -334,7 +334,7 @@ local function pending_take()
     local hidden={IsShown=function() return false end}
     local window={trio_active=true,stashId=90,IsShown=function() return true end,
         dlg_state=hidden, dlg_repair=hidden, dlg_upgrade=hidden, dlg_craft=hidden}
-    local class={Update=noop,Close=noop,OnKeyboard=noop}
+    local class={InitCallBacks=noop,Update=noop,Close=noop,OnKeyboard=noop}
     local entry=setmetatable({
         ui_workshop={UIWorkshop=class},ui_inventory={UIInventory={InitProperties=noop}}, trio_service_logic=service,
         XrrIsHosted=function() return false end, XrrIsConnected=function() return false end,
@@ -517,6 +517,19 @@ end)
 pass("throwable bolt is not a service context target",function()
     assert(not service.supports("bolt"));assert(service.supports("prt_w_bolt_6"))
 end)
+pass("ordinary repair normalizes float32 ceil at 83 plus 8 plus 2 and refreshes from actual 93",function()
+    reset(.83000004291534)
+    settings.glue_e.repair_add_condition=.08;settings.duct_tape.repair_part_bonus=.02
+    local target=world[1]
+    target.set_condition=function(self,c) self.c=tonumber(require("ffi").new("float",c)) end
+    local v=preview()
+    assert(v.ok and v.before==83 and v.base==8 and v.bonus==2 and v.after==93)
+    move(v.plan);assert(service.commit(service.scan(90),v.plan))
+    assert(target.c>.93 and #debits==2)
+    v=preview({target=1,tool=2})
+    assert(v.ok and v.before==93 and v.display_before==93 and v.after==100)
+    settings.glue_e.repair_add_condition=.05;settings.duct_tape.repair_part_bonus=.03
+end)
 pass("display float32 noise is normalized without changing native melter arithmetic",function()
     near(service.display_percent(.98000001907349),98)
     near(service.display_percent(.10000000149012),10)
@@ -544,10 +557,10 @@ pass("service summary distinguishes charge and native artifact restoration",func
     local text=p:summary({before=10.000000149012,display_before=10,after=89.999997615814,operation="battery",bonus=0,cost={},ok=true})
     assert(text:find("st_trio_service_charge 10%% > 90%%") and not text:find("st_trio_service_condition"))
     text=p:summary({before=11,display_before=10,after=11,bonus=0,cost={},ok=false,reason="no_tool"})
-    assert(text:find("st_trio_service_charge 10%% > 10%%") and not text:find("> 11%%"))
+    assert(text=="st_trio_service_charge 10%")
     p.category="artifacts"
     text=p:summary({before=21,display_before=20,after=88,operation="melter",base=0,bonus=67,cost={},ok=true,artifact_recipe=true})
-    assert(text:find("20%% > 88%%") and text:find("st_trio_service_recovery") and not text:find("+0%%"))
+    assert(text:find("20%% > 88%%") and text:find("st_trio_service_bonus_gain %+67%%"))
 end)
 pass("service badge owns separate controls and preserves native overlays",function()
     local env=panel_env()
@@ -612,7 +625,109 @@ pass("service equipped label uses shared filter without changing owner or shared
     end
     local row={id=7,source="actor",owner=0,sec="novice_outfit",cond=.82}
     local p=setmetatable({drawn={},details={target=d},v={},owner={_trio_equipped=false}},{__index=env.TrioServicePanel})
-    p:detail("target",row);assert(d.source.text:find("st_trio_service_equipped") and row.owner==0 and row.source=="actor" and p.owner._trio_equipped==false)
+    p:detail("target",row);assert(not d.source.text:find("ID") and not d.source.text:find("#") and d.source.text:find("st_trio_service_equipped") and row.owner==0 and row.source=="actor" and p.owner._trio_equipped==false)
     wearable=false;p.drawn={};p:detail("target",row);assert(d.source.text:find("st_trio_service_actor"))
+    row.source="stash";row.source_label="Workshop supplies";p.drawn={};p:detail("target",row)
+    assert(d.source.text=="st_trio_service_stash | Workshop supplies")
+end)
+pass("physical service open renders empty selection and category changes before selecting a target",function()
+    reset()
+    local env=panel_env()
+    env.time_global=function() return 0 end
+    env.GetARGB=function() return 0 end
+    local clock=0;env.time_continual=function() return clock end
+    env.ui_item={get_sec_name=function(sec) return sec end}
+    env.utils_xml.set_upgr_icon=noop;env.utils_xml.set_icon=noop
+    local function control()
+        local c={}
+        function c:Show(b) assert(type(b)=="boolean","Show requires boolean");self.shown=b end
+        function c:Enable(b) assert(type(b)=="boolean","Enable requires boolean");self.enabled=b end
+        function c:SetText(t) assert(type(t)=="string","SetText requires string");self.text=t end
+        c.SetCheck=c.Show;c.SetWndPos=noop;c.SetTextColor=noop
+        c.TextControl=function(self) return self end
+        return c
+    end
+    local function grid()
+        local cc=control();cc.cell={};cc.ids={}
+        function cc:Reset() self.cell={};self.ids={} end
+        function cc:AddItem(obj)
+            local idx=#self.cell+1
+            self.ids[obj:id()]=idx
+            self.cell[idx]={ico={SetTextureColor=noop},IsShown=function() return false end}
+            return idx
+        end
+        cc.SetGridSpecs=noop;cc.Scroll_Reinit=noop;cc.Scroll_SetPos=noop
+        cc.GetCell_ID=function(self,id) return self.ids[id] end
+        cc.On_Select=function(self,idx) self.selected=idx end
+        return cc
+    end
+    local p=setmetatable({epoch=0,owner={stashId=90,item_info={Update=noop}},
+        CC={},details={},headings={},wells={},category_buttons={},parts={},preview={},
+        Show=control().Show,filter_check=control(),filter_label=control(),empty_text=control(),
+        range=control(),parts_bg=control(),confirm_button=control(),back_button=control(),hint=control()},
+        {__index=env.TrioServicePanel})
+    for _,kind in ipairs({"target","tool","bonus"}) do
+        p.CC[kind]=grid();p.details[kind]={};p.headings[kind]=control();p.wells[kind]=control()
+        for _,key in ipairs({"name","source","stock","effect","reason","temp","icon"}) do p.details[kind][key]=control() end
+    end
+    p.headings.part=control()
+    for _,cat in ipairs({"armor","weapon","weapon_parts","armor_parts","artifacts","devices"}) do p.category_buttons[cat]=control() end
+    for i=1,6 do
+        p.parts[i]={}
+        for _,key in ipairs({"slot","button","text","icon","temp"}) do p.parts[i][key]=control() end
+    end
+    for i=1,4 do p.preview[i]=control() end
+    p:open()
+    assert(not p.sel.target and not p.v.ok and #p.visible_targets==1 and p.CC.target.ids[1])
+    assert(not p.confirm_button.enabled and #debits==0)
+    p:set_category("weapon");assert(#p.visible_targets==0 and not p.sel.target)
+    p:set_category("armor");assert(#p.visible_targets==1 and not p.sel.target)
+    p:pick("target",1);assert(p.sel.target==1 and #p.v.tools>0 and #debits==0)
+    p:close();p:open(1)
+    assert(p.sel.target==1 and p.category=="armor" and #p.v.tools>0 and #debits==0)
+    -- Exercise the workshop entry itself, including hiding its native pages.
+    local _,_,_,w,_,entry=pending_take()
+    w.trio_tx=nil;w.trio_active=false;w.trio_panel=p;p.owner=w
+    w.item_info={Update=noop};w.upgr_info={Update=noop};w.cap_tab=control()
+    for _,key in ipairs({"dlg_state","dlg_repair","dlg_upgrade","dlg_craft"}) do w[key].Show=noop end
+    entry.game=env.game
+    entry.open(w)
+    assert(w.trio_active and not p.sel.target and not p.confirm_button.enabled and #debits==0)
+    w.trio_active=false;p:close();entry.open(w,1)
+    assert(w.trio_active and p.sel.target==1 and #p.v.tools>0 and #debits==0)
+    -- Real callback must discard the sender/event, including numeric event codes.
+    w.trio_active=false;p:close()
+    local callback
+    w.Register=noop
+    w.AddCallback=function(_,_,_,fn) callback=fn end
+    entry.ui_events={BUTTON_CLICKED=1}
+    entry.CScriptXmlInit=function() return {ParseFile=noop,Init3tButton=function() return control() end} end
+    entry.ui_workshop.UIWorkshop.InitCallBacks(w)
+    callback({},99)
+    assert(w.trio_active and not p.sel.target and not p.confirm_button.enabled)
+    w.trio_active=false;p:close();entry.open(w,{id=1})
+    assert(not p.sel.target and not p.v.ok and #debits==0)
+    -- Success runs the real commit, refresh and render; it is never an old receipt.
+    p:pick("target",1);p:pick("tool",3);p:pick("bonus",4)
+    assert(p.v.ok and p.sel.tool==3)
+    env.zzzzzzzz_trio_service={confirm=function(_,plan,done)
+        move(plan)
+        local ok,reason=service.commit(service.scan(90),plan)
+        done(ok,reason)
+    end}
+    p:confirm()
+    assert(not p.pending and not p.receipt and p.sel.tool==3 and not p.sel.bonus)
+    near(world[1].c,.9);assert(world[3].uses==1 and #debits==2)
+    assert(p.preview[1].text:find("90%% > 95%%") and not p.preview[2].shown)
+    p:confirm();assert(#debits==2) -- rapid duplicate does not debit again
+    clock=500;p:confirm()
+    near(world[1].c,.95);assert(not world[3] and not p.sel.tool and #debits==3)
+    assert(p.preview[1].text=="st_trio_service_condition 95%" and not p.confirm_button.enabled)
+    assert(not p.hint.shown and not p.range.shown)
+    p:pick("tool",2);assert(p.v.ok)
+    env.zzzzzzzz_trio_service.confirm=function(_,_,done) done(false,"timeout") end
+    clock=1000;p:confirm()
+    assert(p.receipt=="st_trio_service_timeout" and p.preview[2].shown and #debits==3)
+    assert(p.confirm_button.enabled) -- no separate acknowledgement required
 end)
 print("Service logic and dialog checks passed; engine/UI/network require separate acceptance")

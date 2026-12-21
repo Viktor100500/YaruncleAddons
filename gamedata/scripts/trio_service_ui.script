@@ -17,8 +17,7 @@ local function source(row)
     if not row then return "" end
     local key=row.source
     if key=="actor" and trio_nearby_equipped and trio_nearby_equipped.filter({_trio_equipped=true},get_object_by_id(row.id)) then key="equipped" end
-    local container = row.source=="actor" and "" or " #" .. tostring(row.owner)
-    return tr(key) .. container .. "\\nID " .. tostring(row.id)
+    return tr(key) .. (row.source_label and (" | " .. row.source_label) or "")
 end
 local function stock(row,kind)
     if not row then return "" end
@@ -131,6 +130,7 @@ function TrioServicePanel:__init(owner, back_fn) super()
     self:Show(false)
 end
 function TrioServicePanel:open(target_id)
+    if type(target_id) ~= "number" then target_id = nil end
     self.epoch = self.epoch + 1
     self.active, self.pending, self.receipt = true, false, nil
     self.sel, self.cursor, self.focus, self.shift = {}, {}, 1, false
@@ -327,35 +327,23 @@ function TrioServicePanel:detail(kind, row)
         else utils_xml.set_icon(row.sec,false,d.temp,d.icon) end
     else d.icon:Show(false) end
 end
-function TrioServicePanel:summary(v,completed)
-    local lines = {}
-    if v.before then
-        local before=v.display_before or v.before
-        local after=v.ok and v.after or before
-        local device=v.operation=="battery" or self.category=="devices"
-        local result = tr(device and "charge" or "condition") .. " " .. state(before) .. " > " .. state(after)
-        if v.part_before then result = result .. " | " .. tr("part") .. " " .. state(v.part_before) .. " > " .. state(v.part_after)
-        elseif v.operation=="melter" then result=result .. " | " .. tr("recovery")
-        elseif v.bonus>0 then result = result .. "   +" .. pct(v.base) .. "  " .. utils_xml.get_color("pda_blue") .. tr("bonus_gain") .. " +" .. pct(v.bonus) end
-        lines[#lines+1] = result
+function TrioServicePanel:summary(v)
+    if not v.before then return "" end
+    local before=v.display_before or v.before
+    local device=v.operation=="battery" or self.category=="devices"
+    local result=tr(device and "charge" or "condition") .. " " .. state(before)
+    if v.ok then
+        result=result .. " > " .. state(v.after)
+        if (v.base or 0)>0 then
+            result=result .. "   " .. utils_xml.get_color_con(100) .. "+" .. pct(v.base)
+        end
+        if (v.bonus or 0)>0 then
+            result=result .. "   " .. utils_xml.get_color("pda_blue") .. tr("bonus_gain") .. " +" .. pct(v.bonus)
+        end
     end
-    for i, cost in ipairs(v.cost or {}) do
-        local row = self.inv.items[cost.id]
-        local label = name(row)
-        if #label > 22 then label = tr(i==1 and "tool_heading" or "bonus_label") end
-        local unit = cost.unit == "condition" and "" or (" " .. tr(cost.unit == "uses" and "charges_short" or "pcs"))
-        local format = cost.unit == "condition" and pct or tostring
-        lines[#lines+1] = label .. " | " .. tr(row.source) .. " ID " .. cost.id .. " | " ..
-            format(cost.before) .. " > " .. format(cost.after) .. unit .. (cost.removed and (" " .. tr("removed")) or "")
-    end
-    local note = self.pending and tr("pending") or (v.ok and tr("move_notice") or tr(v.reason or "error"))
-    if not v.ok and v.min and v.max then note = note .. "  " .. pct(v.min) .. " - " .. pct(v.max) end
-    if self.category == "artifacts" and not v.artifact_recipe then note = tr("artifact_unavailable") .. "\n" .. tr("artifact_melter") end
-    lines[#lines+1] = completed and tr("stored") or note
-    return table.concat(lines,"\n")
+    return result
 end
--- X-Ray joins lines that start directly after a colour reset. Give each
--- piece of the quote its own text control, including the final receipt.
+-- Errors use their own line; successful operations immediately show a fresh quote.
 function TrioServicePanel:show_summary(text)
     local lines = {}
     for line in text:gmatch("[^\n]+") do lines[#lines+1] = line end
@@ -387,7 +375,8 @@ function TrioServicePanel:render()
     self.filter_check:SetCheck(self.hide_unavailable)
     self.empty_text:Show(#self.visible_targets == 0)
     self.empty_text:SetText(self.category == "artifacts" and not v.artifact_recipe and (tr("artifact_unavailable") .. "\\n" .. tr("artifact_melter")) or tr(self.hide_unavailable and "empty_available" or "empty_category"))
-    self.range:SetText(tr("actor") .. " | " .. tr("workshop") .. " | " .. string.format(tr("nearby"), self.inv.range))
+    self.range:Show(false)
+    self.hint:Show(false)
     self:fill("target",self.visible_targets)
     self:fill("tool",v.tools)
     local has_parts = #(v.parts or {}) > 0
@@ -417,8 +406,9 @@ function TrioServicePanel:render()
     end
     if has_parts then self.details.bonus.icon:Show(false) end
     self:grid_percentages()
-    self.confirm_button:Enable((v.ok or self.receipt ~= nil) and not self.pending)
-    self:show_summary(self.receipt or self:summary(v))
+    self.confirm_button:Enable(v.ok == true and not self.pending)
+    local summary=self:summary(v)
+    self:show_summary(summary .. (self.receipt and ("\n" .. self.receipt) or ""))
     self:update_focus()
 end
 function TrioServicePanel:pick(kind,id)
@@ -457,12 +447,8 @@ function TrioServicePanel:On_CC_Hover(id,idx)
 end
 function TrioServicePanel:confirm()
     if self.pending or not self.active then return end
-    if self.receipt then
-        if time_continual() < (self.debounce or 0) then return end
-        self.receipt = nil
-        self:refresh(false)
-        return
-    end
+    if time_continual() < (self.debounce or 0) then return end
+    self.receipt = nil
     if not self.v.ok then return end
     local fresh = trio_service_logic.scan(self.owner.stashId)
     if not trio_service_logic.validate(fresh,self.v.plan) then
@@ -470,7 +456,7 @@ function TrioServicePanel:confirm()
         self:refresh(false,fresh)
         return
     end
-    local plan, result = self.v.plan, self:summary(self.v,true)
+    local plan = self.v.plan
     self.pending, self.receipt = true,nil
     self:render()
     local epoch = self.epoch
@@ -480,11 +466,8 @@ function TrioServicePanel:confirm()
         self.debounce = time_continual() + 420
         if ok and plan.cost[1].removed then self.sel.tool, self.sel.bonus = nil, nil end
         if ok and plan.cost[2] and plan.cost[2].removed then self.sel.bonus = nil end
+        self.receipt = not ok and (tr(reason or "error") .. (transfer and ("\n" .. tr("moved")) or "")) or nil
         self:refresh(false)
-        self.receipt = ok and (tr("done") .. " | " .. result) or (tr(reason or "error") .. (transfer and ("\n" .. tr("moved")) or ""))
-        self.confirm_button:Enable(true)
-        self:update_focus()
-        self:show_summary(self.receipt)
     end)
 end
 function TrioServicePanel:zones()
@@ -495,7 +478,7 @@ function TrioServicePanel:update_focus()
     for i,kind in ipairs(zones) do
         if self.headings[kind] then self.headings[kind]:SetText((self.keyboard_active and self.focus == i and "> " or "") .. tr(kind=="bonus" and self.v.operation=="melter" and "donor_heading" or (kind .. "_heading"))) end
     end
-    self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr(self.receipt and "continue" or "confirm"))
+    self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr("confirm"))
     self.back_button:TextControl():SetText((self.keyboard_active and self.focus == 5 and "> " or "") .. tr("back"))
     for _,category in ipairs(categories) do
         local mark = self.category == category and "* " or ""
@@ -504,7 +487,7 @@ function TrioServicePanel:update_focus()
         self.category_buttons[category]:TextControl():SetTextColor(self.category == category and GetARGB(255,100,190,220) or GetARGB(255,190,190,190))
     end
     self.filter_label:TextControl():SetText((self.keyboard_active and self.focus == 7 and "> " or "") .. tr("hide_unavailable"))
-    self.hint:SetText(tr("keys"))
+    self.hint:Show(false)
 end
 function TrioServicePanel:key(dik,action)
     if not self.active then return false end
@@ -563,7 +546,7 @@ end
 function TrioServicePanel:Update()
     CUIScriptWnd.Update(self)
     if not self.active then return end
-    self.hint:SetText(tr("keys"))
+    self.hint:Show(false)
     if not self.pending and time_global() >= (self.next_scan or 0) then
         local inv = trio_service_logic.scan(self.owner.stashId)
         if fingerprint(inv) ~= self.signature then

@@ -13,8 +13,8 @@ local function eq(a,b)
 end
 local function limit(x,a,b) return math.max(a,math.min(b,x)) end
 -- Per-view cache: ini is read once per section/key, not once per inventory pair.
--- Display only: collapse float32 noise near a whole percent. Native ceil,
--- floor, thresholds and repair/melter arithmetic below remain untouched.
+-- Collapse float32 noise near a whole percent for display and ordinary repair.
+-- Real fractional conditions still use ceil; native melter arithmetic is unchanged.
 function display_percent(condition)
     local percent=condition*100
     local whole=math.floor(percent+0.5)
@@ -72,7 +72,7 @@ end
 
 function scan(stashId)
     local inv = {items={},parts={},wpo={},actor=db.actor:id(),stashId=stashId}
-    local function add(obj,source)
+    local function add(obj,source,source_label)
         if not obj or inv.items[obj:id()] then return end
         local parent = obj:parent()
         if not parent then return end
@@ -80,7 +80,7 @@ function scan(stashId)
         -- The throwable "bolt" overlaps a parts repair_type in old repair_only lists.
         if ini_sys:r_string_ex(sec,"class")=="II_BOLT" then return end
         local multi = IsItem("multiuse",sec)
-        local row = {id=obj:id(),sec=sec,owner=parent:id(),source=source,cond=obj:condition(),
+        local row = {id=obj:id(),sec=sec,owner=parent:id(),source=source,source_label=source_label,cond=obj:condition(),
             uses=multi and obj:get_remaining_uses() or nil,
             max_uses=multi and obj:get_max_uses() or nil}
         inv.items[row.id] = row
@@ -96,7 +96,7 @@ function scan(stashId)
     inv.range = inv.storage.range
     for _,source in ipairs(inv.storage.sources) do
         for _,obj in ipairs(source.items) do
-            add(obj,source.id==stashId and "workshop" or "stash")
+            add(obj,source.id==stashId and "workshop" or "stash",source.label)
         end
     end
     return inv
@@ -116,7 +116,7 @@ local function ordinary(target,tool)
         return false,"incompatible"
     end
     if not usable(tool) then return false,"exhausted" end
-    local c,lo,hi = math.ceil(target.cond*100),num(tool.sec,"repair_min_condition",0)*100,num(tool.sec,"repair_max_condition",0)*100
+    local c,lo,hi = math.ceil(display_percent(target.cond)),num(tool.sec,"repair_min_condition",0)*100,num(tool.sec,"repair_max_condition",0)*100
     if c < lo then return false,"below_min",lo,hi end
     if c > hi then return false,"above_max",lo,hi end
     return true,"ok",lo,hi
@@ -303,6 +303,7 @@ function view(inv,sel)
         v.part_before=inv.parts[target.id][sel.part]; v.part_after=99
         v.before=target.cond*100; v.after=math.min(target.cond+0.1,0.999)*100; v.base=10
     else
+        if operation~="melter" then v.before=math.ceil(display_percent(target.cond)) end
         local lowest={}
         for _,b in pairs(inv.items) do
             local gain=bonus_gain(target,tool,b)
