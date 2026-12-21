@@ -4,8 +4,47 @@ return { save = "trio09_live", timeout = 210, host = function(t)
     local function log(fmt, ...) t.log(string.format(fmt, ...)) end
     local function v(x,y,z) return vector():set(x,y,z) end
     local function xyz(p) return string.format("(%.3f,%.3f,%.3f)", p.x,p.y,p.z) end
-    local function press(key)
-        t.main(function() level.press_action(key); level.release_action(key) end)
+    local function open_end(o, tag, hold)
+        local key = ui_mcm and ui_mcm.get and ui_mcm.get("trio_pose/keybind")
+        if key==nil then key = DIK_keys.DIK_END end
+        if not key or key<=0 then t.fail(tag.." pose key disabled") end
+        local w = t.main(function()
+            level.press_action(key)
+            return trio_pose_wheel.GUI
+        end)
+        if not w then t.fail(tag.." End press did not open wheel immediately") end
+        t.check(w:IsShown() and trio_pose.kind()=="furniture" and trio_furniture_motion.occupied(o),
+            tag.." press opens wheel and keeps furniture")
+        if hold then
+            t.wait(.7)
+            t.main(function() level.hold_action(key) end)
+            t.check(trio_pose_wheel.GUI==w and trio_pose.phase()=="idle" and trio_furniture_motion.occupied(o),
+                tag.." hold keeps same wheel and furniture")
+        end
+        t.main(function() level.release_action(key) end)
+        t.check(trio_pose_wheel.GUI==w and w:IsShown() and trio_pose.phase()=="idle"
+            and trio_furniture_motion.occupied(o), tag.." release has no second action")
+        for _, option in ipairs(w.options) do
+            t.check(option.sector.kind=="exit" or option.sector.kind=="cancel", tag.." furniture cannot switch pose")
+        end
+        return w
+    end
+    local function cancel_end(o, tag, key)
+        local w = open_end(o, tag)
+        t.main(function() w:OnKeyboardCallback(key, ui_events.WINDOW_KEY_PRESSED) end)
+        t.check(not trio_pose_wheel.GUI and trio_pose.phase()=="idle" and trio_furniture_motion.occupied(o),
+            tag.." cancel keeps furniture pose")
+    end
+    local function exit_end(o, tag)
+        local w = open_end(o, tag, true)
+        for _, option in ipairs(w.options) do
+            if option.sector.kind=="exit" and option.sector.id==nil then
+                t.main(function() option:OnClick() end)
+                t.check(not trio_pose_wheel.GUI, tag.." explicit exit closes wheel")
+                return
+            end
+        end
+        t.fail(tag.." missing exit sector")
     end
     local function shot(tag)
         log("shot %s", tag)
@@ -222,11 +261,35 @@ return { save = "trio09_live", timeout = 210, host = function(t)
         t.wait(4.7)
         if t.check(trio_pose.kind()=="furniture" and trio_pose.phase()=="idle"
                 and trio_furniture_motion.occupied(o),tag.." occupied and in idle") then
-            t.check(not trio_pose.ground_idle(),tag.." ground panel gate closed")
+            t.check(not trio_pose.ground_idle(),tag.." ground pose switching gate closed")
+            local clips = trio_furniture_motion.clips(kind)
+            local expected, count = {}, 0
+            for _, action in ipairs(trio_actions_motion.list()) do
+                for _, allowed in ipairs(clips.actions or {}) do
+                    if action==allowed and clips.action_variants and clips.action_variants[action] then
+                        expected[action], count = true, count+1
+                        break
+                    end
+                end
+            end
+            local ids = trio_pose.action_ids()
+            t.check(#ids==count, tag.." only compatible furniture actions")
+            for _, action in ipairs(ids) do
+                t.check(expected[action]==true, tag.." explicitly supported action "..action)
+            end
+            if kind=="bed" then t.check(#ids==0, tag.." bed has no actions") end
             local hud = rawget(_G, "trio_actions_hud")
             if hud then
-                t.check(not hud.available() and not hud.HUD and not hud.selecting(),tag.." actions HUD hidden")
+                t.main(hud.update)
+                t.check(hud.available()==(#ids>0) and (hud.HUD~=nil)==(#ids>0) and not hud.selecting(),
+                    tag.." HUD follows compatible action availability")
+                t.check(#(hud.HUD and hud.HUD.buttons or {})==#ids, tag.." HUD has each compatible action")
+                for _, button in ipairs(hud.HUD and hud.HUD.buttons or {}) do
+                    t.check(expected[button.id]==true, tag.." HUD has no unsupported actions")
+                end
             end
+            cancel_end(o, tag.." Esc", DIK_keys.DIK_ESCAPE)
+            cancel_end(o, tag.." RMB", DIK_keys.MOUSE_2)
             local focus = vector():set(db.actor:position())
             focus.y = focus.y + .82
             local radius = focus:distance_to(device().cam_pos)
@@ -274,7 +337,7 @@ return { save = "trio09_live", timeout = 210, host = function(t)
                 repeat t.main(function() level.hold_action(key) end) until time_global() > end_at
                 t.main(function() level.release_action(key) end)
             else
-                press(DIK_keys.DIK_END)
+                exit_end(o, tag.." explicit End exit")
             end
             t.wait(2.7)
             settle()

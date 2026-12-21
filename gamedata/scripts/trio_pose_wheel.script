@@ -38,32 +38,39 @@ end
 local function can_exit()
     return posed() and trio_pose.phase() ~= "exit"
 end
+local function current_mode()
+    local id = trio_pose and trio_pose.current_pose_id and trio_pose.current_pose_id()
+    local pose = id and trio_pose_catalog.get(id)
+    return pose and (pose.category == "standing" and "stand" or "sit") or nil
+end
 local function context()
     return tostring(posed()) .. ":" .. tostring(can_choose()) .. ":" .. tostring(can_exit())
+        .. ":" .. tostring(trio_pose and trio_pose.phase())
+        .. ":" .. tostring(trio_pose and trio_pose.current_pose_id and trio_pose.current_pose_id())
 end
--- Pure menu description, shared by UI and contract tests. No action panel here.
-function build_sectors(category)
+-- One page only. Actions and individual positions belong to the active HUD.
+function build_sectors()
     local result = {}
-    local items = {}
+    local mode = posed() and current_mode() or nil
     if can_choose() then
-        items = category and trio_pose_catalog.list(category) or trio_pose_catalog.categories()
-    else
-        category = nil
+        for _, id in ipairs({"sit", "stand"}) do
+            result[#result+1] = mode == id
+                and {kind="exit", label="trio_pose_wheel_exit"}
+                or {kind=id, label="trio_pose_wheel_"..id}
+        end
+    elseif can_exit() then
+        result[#result+1] = {kind="exit", label="trio_pose_wheel_exit"}
     end
-    for _, item in ipairs(items) do
-        result[#result+1] = {kind=category and "pose" or "category", id=item.id, label=item.label}
-    end
-    if category then result[#result+1] = {kind="back", label="trio_pose_wheel_back"} end
-    if can_exit() then result[#result+1] = {kind="exit", label="trio_pose_wheel_exit"} end
     result[#result+1] = {kind="cancel", label="trio_pose_wheel_cancel"}
     return result
 end
-function select_pose(id)
+function select_mode(mode)
     -- Unregister before trio_pose tests other_ui; never start under a modal dialog.
     local allowed = actor_ok() and not other_ui() and can_choose()
+        and (mode == "sit" or mode == "stand") and (not posed() or mode ~= current_mode())
     close_wheel()
-    if not allowed or not (trio_pose and trio_pose.select_pose) then hint(); return false end
-    local accepted = trio_pose.select_pose(id)
+    if not allowed or not (trio_pose and trio_pose.select_mode) then hint(); return false end
+    local accepted = trio_pose.select_mode(mode)
     if not accepted then hint() end
     return accepted == true
 end
@@ -101,17 +108,11 @@ local function ensure_classes()
         self.help:SetWndPos(vector2():set(512-self.help:GetWidth()/2, 622))
         self.help:SetText(tr("trio_pose_wheel_help"))
     end
-    function TrioPoseWheel:SetPage(category)
+    function TrioPoseWheel:SetPage()
         self:Reset()
-        if not can_choose() then category = nil end
-        self.category = category
         self.pose_context = context()
-        local title = "trio_pose_wheel_title"
-        for _, c in ipairs(trio_pose_catalog.categories()) do
-            if c.id == category then title=c.label end
-        end
-        self.title:SetText(tr(title))
-        for _, sector in ipairs(build_sectors(category)) do
+        self.title:SetText(tr("trio_pose_wheel_title"))
+        for _, sector in ipairs(build_sectors()) do
             self:AddOption(TrioPoseWheelOption(self.xml, self, sector))
         end
         self:DrawOptions()
@@ -138,6 +139,7 @@ local function ensure_classes()
     class "TrioPoseWheelOption" (haru_arm.WheelOption)
     function TrioPoseWheelOption:__init(xml, parent, sector) super(xml, parent)
         self.sector=sector
+        self.pose_context=parent.pose_context
     end
     function TrioPoseWheelOption:Draw(x,y)
         haru_arm.WheelOption.Draw(self,x,y)
@@ -156,9 +158,11 @@ local function ensure_classes()
     end
     function TrioPoseWheelOption:OnClick()
         local s=self.sector
-        if s.kind=="category" then self.parent:SetPage(s.id)
-        elseif s.kind=="back" then self.parent:SetPage(nil)
-        elseif s.kind=="pose" then return select_pose(s.id)
+        -- A phase/pose change can happen between the last UI tick and a click.
+        if self.pose_context ~= context() or not actor_ok() or other_ui() then
+            close_wheel(); return false
+        end
+        if s.kind=="sit" or s.kind=="stand" then return select_mode(s.kind)
         elseif s.kind=="exit" then return exit_pose()
         else close_wheel() end
     end
@@ -167,8 +171,8 @@ local function ensure_classes()
 end
 function open_wheel()
     if GUI or other_ui() or not actor_ok() then return false end
-    if not (trio_pose and trio_pose.select_pose and trio_pose_catalog and trio_pose_catalog.categories
-        and trio_pose_catalog.list) or not ensure_classes() then hint(); return false end
+    if not (trio_pose and trio_pose.select_mode and trio_pose.current_pose_id and trio_pose_catalog
+        and trio_pose_catalog.get) or not ensure_classes() then hint(); return false end
     local w=TrioPoseWheel(XML_NAME)
     w:SetPage(nil)
     GUI=w

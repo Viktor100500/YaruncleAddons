@@ -24,6 +24,7 @@ local function wnd()
  local w={}; for _,k in ipairs{'SetWndRect','SetWndSize','SetTextureRect','SetStretchTexture','InitTexture','SetText'} do w[k]=function() end end
  w.SetWndSize=function(self,p) self.w,self.h=p.x,p.y end
  w.SetText=function(self,text) self.text=text end
+ w.InitTexture=function(self,texture) self.texture=texture end
  w.Show=function(self,shown) self.visible=shown end
  w.SetWndPos=function(self,p) self.x,self.y=p.x,p.y end
  return w
@@ -160,4 +161,93 @@ local before=#played;event('on_before_key_release',100)
 check('furniture HUD dispatches through shared controller once',#played==before+1 and played[#played]=='bread' and not m.HUD)
 sitting=true;ids={};m.update()
 check('unsupported furniture has no empty panel or mouse capture',not m.HUD and event('on_before_key_press',100))
+-- Playtest 1 mode panels: use the shipped catalog, not a duplicate list.
+local catalog={};setmetatable(catalog,{__index=_G})
+local catfile=assert(loadfile('gamedata/scripts/trio_pose_catalog.script'));setfenv(catfile,catalog);catfile()
+m.trio_pose_catalog=catalog
+local current='sit_0_idle_2'
+local selected={}
+m.trio_pose.current_pose_id=function() return current end
+m.trio_pose.ground_idle=function() return sitting end
+m.trio_pose.select_pose=function(id) selected[#selected+1]=id;current=id;return true end
+for _,lang in ipairs{'rus','eng'} do
+ local file=assert(io.open('gamedata/configs/text/'..lang..'/ui_st_trio_pose.xml','rb'))
+ local xml=file:read('*a');file:close()
+ for id,text in xml:gmatch('<string id="([^"]+)">%s*<text>(.-)</text>') do translations[lang][id]=text end
+end
+local language='rus'
+local empty_texts=0
+m.game.translate_string=function(id)
+ if id=='st_trio_actions_empty' then empty_texts=empty_texts+1 end
+ return assert(translations[language][id],id)
+end
+local function find(id)
+ for _,b in ipairs(m.HUD.buttons) do if b.id==id then return b end end
+ error('missing button '..id)
+end
+local function choose(id)
+ event('on_before_key_press',100)
+ local b=find(id);point(b.x+b.w/2,b.y+b.h/2)
+ check('mode hover '..id,m.hovered()==id and b.wnd.texture=='ui_inGame2_big_inventory_button_h')
+ event('on_before_key_release',100)
+end
+m.on_destroy();sitting=true;ids={};m.update()
+check('empty crouch keeps three mode panels',m.HUD and #m.HUD.panels==3 and #m.HUD.buttons==8)
+check('current family visibly active',find('category:sit').active and find('category:sit').wnd~=nil)
+check('current motion active',find('pose:sit_0_idle_2').active)
+check('no-action panel uses real localized empty text',empty_texts>0)
+check('active is separate from hover',find('pose:sit_0_idle_2').wnd.texture=='ui_inGame2_big_inventory_button_e')
+choose('category:sit');check('active family does not reset motion',#selected==0 and current=='sit_0_idle_2')
+choose('pose:sit_0_idle_2');check('active motion does not restart',#selected==0)
+choose('category:sit_knee');check('family selects first variant',current=='sit_1_idle_0' and #selected==1)
+check('dynamic movement choices rebuilt',find('pose:sit_1_idle_0').active and find('category:sit_knee').active)
+choose('pose:sit_1_idle_3');check('motion uses shared controller',current=='sit_1_idle_3')
+choose('category:rest');check('rest family available and first selected',current=='drink_idle_9' and #m.HUD.buttons==8)
+choose('pose:sleep_idle_3');check('all four rest choices present',current=='sleep_idle_3')
+local stable=m.HUD;m.update();check('unchanged state reuses windows',m.HUD==stable)
+current='idle_0_idle_2';ids={'smoke'};m.update()
+check('standing has two panels and three variants',#m.HUD.panels==2 and #m.HUD.buttons==4 and find('smoke').kind=='action')
+choose('pose:drunk_idle_0');check('standing selection updates active',find('pose:drunk_idle_0').active)
+ids={};m.update();check('standing without actions still visible',#m.HUD.panels==2 and #m.HUD.buttons==3)
+for _,res in ipairs{{1280,800},{1920,1080}} do
+ wh.width,wh.height=res[1],res[2]
+ for _,lang in ipairs{'rus','eng'} do
+ language=lang;m.on_destroy()
+ for _,poseid in ipairs{'sit_2_idle_1','sleep_idle_2','idle_0_idle_4'} do
+  current=poseid;ids=all_ids;m.update();local hud=m.HUD
+  for i,p in ipairs(hud.panels) do
+   check('mode panel in screen',p.x>=0 and p.y>=0 and p.x+p.w<=1024 and p.y+p.h<=722)
+   check('actor center clear',p.x+p.w<400 or p.x>624)
+   for j,q in ipairs(hud.panels) do
+    if j>i then check('panels do not overlap',p.x+p.w<=q.x or q.x+q.w<=p.x or p.y+p.h<=q.y or q.y+q.h<=p.y) end
+   end
+  end
+  event('on_before_key_press',100);check('simple press starts outside targets',m.hovered()==nil)
+  for _,b in ipairs(hud.buttons) do
+   point(b.x+b.w/2,b.y+b.h/2)
+   check('every new button hit at '..wh.width,m.hovered()==b.id)
+   check('Deck target at least 30 physical pixels',b.h*wh.height/768>=30 and b.w*wh.width/1024>=200)
+  end
+  point(0,0);event('on_before_key_release',100)
+ end
+end
+end
+current='sit_2_idle_0';ids={'bread'};m.update()
+local before_actions=#played
+choose('bread');check('ordinary action id still dispatched once',#played==before_actions+1 and played[#played]=='bread')
+sitting=true;m.update();event('on_before_key_press',100);point(find('category:rest').x+10,find('category:rest').y+10)
+local before_select=#selected
+m._GUIs.O=true;m.on_gui_show();event('on_before_key_release',100)
+check('O cancels mode gesture without pose command',not m.HUD and #selected==before_select)
+m._GUIs={};m.update();event('on_before_key_press',100);event('on_before_key_release',100)
+check('plain click never dispatches mode command',#selected==before_select)
+-- Mid-gesture external pose changes cancel stale button dispatch.
+event('on_before_key_press',100);current='sleep_idle_0';m.update();event('on_before_key_release',100)
+check('state rebuild cancels stale gesture',#selected==before_select and not m.selecting())
+current=nil;sitting=true;ids={'bread'};m.update()
+check('unknown ground pose falls back to declared actions',not m.HUD.mode and #m.HUD.buttons==1)
+sitting=false;m.trio_pose.actions_ready=function() return true end;m.update()
+check('furniture exposes actions only',not m.HUD.mode and #m.HUD.buttons==1)
+m.trio_pose.actions_ready=function() return false end;m.update()
+check('unsupported furniture stays hidden',not m.HUD)
 print('PASS '..total..' HUD checks')

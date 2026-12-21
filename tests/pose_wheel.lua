@@ -173,6 +173,7 @@ local C=setmetatable({}, {__index=G})
 setfenv(assert(loadfile(base.."gamedata/scripts/trio_pose_catalog.script")),C)()
 G.trio_pose_catalog=C
 local active_kind,active_phase=nil,nil
+local active_id=nil
 local exits=0
 local selected={}
 G.trio_pose={is_posed=function() return active_kind~=nil end,
@@ -183,10 +184,11 @@ G.trio_pose={is_posed=function() return active_kind~=nil end,
         assert(reason=="command")
         exits=exits+1;active_kind,active_phase=nil,nil;return true
     end,
-    select_pose=function(id)
+    current_pose_id=function() return active_id end,
+    select_mode=function(id)
     assert(not next(G._GUIs), "selection must follow dialog unregister")
     selected[#selected+1]=id
-    return id~="reject"
+    return actor.reject~=true
 end}
 local W=setmetatable({}, {__index=G})
 setfenv(assert(loadfile(base.."gamedata/scripts/trio_pose_wheel.script")),W)()
@@ -202,10 +204,8 @@ if arg and arg[1]=="--shade" then
         check('shade local origin '..size[1],shade:GetWndPos().x==0 and shade:GetWndPos().y==0)
         check('shade uses already scaled bg size '..size[1],shade:GetWidth()==bg:GetWidth() and shade:GetHeight()==bg:GetHeight())
         check('root order keeps cursor and text above shade '..size[1],w.children[1]==bg and w.children[2]==w.cursor and w.children[3]==w.title)
-        for _,category in ipairs(C.categories()) do
-            w:SetPage(category.id);w:SetPage(nil)
-            check('page change retains only one shade '..category.id..' '..size[1],w.ring_shade==shade and #bg.children==1)
-        end
+        w:SetPage()
+        check('refresh retains one shade '..size[1],w.ring_shade==shade and #bg.children==1)
         w:Close()
         check('shade closes with owning wheel '..size[1],not W.GUI and not w:IsShown())
         check('fresh wheel opens '..size[1],W.open_wheel())
@@ -225,7 +225,6 @@ if arg and arg[1]=="--layout" then
         local ratio=(size[2]/size[1])/.75
         check('layout opens '..size[1],W.open_wheel())
         local w=W.GUI;local pages={false}
-        for _,c in ipairs(C.categories()) do pages[#pages+1]=c.id end
         for _,page in ipairs(pages) do
             w:SetPage(page or nil)
             local pos=w.title:GetWndPos()
@@ -248,91 +247,95 @@ if arg and arg[1]=="--layout" then
     print(string.format('%s: %d/%d targeted title geometry checks (actual XML, logical cursor point; no game)',fails==0 and 'PASS' or 'FAIL',total-fails,total))
     os.exit(fails==0 and 0 or 1)
 end
+-- Current contract: two immediate modes, no category pages. This replaces the old flow.
+local function kinds(w)
+    local out={}
+    for _,o in ipairs(w.options) do out[#out+1]=o.sector.kind end
+    return table.concat(out,",")
+end
+local function click(kind)
+    for _,o in ipairs(W.GUI.options) do if o.sector.kind==kind then return o:OnClick() end end
+    error("missing sector "..kind)
+end
 check("no global key listener",not callbacks.on_key_press and not callbacks.on_key_release)
 for _,size in ipairs({{1280,800},{1920,1080}}) do
     G.device=function() return {width=size[1],height=size[2]} end
-    check("open at "..size[1],W.open_wheel())
-    local w=W.GUI
-    local before=#selected
-    check("categories first",#w.options==6 and #selected==before)
-    check("title",w.title.text=="trio_pose_wheel_title")
-    w:OnButtonClick(3)
-    check("four ground sitting variants + back/cancel",w.category=="sit_ass" and #w.options==6 and #selected==before)
-    w.options[1]:OnState(1,4)
-    check("hover highlight",w.options[1].hover_bg.shown)
-    w:OnButtonClick(5)
-    check("back to categories",w.category==nil and #w.options==6)
-    w:OnButtonClick(4)
-    check("standing variants",w.category=="standing" and #w.options==5)
-    w:OnButtonClick(1)
-    check("selected exact standing clip after close",not W.GUI and selected[#selected]=="idle_0_idle_2")
-    W.open_wheel();W.GUI:OnButtonClick(4)
-    check("sway label present",W.GUI.options[3].sector.label=="trio_pose_name_drunk_idle_0")
-    W.GUI:OnButtonClick(3)
-    check("sway selects after dialog close",not W.GUI and selected[#selected]=="drunk_idle_0")
+    check("open modes "..size[1],W.open_wheel())
+    check("exact initial three sectors",kinds(W.GUI)=="sit,stand,cancel")
+    check("title",W.GUI.title.text=="trio_pose_wheel_title")
+    W.GUI.options[1]:OnState(1,4)
+    check("hover highlight",W.GUI.options[1].hover_bg.shown)
+    click("sit")
+    check("sit dispatch after unregister",not W.GUI and selected[#selected]=="sit")
+    W.open_wheel();click("stand")
+    check("stand dispatch after unregister",not W.GUI and selected[#selected]=="stand")
 end
 local before=#selected
-for _,key in ipairs({G.DIK_keys.DIK_ESCAPE,G.DIK_keys.MOUSE_2}) do
-    W.open_wheel();W.GUI:OnKeyboard(key,1)
-    check("keyboard cancel",not W.GUI and #selected==before)
+for _,id in ipairs({"sit_0_idle_0","sit_1_idle_2","sit_2_idle_3","sleep_idle_0","drink_idle_9","idle_0_idle_2"}) do
+    active_kind,active_phase,active_id="ground","idle",id
+    local standing=C.get(id).category=="standing"
+    for _,key in ipairs({G.DIK_keys.DIK_ESCAPE,G.DIK_keys.MOUSE_2}) do
+        W.open_wheel()
+        check("active mode replaced by exit "..id,kinds(W.GUI)==(standing and "sit,exit,cancel" or "exit,stand,cancel"))
+        W.GUI:OnKeyboard(key,1)
+        check("keyboard cancel preserves pose",not W.GUI and active_id==id and exits==0)
+    end
+    W.open_wheel();click("cancel")
+    check("sector cancel preserves pose",not W.GUI and active_id==id and exits==0)
+    W.open_wheel();click(standing and "sit" or "stand")
+    check("other mode switches after close",not W.GUI and selected[#selected]==(standing and "sit" or "stand"))
 end
-W.open_wheel();W.GUI:OnButtonClick(6)
-check("cancel sector",not W.GUI and #selected==before)
-for _,field in ipairs({"wounded","session","talking","alive_v"}) do
+before=#selected
+for _,state in ipairs({{"furniture","idle"},{"furniture","action"},{"ground","action"},{"ground","enter"}}) do
+    active_kind,active_phase,active_id=state[1],state[2],"sit_2_idle_0"
     W.open_wheel()
-    local w=W.GUI
+    check("busy has exit and cancel",kinds(W.GUI)=="exit,cancel")
+    check("busy selection refused",not W.select_mode("stand") and #selected==before)
+    W.open_wheel();click("cancel")
+    check("busy cancel preserves pose",not W.GUI and active_kind==state[1] and exits==0)
+end
+active_kind,active_phase,active_id="ground","idle","sit_2_idle_0"
+W.open_wheel();local stale=W.GUI.options[2]
+active_id="idle_0_idle_2"
+check("same-phase pose change refuses stale switch",stale:OnClick()==false and not W.GUI and #selected==before)
+W.open_wheel();stale=W.GUI.options[2]
+active_phase="exit"
+check("stale exit refuses repeat",stale:OnClick()==false and exits==0)
+W.open_wheel()
+check("exit phase has cancel only",kinds(W.GUI)=="cancel")
+W.close_wheel()
+active_kind,active_phase,active_id="ground","idle","sit_2_idle_0"
+W.open_wheel();active_phase="action";W.GUI:Update()
+check("phase refresh removes modes",kinds(W.GUI)=="exit,cancel")
+click("exit")
+check("explicit exit after unregister",not W.GUI and active_kind==nil and exits==1)
+active_kind,active_phase,active_id=nil,nil,nil
+for _,field in ipairs({"wounded","session","talking","alive_v"}) do
+    W.open_wheel();local w=W.GUI
     if field=="session" or field=="alive_v" then actor[field]=false else actor[field]=true end
     w:Update()
-    check(field.." closes on tick",not W.GUI)
-    check(field.." blocks reopening",not W.open_wheel())
+    check(field.." closes",not W.GUI)
+    check(field.." blocks opening",not W.open_wheel())
     actor[field]=(field=="session" or field=="alive_v") and true or false
 end
 W.open_wheel();actor.wounded=true
-check("stale click refused",not W.select_pose("sit_2_idle_0") and #selected==before and not W.GUI)
+check("invalid actor click refused",not W.select_mode("sit") and #selected==before)
 actor.wounded=false
-W.open_wheel();fire("actor_on_net_destroy")
-check("level change closes",not W.GUI)
-W.open_wheel();fire("actor_on_before_death")
-check("death closes",not W.GUI)
-W.open_wheel();end_session()
-check("session cleanup closes",not W.GUI)
-W.open_wheel();G.Register_UI("Other")
-check("foreign UI closes",not W.GUI)
-check("foreign UI blocks opening",not W.open_wheel())
-G.Unregister_UI("Other")
-W.open_wheel();G._GUIs.Other=true
-check("foreign UI before click blocks selection",not W.select_pose("sit_2_idle_0") and #selected==before)
-G._GUIs.Other=nil
-check("selection failure returned",W.select_pose("reject")==false)
-before=#selected
--- Active free idle keeps the full picker plus explicit exit on every page.
-active_kind,active_phase="ground","idle"
-W.open_wheel()
-check("free idle retains categories and adds exit",#W.GUI.options==7 and W.GUI.options[6].sector.kind=="exit")
-W.GUI:OnButtonClick(3)
-check("free variant page has exit and cancel",#W.GUI.options==7 and W.GUI.options[6].sector.kind=="exit" and W.GUI.options[7].sector.kind=="cancel")
-W.GUI:OnKeyboard(G.DIK_keys.DIK_ESCAPE,1)
-check("Esc preserves active free pose",not W.GUI and active_kind=="ground" and exits==0)
-for _,state in ipairs({{"furniture","idle"},{"furniture","action"},{"ground","action"},{"ground","enter"}}) do
-    active_kind,active_phase=state[1],state[2]
-    W.open_wheel()
-    check("busy pose shows exit and cancel only",#W.GUI.options==2 and W.GUI.options[1].sector.kind=="exit" and W.GUI.options[2].sector.kind=="cancel")
-    check("stale free pose click blocked",not W.select_pose("sit_2_idle_0") and #selected==before)
-    W.open_wheel();W.GUI:OnKeyboard(G.DIK_keys.MOUSE_2,1)
-    check("RMB preserves busy pose",not W.GUI and active_kind==state[1] and exits==0)
-    W.open_wheel();W.GUI:OnButtonClick(2)
-    check("cancel sector preserves busy pose",not W.GUI and active_kind==state[1] and exits==0)
+for _,event in ipairs({"actor_on_net_destroy","actor_on_before_death"}) do
+    W.open_wheel();fire(event);check(event.." closes",not W.GUI)
 end
-active_kind,active_phase="ground","idle"
-W.open_wheel();W.GUI:OnButtonClick(3)
-active_phase="action";W.GUI:Update()
-check("phase change removes incompatible variants",#W.GUI.options==2 and W.GUI.category==nil)
-W.GUI:OnButtonClick(1)
-check("explicit exit closes before command",not W.GUI and active_kind==nil and exits==1)
-active_kind,active_phase="furniture","exit"
-W.open_wheel()
-check("exiting pose cannot issue duplicate exit",#W.GUI.options==1 and W.GUI.options[1].sector.kind=="cancel")
-W.close_wheel()
-active_kind,active_phase=nil,nil
-print(string.format("%s: %d/%d pose wheel flow checks (stub UI; no game/network)",fails==0 and "PASS" or "FAIL",total-fails,total))
+W.open_wheel();end_session();check("session cleanup closes",not W.GUI)
+W.open_wheel();G.Register_UI("VoiceO")
+check("voice O closes pose UI",not W.GUI)
+check("foreign UI blocks opening",not W.open_wheel())
+G.Unregister_UI("VoiceO")
+W.open_wheel();G._GUIs.MCM=true
+check("foreign UI before click blocks mode",click("sit")==false and #selected==before and not W.GUI)
+G._GUIs.MCM=nil
+actor.reject=true
+check("mode failure returned",W.select_mode("sit")==false)
+actor.reject=false
+before=#selected
+check("invalid mode fails closed",W.select_mode("rest")==false and #selected==before)
+print(string.format("%s: %d/%d new two-mode wheel checks (stub UI; no game/network)",fails==0 and "PASS" or "FAIL",total-fails,total))
 os.exit(fails==0 and 0 or 1)

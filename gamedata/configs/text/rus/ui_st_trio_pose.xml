@@ -7,7 +7,7 @@
         <text>Клавиша поз</text>
     </string>
     <string id="ui_mcm_trio_pose_keybind_desc">
-        <text>Нажатие сразу открывает круг поз. Короткое нажатие и удержание одинаковы. Для выхода выберите «Завершить позу»; Esc / ПКМ только закрывают круг. Только в кооперативной сессии.</text>
+        <text>Нажатие сразу открывает круг: Сидя, Стоя, Отмена. Выбор режима сразу включает случайную позу. Короткое нажатие и удержание одинаковы. Для выхода выберите «Завершить позу»; Esc / ПКМ только закрывают круг. Только в кооперативной сессии.</text>
     </string>
     <string id="st_trio_pose_no_session">
         <text>Сидеть можно только в кооперативной сессии.</text>
@@ -115,9 +115,11 @@
         <text>Отмена</text>
     </string>
     <string id="trio_pose_wheel_help">
-        <text>ЛКМ — выбрать   |   Esc / ПКМ — отмена</text>
+        <text>Выберите режим или завершите позу. Esc / ПКМ — закрыть круг.</text>
     </string>
     <string id="trio_pose_wheel_unavailable">
         <text>Сейчас принять эту позу нельзя.</text>
     </string>
+    <string id="trio_pose_wheel_sit"><text>Сидя</text></string>
+    <string id="trio_pose_wheel_stand"><text>Стоя</text></string>
 </string_table>

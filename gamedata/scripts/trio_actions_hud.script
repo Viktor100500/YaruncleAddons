@@ -1,4 +1,4 @@
--- GAMMA-Trio: passive ground-action HUD. No modal dialog and no keyboard binds.
+-- YaruncleAddons: passive pose/action HUD. No modal dialog or keyboard binds.
 -- Hold LMB, move onto an action, release to choose. Outside a button cancels.
 -- Only a gesture begun while the HUD is available owns input until release.
 local XML = 'trio_actions_panel.xml'
@@ -9,6 +9,18 @@ local choosing = false
 local owns_lmb = false
 local signature = ''
 local cursor_x,cursor_y = 512,384
+local cached_id, cached_pose
+local families = {"sit", "sit_knee", "sit_ass", "rest"}
+
+local function current_pose()
+    local id = trio_pose and trio_pose.ground_idle and trio_pose.ground_idle()
+        and trio_pose.current_pose_id and trio_pose.current_pose_id() or nil
+    if id ~= cached_id then
+        cached_id = id
+        cached_pose = id and trio_pose_catalog and trio_pose_catalog.get(id) or nil
+    end
+    return cached_pose
+end
 
 local function tr(id) return game.translate_string(id) end
 local function v(x,y) return vector2():set(x,y) end
@@ -37,7 +49,7 @@ function cursor_position() return cursor_x,cursor_y end
 
 function available()
     return db and db.actor and db.actor:alive() and trio_pose and
-        trio_pose.actions_ready and trio_pose.actions_ready() and not other_ui()
+        (current_pose() or (trio_pose.actions_ready and trio_pose.actions_ready())) and not other_ui()
 end
 
 local function clear()
@@ -103,6 +115,76 @@ local function build(ids)
     get_hud():AddDialogToRender(root)
 end
 
+-- Side panels leave the actor and the normal camera view unobstructed. Sizes
+-- are logical 1024x768 units; the same aspect correction as the action strip.
+function mode_geometry(width, height)
+    local ratio = (height / width) / .75
+    return {ratio=ratio, w=250*ratio, left=24*ratio,
+        right=1024-274*ratio, bottom=722, y=734}
+end
+
+local function build_mode(ids, pose)
+    local xml = CScriptXmlInit()
+    xml:ParseFile(XML)
+    local root = CUIWindow()
+    root:SetWndRect(Frect():set(0,0,1024,768))
+    local g = mode_geometry(device().width,device().height)
+    local buttons, panels = {}, {}
+    local function panel(title, entries, x, bottom)
+        local h = 32 + math.max(1,#entries)*36
+        local y = bottom-h
+        local background = xml:InitStatic('panel',root)
+        background:SetWndPos(v(x,y)); background:SetWndSize(v(g.w,h))
+        local heading = xml:InitTextWnd('heading',background)
+        heading:SetWndPos(v(6*g.ratio,2)); heading:SetWndSize(v(g.w-12*g.ratio,26))
+        heading:SetText(tr(title))
+        panels[#panels+1] = {x=x,y=y,w=g.w,h=h,title=title}
+        if #entries==0 then
+            local empty = xml:InitTextWnd('label',background)
+            empty:SetWndPos(v(6*g.ratio,28)); empty:SetWndSize(v(g.w-12*g.ratio,32))
+            empty:SetText(tr('st_trio_actions_empty'))
+        end
+        for i,e in ipairs(entries) do
+            local bx,by,bw = x+6*g.ratio,y+28+(i-1)*36,g.w-12*g.ratio
+            local button = xml:InitStatic('button',root)
+            button:SetWndPos(v(bx,by)); button:SetWndSize(v(bw,32))
+            local label = xml:InitTextWnd('label',button)
+            label:SetWndPos(v(6*g.ratio,0)); label:SetWndSize(v(bw-12*g.ratio,32))
+            label:SetText((e.active and '> ' or '')..tr(e.label))
+            buttons[#buttons+1] = {id=e.id,wnd=button,x=bx,y=by,w=bw,h=32,
+                kind=e.kind,target=e.target,active=e.active,label=e.label}
+        end
+        return y
+    end
+    local standing = pose.category=='standing'
+    local motions = {}
+    for _,p in ipairs(trio_pose_catalog.list(pose.category)) do
+        motions[#motions+1]={id='pose:'..p.id,kind='pose',target=p.id,
+            label=p.label,active=p.id==pose.id}
+    end
+    local top = panel(standing and 'st_trio_actions_stance' or 'st_trio_actions_motion',motions,g.left,g.bottom)
+    if not standing then
+        local labels, groups = {}, {}
+        for _,c in ipairs(trio_pose_catalog.categories()) do labels[c.id]=c.label end
+        for _,cat in ipairs(families) do
+            local first = trio_pose_catalog.list(cat)[1]
+            if first then groups[#groups+1]={id='category:'..cat,kind='category',
+                target=first.id,label=labels[cat],active=cat==pose.category} end
+        end
+        panel('st_trio_actions_position',groups,g.left,top-10)
+    end
+    local actions = {}
+    for _,id in ipairs(ids) do actions[#actions+1]={id=id,kind='action',target=id,label='st_trio_actions_'..id} end
+    panel('st_trio_actions_actions',actions,g.right,g.bottom)
+    local hint = xml:InitTextWnd('hint',root)
+    hint:SetWndPos(v((1024-440*g.ratio)/2,g.y)); hint:SetWndSize(v(440*g.ratio,24))
+    hint:SetText(tr('st_trio_actions_hint'))
+    local cursor = xml:InitStatic('cursor',root)
+    cursor:SetWndSize(v(8*g.ratio,8));cursor:Show(false)
+    HUD={root=root,hint=hint,cursor=cursor,buttons=buttons,panels=panels,geometry=g,mode=true,hover_id=false}
+    get_hud():AddDialogToRender(root)
+end
+
 function hovered()
     if not HUD or not choosing then return nil end
     for _,b in ipairs(HUD.buttons) do
@@ -117,7 +199,12 @@ local function repaint()
         for _,b in ipairs(HUD.buttons) do
             b.wnd:InitTexture(b.id==id and 'ui_inGame2_big_inventory_button_h' or 'ui_inGame2_big_inventory_button_e')
         end
-        HUD.hint:SetText(tr(id and ('st_trio_actions_tip_'..id) or 'st_trio_actions_hint'))
+        local hint = 'st_trio_actions_hint'
+        for _,b in ipairs(HUD.buttons) do
+            if b.id==id then hint = (b.kind=='pose' or b.kind=='category')
+                and 'st_trio_actions_pose_hint' or ('st_trio_actions_tip_'..id); break end
+        end
+        HUD.hint:SetText(tr(hint))
         HUD.hover_id=id
     end
     HUD.cursor:Show(choosing)
@@ -127,11 +214,12 @@ end
 function update()
     if not available() then clear(); return end
     local ids = trio_pose.action_ids()
-    if #ids==0 then clear(); return end
-    local sig = table.concat(ids,'|')..':'..device().width..':'..device().height
+    local pose = current_pose()
+    if #ids==0 and not pose then clear(); return end
+    local sig = table.concat(ids,'|')..':'..(pose and pose.id or '')..':'..device().width..':'..device().height
     if sig~=signature then
         clear()
-        build(ids)
+        if pose then build_mode(ids,pose) else build(ids) end
         signature = sig
     end
     repaint()
@@ -159,7 +247,17 @@ function on_before_key_release(key, bind, disabled, flags)
     flags.ret_value = false
     local id = not disabled and available() and hovered()
     owns_lmb,choosing = false,false
-    if id then trio_pose.play_action(id) end
+    if id then
+        for _,b in ipairs(HUD.buttons) do
+            if b.id==id then
+                if b.kind=='pose' or b.kind=='category' then
+                    -- An active family or motion is a no-op, not a restart.
+                    if not b.active then trio_pose.select_pose(b.target) end
+                else trio_pose.play_action(id) end
+                break
+            end
+        end
+    end
     update()
 end
 
@@ -173,7 +271,7 @@ function on_before_mouse_move(dx,dy,disabled,flags)
 end
 
 function on_gui_show() clear() end
-function on_destroy() clear(); owns_lmb=false end
+function on_destroy() clear(); owns_lmb=false; cached_id,cached_pose=nil,nil end
 
 function on_game_start()
     RegisterScriptCallback('actor_on_update',update)

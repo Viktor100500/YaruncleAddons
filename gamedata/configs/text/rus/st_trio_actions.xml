@@ -15,4 +15,10 @@
 <string id="st_trio_actions_tip_smoke"><text>Отпустите ЛКМ, чтобы покурить. Без расхода.</text></string>
 <string id="st_trio_actions_pda"><text>КПК</text></string>
 <string id="st_trio_actions_tip_pda"><text>Отпустите ЛКМ, чтобы посмотреть КПК. Без расхода.</text></string>
+<string id="st_trio_actions_position"><text>Положение сидя</text></string>
+<string id="st_trio_actions_motion"><text>Движение</text></string>
+<string id="st_trio_actions_stance"><text>Положение стоя</text></string>
+<string id="st_trio_actions_actions"><text>Действия</text></string>
+<string id="st_trio_actions_empty"><text>Нет действий</text></string>
+<string id="st_trio_actions_pose_hint"><text>Зажмите ЛКМ, наведите на позу и отпустите</text></string>
 </string_table>

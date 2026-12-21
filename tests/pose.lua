@@ -70,6 +70,91 @@ local function check(name, cond, extra)
     print(("%s %s%s"):format(cond and "PASS" or "FAIL", name, cond and "" or (" | " .. tostring(extra))))
 end
 local function joined() return table.concat(calls, ",") end
+-- Targeted PT1 3.3 checks: luajit tests/pose.lua mode. No old wheel rerun.
+if arg and arg[1] == "mode" then
+    local cat = setmetatable({}, {__index=_G})
+    setfenv(assert(loadfile("gamedata/scripts/trio_pose_catalog.script")), cat)()
+    trio_pose_catalog = cat
+    motion.api = "anim"
+    motion.play_local = function(c, stage)
+        local clip = c[stage or (c.enter_before and "enter_before" or c.enter and "enter" or "idle")]
+        if clip == S.reject_clip then return false end
+        S.local_clip = clip
+        calls[#calls+1] = "local:"..clip
+        return true
+    end
+    trio_actions_motion = {list=function() return {"bread","guitar","smoke","vodka"} end,
+        choose=function(id,_,variant) S.variant=variant; return {id=id,clip="action",duration=1000,clip_ms=1000,sound=""} end,
+        start=function() return true end,stop=function() S.action_stops=(S.action_stops or 0)+1 end}
+    trio_actions_sync = {begin=function() end,finish=function(_,interrupted) S.interrupted=interrupted end}
+    local function advance(ms) S.now=S.now+ms; cb.actor_on_update() end
+    local function settle()
+        for i=1,2 do if phase()=="enter" then advance(20000) end end
+    end
+    local random, draws = math.random, 0
+    local chosen, expected_pool = 1, 12
+    math.random=function(n) draws=draws+1; assert(n==expected_pool,"exact uniform pool"); return chosen end
+    local seen={}
+    for _,mode in ipairs({"sit","stand"}) do
+        expected_pool=mode=="sit" and 12 or 3
+        for index=1,expected_pool do
+            reset(); chosen=index
+            local before=draws
+            check(mode.." single random draw "..index, select_mode(mode) and draws==before+1)
+            local id=current_pose_id(); seen[id]=true; local spec=cat.get(id)
+            check(mode.." excludes rest "..index, spec.category~="rest")
+            settle()
+            check(mode.." exact sender and peer idle "..index, S.local_clip==id and joined():find("anim:"..id..":1.6",1,true))
+            stop("cancel")
+            check("id cleared "..id,current_pose_id()==nil)
+        end
+    end
+    local total=0;for _ in pairs(seen) do total=total+1 end
+    check("all twelve seated and three standing reachable",total==15)
+    reset(); select_pose("sit_2_idle_0"); settle()
+    local before=#calls
+    check("seated change immediate",select_pose("sit_1_idle_3") and ground_idle() and current_pose_id()=="sit_1_idle_3")
+    check("seated replaces exact idle without exit or camera",#calls==before+2 and calls[before+1]=="local:sit_1_idle_3" and calls[before+2]=="anim:sit_1_idle_3:1.6")
+    check("dependent action whitelist",table.concat(action_ids(),",")=="bread,guitar" and not play_action("vodka"))
+    check("action starts before pose change",play_action("guitar") and phase()=="action")
+    check("action cleanup and standing switch",select_pose("idle_0_idle_2") and ground_idle() and S.action_stops==1 and S.interrupted and S.local_clip=="idle_0_idle_2")
+    check("standing compatible variant",play_action("smoke") and S.variant=="standing")
+    check("standing change ends action",select_pose("drunk_idle_0") and ground_idle() and #action_ids()==0 and S.action_stops==2)
+    S.reject_clip="sit_0_idle_0"
+    check("failed local switch keeps old pose",not select_pose("sit_0_idle_0") and current_pose_id()=="drunk_idle_0" and ground_idle() and S.local_clip=="drunk_idle_0")
+    S.reject_clip=nil
+    local send=facade.SendPeerAnim
+    facade.SendPeerAnim=function(self,clip,d) if clip=="sit_0_idle_0" then error("peer refusal") end;return send(self,clip,d) end
+    check("failed peer switch restores old exact idle",not select_pose("sit_0_idle_0") and current_pose_id()=="drunk_idle_0" and S.local_clip=="drunk_idle_0")
+    facade.SendPeerAnim=send
+    for _,block in ipairs({"ui","moving","wounded","offline"}) do
+        if block=="ui" then _GUIs={foreign=true} elseif block=="moving" then S.mstate=1 elseif block=="wounded" then S.wounded=true else S.session=false end
+        local old=current_pose_id();local count=#calls
+        check("refuse switch "..block,not select_pose("sit_0_idle_0") and current_pose_id()==old and #calls==count)
+        _GUIs=nil;S.mstate=0;S.wounded=false;S.session=true
+    end
+    check("cross mode switch seated",select_pose("sit_0_idle_0") and ground_idle())
+    stop("command");advance(1000)
+    check("exit uses new family's rise and restores view",not is_posed() and S.cam==0 and joined():find("anim:sit_0_to_idle_0:0.7",1,true))
+    for _,spec in ipairs(cat.list("rest")) do
+        reset();select_pose("sit_2_idle_0");settle()
+        check("rest selected manually "..spec.id,select_pose(spec.id) and phase()=="exit")
+        advance(20000);settle()
+        check("rest native entry retained "..spec.id,current_pose_id()==spec.id and ground_idle() and joined():find("anim:"..spec.enter..":",1,true))
+        check("rest back to seated queues native exit "..spec.id,select_pose("sit_1_idle_0") and phase()=="exit")
+        advance(20000);if phase()=="exit" then advance(20000) end;settle()
+        check("rest returns seated "..spec.id,current_pose_id()=="sit_1_idle_0" and ground_idle())
+        check("rest return can stand "..spec.id,select_pose("idle_0_idle_4") and ground_idle())
+        stop("cancel")
+    end
+    reset();local released=0;start("furniture",{idle="chair",idle_sec=2},function() released=released+1 end)
+    local n=draws
+    check("furniture id hidden and free mode refused",current_pose_id()==nil and not select_mode("sit") and not select_pose("sit_0_idle_0") and draws==n and released==0)
+    stop("cancel");check("furniture reservation released once",released==1)
+    check("unknown mode refused",not select_mode("rest") and not select_mode("bad") and draws==n)
+    math.random=random
+    print(fails==0 and "MODE ALL PASS" or (fails.." MODE FAILED"));os.exit(fails==0 and 0 or 1)
+end
 -- Lifecycle tests invoke the public command directly; physical input is tested below.
 local function command() S.now = S.now + 1000; toggle() end
 

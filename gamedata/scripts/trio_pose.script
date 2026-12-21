@@ -430,11 +430,41 @@ end
 
 function select_pose(id)
     if type(id) ~= "string" or other_ui() or refusal() then return false end
-    if st and not ground_idle() then return false end
+    if st and (st.kind ~= "ground" or (st.phase ~= "idle" and st.phase ~= "action")) then return false end
     local c = catalogue_clips(id)
     if not c then return false end
     if st then
         if st.clips.pose_id == id then return true end
+        local function free_mode(pose_id)
+            local spec = trio_pose_catalog.get(pose_id)
+            local cat = spec and spec.category
+            return cat == "sit" or cat == "sit_knee" or cat == "sit_ass" or cat == "standing"
+        end
+        if free_mode(st.clips.pose_id) and free_mode(id) then
+            -- Replace the exact idle in place. Keep the orbit and original view;
+            -- neither a stand-up nor a first-person frame belongs to this switch.
+            local s = st
+            local available = read_clips(c)
+            if not available then return false end
+            finish_action(s, true)
+            s.phase, s.stage = "idle", "idle"
+            local ok = motion_call("play_local", c, "idle")
+            local sent, err
+            if ok then sent, err = pcall(peer_clip, c.idle, ANIM_LIFE_S) end
+            if not ok or not sent then
+                motion_call("play_local", s.clips, "idle")
+                pcall(peer_clip, s.clips.idle, ANIM_LIFE_S)
+                s.t0, s.stage_t0, s.next_hb = time_global(), time_global(), time_global() + HEARTBEAT_MS
+                log_pose("pose switch refused: " .. tostring(err))
+                return false
+            end
+            pending_pose = nil
+            s.clips, s.api, s.base = c, c.api, c.base
+            s.t0, s.stage_t0, s.next_hb = time_global(), time_global(), time_global() + HEARTBEAT_MS
+            return true
+        end
+        -- Rest retains its native lying/sleeping entry and exit chains.
+        if st.phase == "action" then return false end
         if st.clips.exit then
             pending_pose = c
             return stop("command")
@@ -444,6 +474,28 @@ function select_pose(id)
         return start_pose("ground", c, nil, view)
     end
     return start_pose("ground", c)
+end
+
+function current_pose_id()
+    return st and st.kind == "ground" and st.clips.pose_id or nil
+end
+
+function select_mode(mode)
+    if mode ~= "sit" and mode ~= "stand" then return false end
+    if other_ui() or refusal() or (st and (st.kind ~= "ground"
+       or (st.phase ~= "idle" and st.phase ~= "action"))) then return false end
+    if not (trio_pose_catalog and trio_pose_catalog.list) then return false end
+    local candidates = {}
+    for _, pose in ipairs(trio_pose_catalog.list()) do
+        local cat = pose.category
+        if (mode == "sit" and (cat == "sit" or cat == "sit_knee" or cat == "sit_ass"))
+           or (mode == "stand" and cat == "standing") then
+            candidates[#candidates + 1] = pose.id
+        end
+    end
+    if #candidates == 0 then return false end
+    -- Randomize once on the sender; select_pose sends only this exact clip.
+    return select_pose(candidates[math.random(#candidates)])
 end
 
 function toggle()
