@@ -104,9 +104,10 @@ def build(source, visual, heads, cache):
                 neck.append(len(parts))
             parts.append(part)
     body_count = len(parts)
-    key = dict(body.chunks)[ogf.IKDATA]  # many outfits share a rest pose
+    body_chunks = dict(body.chunks)
+    key = (body_chunks[ogf.BONES], body_chunks[ogf.IKDATA])  # names/order and rest pose
     if key not in cache:
-        cache[key] = []
+        prepared = []
         for _, donor_parts, donor in heads:
             table = [body.bones.index(name) for name in donor.bones]
             pose = ogf.moves(donor, body)
@@ -115,7 +116,8 @@ def build(source, visual, heads, cache):
                 if pose:
                     part.transfer(pose)
                 part.remap(table)
-                cache[key].append(part)
+                prepared.append(part)
+        cache[key] = prepared  # Publish only the complete, successfully remapped set.
     parts += cache[key]
     low = [min(c) for c in zip(*(p.bounds()[0] for p in parts))]
     high = [max(c) for c in zip(*(p.bounds()[1] for p in parts))]

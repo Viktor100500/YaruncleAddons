@@ -38,6 +38,9 @@ local function character(outfit, helmet)
     local o = { visual = "actors\\a\\suit", slots = { [7] = item(outfit), [12] = item(helmet) }, hidden = {}, swaps = 0 }
     function o:item_in_slot(n) return self.slots[n] end
     function o:alive() return true end
+    function o:id() return self.object_id end
+    function o:clsid() return self.kind or 101 end
+    function o:section() return "actor" end
     function o:get_visual_name() return self.visual end
     function o:set_visual_name(v) self.visual, self.hidden, self.swaps = v, {}, self.swaps + 1 end
     function o:get_shaders()
@@ -109,8 +112,15 @@ M.apply(exo, "exo_outfit", "f07")
 check(exo.visual == "actors\\a\\suit", "built-in helmet suits are not touched")
 
 -- Co-op: variables are shared through a fake xrRazom with a host, "me" and two friends.
+clsid={xrr_avatar=101}
 local vars = {}
+local owners={[2]="2",[3]="3"}
+local dummy=true
+local forward={}
+local missing=false
 local avatar_b, avatar_c = character("novice_outfit"), character("novice_outfit")
+avatar_b.object_id,avatar_c.object_id=2,3
+avatar_b.object_id,avatar_c.object_id=2,3
 level = { object_by_id = function(id) return id == 2 and avatar_b or id == 3 and avatar_c or nil end }
 local peers = { { nick = "bob", netid = "2", outfit = "novice_outfit" }, { nick = "cat", netid = "3", outfit = "novice_outfit" } }
 XrrIsHosted = function() return true end
@@ -126,8 +136,9 @@ XrrPlayers = function()
         GetPeerVar = function(_, k) return vars["self:" .. k] end,
         SetPeerVarOf = function(_, nick, k, v) vars[nick .. ":" .. k] = v end,
         GetPeerVarOf = function(_, nick, k) return vars[nick .. ":" .. k] end,
-        PeerAvatarId = function(_, netid) return tonumber(netid) end,
-        IsPlayerDummy = function() return true end,
+        PeerAvatarId = function(_, netid) return forward[netid] or tonumber(netid) end,
+        PlayerDummyPeerNetid = function(_, id) if missing then error("not exposed") end return owners[id] end,
+        IsPlayerDummy = function() return dummy end,
     }
 end
 actor.visual = "actors\\a\\suit"
@@ -145,11 +156,52 @@ peers = { { nick = "host", netid = "2", host = true, outfit = "novice_outfit" },
 XrrIsHost = function() return false end
 vars = { ["self:trio_head_host"] = "mono2", ["self:trio_head_cat"] = "-" }
 avatar_b, avatar_c = character("novice_outfit"), character("novice_outfit")
+avatar_b.object_id,avatar_c.object_id=2,3
 avatar_c.visual = "trio_head\\a__suit"
 clock = clock + 10000
 M.update()
 check(vars["self:trio_head"] == "f07", "friend publishes its head")
 check(avatar_b:shown() == "0,3", "friend shows the host's face")
 check(avatar_c.visual == "actors\\a\\suit", "'-' gives the avatar its own model back")
+
+-- Reject invalid combinations instead of displaying two heads or an empty helmet.
+for _,bad in ipairs({"sphere:f07","f07:mono2","steel:sphere","steel","steel:bogus","sphere:mono2:foo"}) do
+    M.apply(actor,"novice_outfit","steel:f07")
+    M.apply(actor,"novice_outfit",bad)
+    check(actor.visual=="actors\\a\\suit","invalid key restores original: "..bad)
+end
+M.apply(actor,"novice_outfit","steel:f07")
+M.apply(actor,"exo_outfit","sphere")
+check(actor.visual=="actors\\a\\suit","unsupported built-in helmet restores body")
+
+-- Identity failures must release only our previous model, including missing APIs.
+vars["self:trio_head_host"]="steel:f07"
+for _,failure in ipairs({"reverse","npc","duplicate","api"}) do
+    owners[2]="2"; dummy=true; missing=false; forward={}; avatar_b.kind=101
+    M.update()
+    check(avatar_b.visual=="trio_head\\a__suit","valid binding before "..failure)
+    if failure=="reverse" then owners[2]="99"
+    elseif failure=="npc" then avatar_b.kind=42
+    elseif failure=="duplicate" then forward["3"]=2
+    else missing=true end
+    M.update()
+    check(avatar_b.visual=="actors\\a\\suit","reject and restore "..failure)
+end
+missing=false;owners[2]="2";forward={};avatar_b.kind=101
+M.update()
+local old=avatar_b
+avatar_b=character("novice_outfit");avatar_b.object_id=2;avatar_b.kind=42
+M.update()
+check(avatar_b.swaps==0,"reused ID pointing at NPC remains untouched")
+check(old.visual=="trio_head\\a__suit","despawned reference not mutated")
+
+-- Matching zero/nil/numeric IDs cannot establish ownership, even if the forward API accepts them.
+avatar_b=character("novice_outfit");avatar_b.object_id=2;owners[2]="0";forward["0"]=2
+peers={{nick="host",netid="0",host=true,outfit="novice_outfit"}}
+M.update();check(avatar_b.swaps==0,"matching zero netids rejected")
+peers[1].netid=nil;owners[2]=nil
+M.update();check(avatar_b.swaps==0,"matching nil netids rejected")
+peers[1].netid=2;owners[2]=2
+M.update();check(avatar_b.swaps==0,"numeric netid rejected without lossy conversion")
 
 print("PASS head " .. count)

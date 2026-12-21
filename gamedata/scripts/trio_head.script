@@ -15,6 +15,9 @@ local DEFAULT_FACE={stalker="f07",bandit="paint",csky="f01",dolg="dolg",freedom=
     killer="isg",ecolog="f03",army="army3",monolith="mono2",renegade="rngd1",greh="greh1",isg="isg"}
 local next_poll,started=0,false
 local sent={}
+local applied=setmetatable({}, {__mode="k"})
+local remote_bound={}
+
 
 local function data()
     local catalog=trio_head_data
@@ -25,6 +28,20 @@ function available() return data()~=nil end
 
 local function path(value)
     return (tostring(value or ""):lower():gsub("/","\\"):gsub("%.ogf$",""))
+end
+
+local function release_remote(keep)
+    for obj,id in pairs(remote_bound) do
+        if not keep[obj] then
+            local live=level and level.object_by_id(id)
+            local state=applied[obj]
+            if rawequal(live,obj) and state and path(obj:get_visual_name())==state.model then
+                obj:set_visual_name(state.original)
+            end
+            applied[obj]=nil
+        end
+    end
+    remote_bound=keep
 end
 
 local function is_helmet(id)
@@ -51,10 +68,10 @@ end
 
 local function original_visual(section)
     local ini=system_ini()
-    if not section or section=="" or not ini:section_exist(section) then return nil end
-    if ini:line_exist(section,"helmet_avaliable") and not ini:r_bool(section,"helmet_avaliable") then return nil end
-    if not ini:line_exist(section,"actor_visual") then return nil end
-    return path(ini:r_string(section,"actor_visual"))
+    if not section or section=="" or not ini:section_exist(section) then return nil,false end
+    if not ini:line_exist(section,"actor_visual") then return nil,false end
+    local supported=not ini:line_exist(section,"helmet_avaliable") or ini:r_bool(section,"helmet_avaliable")
+    return path(ini:r_string(section,"actor_visual")),supported
 end
 
 local function head_entry(id)
@@ -75,10 +92,16 @@ end
 
 -- Indices (from 0, in file order) of the parts that stay visible.
 local function visible_parts(suit,value)
+    if type(value)~="string" then return nil end
     local first,second=value:match("^([%w]+):([%w]+)$")
     first=first or value
     local entry=head_entry(first)
     if not entry then return nil end
+    if second then
+        if not is_helmet(first) or not entry.face or not known_face(second) then return nil end
+    elseif is_helmet(first) and entry.face then
+        return nil -- An open helmet must have exactly one valid face.
+    end
     -- A face brings its own neck, so the body's neck skin goes.
     local face_id=second or (not is_helmet(first) and first) or nil
     local shown={}
@@ -113,26 +136,49 @@ end
 
 -- Puts the head named by value on a character wearing the outfit section.
 function apply(obj,section,value)
-    local original=original_visual(section)
-    local suit=original and data().suits[original]
-    if not suit then return end
-    local shown=visible_parts(suit,value)
+    if not data() then return end
+    local original,supported=original_visual(section)
     local current=path(obj:get_visual_name())
+    local previous=applied[obj]
+    local suit=supported and original and data().suits[original]
+    -- A removed outfit uses the object's configured default visual.
+    if not original and previous and obj.section then
+        local ini=system_ini()
+        local s=obj:section()
+        if ini:section_exist(s) and ini:line_exist(s,"visual") then
+            original=path(ini:r_string(s,"visual"))
+        end
+    end
+    local shown=suit and visible_parts(suit,value)
     if not shown then
-        -- Give the outfit its own model back.
-        if current==suit.model then obj:set_visual_name(original) end
+        if previous and current==previous.model then obj:set_visual_name(original or previous.original)
+        elseif suit and current==suit.model then obj:set_visual_name(original) end
+        applied[obj]=nil
         return
     end
     if current~=suit.model then
-        -- Leave models set by anything else alone.
-        if current~=original and not current:find("^trio_head\\") then return end
+        -- Only our exact previous binding may cross to another generated body.
+        if current~=original and not (previous and current==previous.model) then
+            applied[obj]=nil
+            return
+        end
         obj:set_visual_name(suit.model)
     end
-    paint(obj:get_shaders(),shown,
+    applied[obj]={model=suit.model,original=original}
+    local shaders=obj:get_shaders()
+    local expected=suit.body
+    for _,h in ipairs(data().heads) do expected=expected+h.parts end
+    local n=0
+    for _ in pairs(shaders or {}) do n=n+1 end
+    if n~=expected then
+        obj:set_visual_name(original)
+        applied[obj]=nil
+        return
+    end
+    paint(shaders,shown,
         function(id) obj:set_shader(id,HIDDEN_SHADER,HIDDEN_TEXTURE) end,
         function(id) obj:reset_shader(id) end)
-    -- The first person legs are a separate copy of the model (local actor only).
-    if obj.get_legs_shaders and db and rawequal(obj,db.actor) then
+    if obj.get_legs_shaders and obj.set_legs_shader and obj.reset_legs_shader and db and rawequal(obj,db.actor) then
         paint(obj:get_legs_shaders(),shown,
             function(id) obj:set_legs_shader(id,HIDDEN_SHADER,HIDDEN_TEXTURE) end,
             function(id) obj:reset_legs_shader(id) end)
@@ -155,12 +201,23 @@ end
 -- because a peer can only read variables set on itself.
 local function sync(own)
     local players=XrrPlayers()
+    local keep={}
     local host=XrrIsHost and XrrIsHost()
     local peers={}
+    local counts={}
     for i=1,players:GetPeerCount() do
         local nick,netid=players:GetPeerNicknameAt(i),players:GetPeerNetidAt(i)
-        if nick and nick~="" then
+        if type(nick)=="string" and nick~="" and type(netid)=="string"
+            and netid:match("^%d+$") and not netid:match("^0+$") then
             peers[#peers+1]={nick=nick,netid=netid,host=players:IsPeerHostAt(i),outfit=players:GetPeerOutfitAt(i)}
+        end
+    end
+    -- Resolve all forward mappings first; duplicate IDs cannot identify a peer.
+    for _,peer in ipairs(peers) do
+        local ok,id=pcall(function() return players:PeerAvatarId(peer.netid) end)
+        if ok and type(id)=="number" and id>0 and id<65535 and id%1==0 then
+            peer.avatar_id=id
+            counts[id]=(counts[id] or 0)+1
         end
     end
     if not host then publish(VAR,own,function(v) players:SetPeerVar(VAR,v) end) end
@@ -180,13 +237,23 @@ local function sync(own)
             end
         end
         if value and value~="" then
-            local avatar_id=players:PeerAvatarId(peer.netid)
-            local avatar=type(avatar_id)=="number" and level.object_by_id(avatar_id)
-            if avatar and not rawequal(avatar,db.actor) and players:IsPlayerDummy(avatar_id) then
+            local avatar_id=peer.avatar_id
+            local avatar=avatar_id and counts[avatar_id]==1 and level.object_by_id(avatar_id)
+            -- Some xrRazom builds expose server dummy helpers only on the host.
+            -- Missing/throwing APIs disable remote replacement, never local rendering.
+            local ok,owned=pcall(function()
+                return avatar and not rawequal(avatar,db.actor) and avatar:alive()
+                    and avatar:id()==avatar_id and clsid and clsid.xrr_avatar
+                    and avatar:clsid()==clsid.xrr_avatar and players:IsPlayerDummy(avatar_id)
+                    and players:PlayerDummyPeerNetid(avatar_id)==peer.netid
+            end)
+            if ok and owned then
                 apply(avatar,peer.outfit,value)
+                keep[avatar]=avatar_id
             end
         end
     end
+    release_remote(keep)
 end
 
 function update()
@@ -194,8 +261,8 @@ function update()
     if not actor or not actor:alive() or not data() then return end
     local outfit=actor:item_in_slot(7)
     local own=outfit and key(actor) or "-"
-    if outfit then apply(actor,outfit:section(),own) end
-    if in_session() then sync(own) end
+    apply(actor,outfit and outfit:section(),own)
+    if in_session() then sync(own) else release_remote({}) end
 end
 
 function get_option()

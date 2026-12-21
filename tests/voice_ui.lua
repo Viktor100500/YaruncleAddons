@@ -13,7 +13,7 @@ local G = setmetatable({}, { __index = _G })
 G._G = G
 local now = 1000
 G.time_global = function() return now end
-G.DIK_keys = { DIK_END = 207, DIK_O = 24, DIK_P = 25, DIK_I = 23, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
+G.DIK_keys = { DIK_C = 46, DIK_F8 = 66, DIK_END = 207, DIK_O = 24, DIK_P = 25, DIK_I = 23, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
 G.ui_events = { WINDOW_KEY_PRESSED = 1 }
 G.device = function() return { width = 1024, height = 768, frame = math.floor(now / 16) } end
 G.GetARGB = function() return 0 end
@@ -188,7 +188,7 @@ G.trio_head = { available = function() return true end, get_option = function() 
 local P = load_script("trio_pose_mcm")
 check("Local meshes enable the face selector", P.on_mcm_load().gr[5].id == "face")
 G.trio_head.available = function() return false end
-check("No face selector without generated models", P.on_mcm_load().gr[4].id == "keybind")
+check("Face Auto remains available without generated models", P.on_mcm_load().gr[5].id == "face")
 G.trio_head.available = function() return true end
 
 -- Худший порядок: наш on_game_start раньше Voiced Actor, затем штатные регистрации
@@ -208,41 +208,41 @@ check("три сектора по порядку fight/joke/story", #sec == 3 an
 check("сектор без записей помечен неактивным", sec[2].enabled == false and sec[1].enabled == true)
 
 reset()
-press(24)
+press(46)
 check("O: одно открытие круга", W.GUI ~= nil and W.GUI:IsShown())
 check("O: четыре сектора (три + отмена)", W.GUI and #W.GUI.options == 4 and W.GUI.options[4].category == nil)
 check("O: старый обработчик не вызван (нет двойного срабатывания)", old_calls == 0)
 check("O: play не вызван при открытии", #plays == 0)
 check("O: круг зарегистрирован как UI", G._GUIs["UITrioVoiceWheel"] == true)
-press(24)
+press(46)
 check("O при открытом круге не открывает второй", W.GUI ~= nil and old_calls == 0)
 
 -- отмена
 W.GUI:OnButtonClick(4)
 check("клик по Отмене закрывает круг без play", W.GUI == nil and #plays == 0 and not G._GUIs["UITrioVoiceWheel"])
-press(24); W.GUI:OnKeyboard(G.DIK_keys.DIK_ESCAPE, 1)
+press(46); W.GUI:OnKeyboard(G.DIK_keys.DIK_ESCAPE, 1)
 check("Esc закрывает без play", W.GUI == nil and #plays == 0)
-press(24); W.GUI:OnKeyboard(G.DIK_keys.MOUSE_2, 1)
+press(46); W.GUI:OnKeyboard(G.DIK_keys.MOUSE_2, 1)
 check("правая кнопка мыши отменяет без play", W.GUI == nil and #plays == 0)
-press(24); W.GUI:OnKeyboard(G.DIK_keys.DIK_O, 1)
+press(46); W.GUI:OnKeyboard(G.DIK_keys.DIK_C, 1)
 check("тот же O доходит до нового окна в кадре открытия и не закрывает его", W.GUI and W.GUI:IsShown() and #plays == 0)
 now = now + 32
-if W.GUI then W.GUI:OnKeyboard(G.DIK_keys.DIK_O, 1) end
+if W.GUI then W.GUI:OnKeyboard(G.DIK_keys.DIK_C, 1) end
 check("повторное нажатие клавиши отменяет без play", W.GUI == nil and #plays == 0)
 
 -- выбор
-press(24); W.GUI.hovered_idx = 1; W.GUI:OnKeyboard(G.DIK_keys.MOUSE_1, 1)
+press(46); W.GUI.hovered_idx = 1; W.GUI:OnKeyboard(G.DIK_keys.MOUSE_1, 1)
 check("клик по Бою: play('fight','auto') один раз, круг закрыт", #plays == 1 and plays[1][1] == "fight" and plays[1][2] == "auto" and W.GUI == nil)
-press(24); W.GUI:OnButtonClick(2)
+press(46); W.GUI:OnButtonClick(2)
 check("пустой сектор Анекдот не проигрывает", #plays == 1 and W.GUI ~= nil)
 W.GUI:OnButtonClick(3)
 check("История: play('story','auto')", #plays == 2 and plays[2][1] == "story" and W.GUI == nil)
 
 -- занятость
 reset(); tv.busy = true
-press(24)
+press(46)
 check("is_busy: круг не открыт, play не вызван, есть подсказка", W.GUI == nil and #plays == 0 and #hints == 1)
-tv.busy = false; press(24)
+tv.busy = false; press(46)
 check("после окончания реплики круг снова открывается", W.GUI ~= nil)
 
 -- чужие клавиши
@@ -252,8 +252,8 @@ check("Z (Haru) не перехвачена", W.GUI == nil and haru_z_opens == 1
 check("P (random shouts) не перехвачена, обработчик цел", p_calls == 1 and W.GUI == nil)
 
 -- переназначение
-reset(); mcm_vals["varefined/varefined_main/comments_shouts_key"] = 23
-press(24)
+reset(); mcm_vals["trio_pose/voice_key"] = 23
+press(46)
 check("после переназначения на I старая O не открывает круг", W.GUI == nil)
 press(23)
 check("после переназначения I открывает круг", W.GUI ~= nil and old_calls == 0)
@@ -264,21 +264,21 @@ if W.GUI then W.GUI:OnKeyboard(23, 1) end
 check("повторное I отменяет выбор", W.GUI == nil and #plays == 0)
 
 -- закрытие по событиям
-reset(); press(24); actor.alive_v = false; W.GUI:Update()
+reset(); press(46); actor.alive_v = false; W.GUI:Update()
 check("смерть актёра закрывает круг (тик)", W.GUI == nil)
-reset(); press(24); fire("actor_on_before_death")
+reset(); press(46); fire("actor_on_before_death")
 check("actor_on_before_death закрывает круг", W.GUI == nil)
-reset(); press(24); fire("actor_on_net_destroy")
+reset(); press(46); fire("actor_on_net_destroy")
 check("смена уровня (net_destroy) закрывает круг", W.GUI == nil)
-reset(); press(24); if end_session then end_session() end
+reset(); press(46); if end_session then end_session() end
 check("окончание сессии xrRazom при живом акторе закрывает круг", W.GUI == nil and #plays == 0)
-reset(); press(24); G.Register_UI("UIInventory")
+reset(); press(46); G.Register_UI("UIInventory")
 check("открытие другого UI закрывает круг", W.GUI == nil)
-reset(); G._GUIs["UIInventory"] = true; press(24)
+reset(); G._GUIs["UIInventory"] = true; press(46)
 check("при открытом другом UI круг не открывается", W.GUI == nil)
-reset(); actor.alive_v = false; press(24)
+reset(); actor.alive_v = false; press(46)
 check("мёртвый актёр: круг не открывается", W.GUI == nil)
-reset(); local saved = G.trio_voice; G.trio_voice = nil; press(24)
+reset(); local saved = G.trio_voice; G.trio_voice = nil; press(46)
 check("нет модуля trio_voice: без ошибки и без круга", W.GUI == nil)
 G.trio_voice = saved
 
@@ -326,7 +326,7 @@ check("MCM: сброс и повторная регистрация оставл
     mcm_vals["trio_voice/voice"] == "auto" and exec(voice.curr) == "auto" and M.get_voice() == "auto")
 check("MCM: посторонние ключи не создаются",
     mcm_vals["varefined/voice"] == nil and mcm_vals["craft_from_stashes/range"] == nil)
-mcm_vals["trio_voice/voice"] = "stalker_1"; press(24); W.GUI:OnButtonClick(1)
+mcm_vals["trio_voice/voice"] = "stalker_1"; press(46); W.GUI:OnButtonClick(1)
 check("выбранный голос передаётся в play", plays[#plays] and plays[#plays][2] == "stalker_1")
 
 print(string.format("%s: %d из %d", fails == 0 and "ИТОГО PASS" or "ИТОГО FAIL", total - fails, total))

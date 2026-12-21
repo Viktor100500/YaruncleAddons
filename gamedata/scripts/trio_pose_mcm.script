@@ -8,11 +8,12 @@ function on_mcm_load()
             { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_menu_trio_pose", size = { 512, 50 }, spacing = 20 },
             { id = "voice_desc", type = "desc", text = "ui_mcm_trio_voice_voice_desc" },
             trio_voice_mcm.get_option(),
+            { id = "voice_key", type = "key_bind", val = 2, def = DIK_keys.DIK_C },
             { id = "keybind", type = "key_bind", val = 2, def = DIK_keys.DIK_END },
             { id = "health_key", type = "key_bind", val = 2, def = DIK_keys.DIK_F8 },
         }
     }
-    if trio_head.available() then
+    if trio_head and trio_head.get_option then
         table.insert(page.gr, 4, { id = "face_desc", type = "desc", text = "ui_mcm_trio_pose_face_desc" })
         table.insert(page.gr, 5, trio_head.get_option())
     end

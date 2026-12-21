@@ -1,0 +1,174 @@
+"""Personal, complete MO2 helmet build. Never publish the output directory."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import build_heads as heads
+import package
+
+
+def canonical(value):
+    value = value.strip().strip('"').replace('\\', '/').lower()
+    if value.endswith('.ogf'):
+        value = value[:-4]
+    if '..' in value.split('/') or value.startswith('/') or ':' in value:
+        raise ValueError('Unsafe visual: ' + value)
+    return value
+
+
+def insensitive(root, relative):
+    """Resolve Windows asset names on Linux; ambiguous case is an error."""
+    path = Path(root)
+    for part in relative.replace('\\', '/').split('/'):
+        if not path.is_dir():
+            return None
+        matches = [p for p in path.iterdir() if p.name.casefold() == part.casefold()]
+        if len(matches) > 1:
+            raise ValueError('Ambiguous case: ' + str(path / part))
+        if not matches:
+            return None
+        path = matches[0]
+    return path if path.is_file() else None
+
+
+class Sources:
+    def __init__(self, mo2, profile, base, extracted=()):
+        names = [s[1:] for s in (Path(mo2) / 'profiles' / profile / 'modlist.txt').read_text(encoding='utf-8-sig').splitlines() if s.startswith('+')]
+        # MO2 writes highest priority first; overwrite is above all mods.
+        self.roots = [Path(mo2) / 'overwrite' / 'gamedata']
+        self.roots += [Path(mo2) / 'mods' / n / 'gamedata' for n in names]
+        self.roots += [Path(base)]
+        self.fallback = list(map(Path, extracted))
+        self.used = {}
+        self.unpack = None
+
+    def find(self, visual):
+        relative = 'meshes/' + canonical(visual) + '.ogf'
+        for kind, roots in [('active', self.roots), ('archive', self.fallback)]:
+            for root in roots:
+                p = insensitive(root, relative)
+                if p:
+                    self.used[canonical(visual)] = {'kind': kind, 'path': str(p), 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()}
+                    return str(p)
+        if self.unpack:
+            unpack, self.unpack = self.unpack, None
+            unpack()
+            return self.find(visual)
+        raise FileNotFoundError(relative)
+
+    def visuals(self):
+        # Resolve filesystem overrides first, then enumerate every actor_visual
+        # assignment, including inherited outfit base sections. No old catalog.
+        files = {}
+        for root in self.roots:
+            config = root / 'configs'
+            if config.is_dir():
+                for p in sorted(config.rglob('*')):
+                    if p.is_file() and p.suffix.lower() == '.ltx':
+                        files.setdefault(p.relative_to(config).as_posix().casefold(), p)
+        result = set()
+        for p in files.values():
+            text = p.read_bytes().decode('utf-8-sig', errors='replace')
+            for line in text.splitlines():
+                m = re.match(r'^\s*actor_visual\s*=\s*([^;]+)', line, re.I)
+                if m:
+                    result.add(canonical(m[1]))
+        return sorted(result)
+
+
+def unpack_archives(args, source):
+    for name in ('meshes_actors.db0', 'meshes.db0'):
+        archive = Path(args.db) / name
+        if not archive.is_file():
+            raise FileNotFoundError(archive)
+        out = args.work / 'archives' / name
+        out.mkdir(parents=True, exist_ok=True)
+        def native(p):
+            p = str(Path(p).resolve())
+            if args.wine:
+                return subprocess.check_output([args.winepath, '-w', p], text=True).strip()
+            return p
+        command = ([args.wine] if args.wine else []) + [str(Path(args.converter).resolve()), '-unpack', '-xdb', native(archive), '-dir', native(out)]
+        subprocess.run(command, cwd=out, check=True)
+        # Stock converter produces meshes/ directly under -dir.
+        source.fallback.append(out)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--mo2', required=True, type=Path)
+    p.add_argument('--profile', required=True)
+    p.add_argument('--base', required=True, type=Path, help='loose/unpacked gamedata, configs required')
+    p.add_argument('--extracted', action='append', default=[], type=Path, help='archive extraction root containing meshes/')
+    p.add_argument('--work', required=True, type=Path, help='new private output directory')
+    p.add_argument('--db', type=Path, help='Anomaly/db/meshes directory')
+    p.add_argument('--converter', help='stock converter.exe or native compatible unpacker')
+    p.add_argument('--wine', help='Wine executable when using converter.exe on Unix')
+    p.add_argument('--winepath', default='winepath', help='winepath from the same Wine prefix')
+    p.add_argument('--expected-models', type=int, default=201)
+    p.add_argument('--expected-heads', type=int, default=25)
+    p.add_argument('--expected-list', type=Path, help='optional reviewed exact actor_visual list')
+    p.add_argument('--version', default='0.2.0')
+    args = p.parse_args()
+    if args.work.exists():
+        p.error('--work must be a new directory; previous output is never reused')
+    args.work.mkdir(parents=True)
+    report = {'complete': False, 'missing': [], 'sources': {}, 'errors': []}
+    source = Sources(args.mo2, args.profile, args.base, args.extracted)
+    try:
+        if bool(args.db) != bool(args.converter):
+            raise ValueError('--db and --converter must be supplied together')
+        if args.converter:
+            source.unpack = lambda: unpack_archives(args, source)
+        wanted = source.visuals()
+        (args.work / 'actor_visuals.txt').write_text('\n'.join(wanted) + '\n')
+        report['visuals'] = wanted
+        if len(wanted) != args.expected_models:
+            raise ValueError(f'Expected {args.expected_models} models, found {len(wanted)}; review actor_visuals.txt and configs')
+        if args.expected_list:
+            expected = {canonical(v) for v in args.expected_list.read_text().splitlines() if v.strip()}
+            report['extra'] = sorted(set(wanted) - expected)
+            report['absent'] = sorted(expected - set(wanted))
+            if report['extra'] or report['absent']:
+                raise ValueError('Actor visual composition differs from --expected-list')
+        donors = ['actors/' + v for _, v in heads.FACES.values()] + ['actors/' + v for v, _ in heads.HELMETS.values()]
+        for visual in sorted(set(wanted + donors)):
+            try:
+                source.find(visual)
+            except FileNotFoundError:
+                report['missing'].append(visual)
+        if report['missing']:
+            raise ValueError('Missing source models; supply --extracted or --db/--converter')
+        opened = set()
+        donor_heads = heads.head_parts(source, opened)
+        if len(donor_heads) != args.expected_heads:
+            raise ValueError('Unexpected head count: ' + str(len(donor_heads)))
+        output = args.work / 'gamedata'
+        # Reuse the generator with exactly the preflighted inventory and resolver.
+        old_source, old_argv = heads.Source, sys.argv
+        try:
+            heads.Source = lambda *unused: source
+            sys.argv = ['build_heads.py', '--base', str(args.base), '--mo2', str(args.mo2), '--profile', args.profile, '--out', str(output), '--list', str(args.work / 'actor_visuals.txt')]
+            heads.main()
+        finally:
+            heads.Source, sys.argv = old_source, old_argv
+        assets = package.local_heads(output)
+        actual = len([n for n in assets if n.endswith('.ogf')])
+        if actual != len(wanted):
+            raise ValueError(f'Incomplete generation: {actual}/{len(wanted)}; no ZIP produced')
+        package.package(args.version, output)
+        report.update(complete=True, models=actual, heads=len(donor_heads))
+    except Exception as error:
+        report['errors'].append(str(error))
+        raise
+    finally:
+        report['sources'] = source.used
+        (args.work / 'sources.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
+
+
+if __name__ == '__main__':
+    main()
