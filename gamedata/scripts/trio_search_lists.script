@@ -2,6 +2,26 @@
 -- before_native -> native Refresh/TakeAll/PutAll -> after_native.
 -- Native ResetInventories needs after_native only; optional bag limits all hooks.
 local states=setmetatable({}, {__mode="k"})
+-- GetMaxScrollPos exposes the native range, not the last accepted offset:
+-- CUIScrollBar also subtracts its page size. Stock Scroll_SetPos caches the
+-- requested value instead, so On_Scroll mistakes that clamp for upward input
+-- on the next frame and repeatedly jumps away from the bottom.
+-- Instance-scoped: nearby can opt its own container in with this same API.
+function install_scroll(cc)
+    if not cc or not cc.Scroll_SetPos then return false end
+    if cc._trio_scroll_installed then return true end
+    local previous=cc.Scroll_SetPos
+    cc.Scroll_SetPos=function(self,...)
+        local result=previous(self,...)
+        self.scroll_pos=self.scroll:GetCurrentScrollPos()
+        if self.pad:IsShown() then
+            self.pad:SetWndPos(vector2():set(self.prof:GetWidth(),self.scroll_pos/self.pd.power))
+        end
+        return result
+    end
+    cc._trio_scroll_installed=true
+    return true
+end
 local function supported(inv)
     return inv and (inv.mode=="inventory" or inv.mode=="loot" or inv.mode=="trade")
 end

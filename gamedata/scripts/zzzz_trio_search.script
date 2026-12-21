@@ -41,6 +41,7 @@ end
 
 local function guard_bag(inv,cc)
     if not cc then return end
+    trio_search_lists.install_scroll(cc)
     -- Fast Transfer restores its own class method after each move. Keep the
     -- guard local to the visible bags and call the current hook (including 01).
     cc.On_Hover = function(self,idx)
