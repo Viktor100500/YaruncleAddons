@@ -71,7 +71,7 @@ function time_continual() return clock end
 function printf() end
 trio_service_logic=env(work..'trio_service_logic.script')
 trio_bench_craft_logic=env(work..'trio_bench_craft_logic.script')
-trio_bench_craft_ui={paint=noop,close=noop,reset=noop}
+trio_bench_craft_ui={paint=noop,close=noop,reset=noop,hide_background=noop}
 local gar=env(root..'/GAMMA/mods/471- Craft From Stashes - tetrider/gamedata/scripts/zz_ui_workshop_keep_crafting_window_open.script')
 craft_use_low_cond=env(root..'/GAMMA/mods/Serious Workshop optimization/gamedata/scripts/craft_use_low_cond.script')
 craft_use_low_cond.on_game_start()
@@ -360,20 +360,24 @@ pass('tool prediction observes active DIT outfit knife restriction',function()
  assert(logic.tool(logic.scan(90),world[1]).id==2)
  item_parts.is_suitable_dtool=old_suitable; IsOutfit=old_outfit; GetItemList=old_costs; dit_mcm=nil
 end)
-pass('registered missing-component button opens material sources directly',function()
+pass('recipe left/right clicks separate instance choice, disassembly and shared favorites',function()
  local function widget()
   local o={enabled=true}
-  for _,k in ipairs({'Show','SetWndPos','SetWndSize','SetWndRect','ShowSelectedItem','RemoveAll','SetText'}) do o[k]=noop end
+  for _,k in ipairs({'SetWndPos','SetWndSize','SetWndRect','ShowSelectedItem','RemoveAll','AddExistingItem','SetTextColor','SetTextComplexMode','SetEllipsis'}) do o[k]=noop end
+  function o:Show(v) self.shown=v end;function o:SetText(v) self.text=v end
+  function o:IsCursorOverWindow() return self.hover or false end
   function o:Enable(v) self.enabled=v end; function o:IsEnabled() return self.enabled end
-  function o:GetWndPos() return {} end
+  function o:GetWndPos() return {x=0,y=0} end
   function o:GetWidth() return 100 end; function o:GetHeight() return 78 end
-  function o:IsShown() return true end; function o:TextControl() return self end
+  function o:IsShown() return self.shown~=false end; function o:TextControl() return self end
   return o
  end
  local xml={ParseFile=noop,InitWindow=noop}
  for _,k in ipairs({'InitTextWnd','Init3tButton','InitStatic','InitListBox'}) do xml[k]=widget end
  CScriptXmlInit=function() return xml end; CUIScriptWnd=widget
  function vector2() return {set=function() return {} end} end
+ Frect=vector2;GetARGB=function() return 1 end
+ ui_workshop.list_element=function() local e=widget();e.text=widget();return e end
  ui_events={BUTTON_CLICKED=1,LIST_ITEM_CLICKED=2}
  local callbacks={}; local material
  local save=logic.salvage; logic.salvage=function(_,sec) material=sec; return {} end
@@ -383,10 +387,46 @@ pass('registered missing-component button opens material sources directly',funct
   AttachChild=noop,Register=noop,AddCallback=function(_,id,_,fn) callbacks[id]=fn end}
  w.owner.btn_tab_craft=widget();w.owner.trio_button=widget();w.owner.trio_button:Enable(false)
  for n=1,4 do w.itm_b[n]=widget() end
- ui.init(w); assert(callbacks.bench_component_1==w._bench_ui.component[1]); callbacks.bench_component_1()
- assert(w._bench_ui.open and w._bench_ui.disassemble and w._bench_ui.row==1 and material=='rag')
- assert(not w.list_menu:IsEnabled() and not w.owner.btn_tab_craft:IsEnabled()); ui.close(w)
+ local hides=0
+ w.owner.item_info={Update=function() hides=hides+1 end,Show=function(_,v) assert(v==false) end}
+ ui.init(w); assert(callbacks.bench_component_1==w._bench_ui.component[1])
+ object(1,'rag');object(2,'rag')
+ callbacks.bench_component_1()
+ local st=w._bench_ui
+ assert(st.open and not st.disassemble and st.row==1 and #st.rows==2 and material==nil)
+ assert(not w.list_menu:IsEnabled() and not w.owner.btn_tab_craft:IsEnabled())
+ local chooser=st.panel
+ assert(chooser==st.views.instances.panel and chooser~=st.views.sources.panel)
+ assert(st.choose and not st.breakdown and not st.views.sources.choose and not w.owner.trio_button:IsShown())
+ assert(not st.menu_back and callbacks.bench_menu_back==nil)
+ ui.close(w)
  assert(w.list_menu:IsEnabled() and w.owner.btn_tab_craft:IsEnabled() and not w.owner.trio_button:IsEnabled())
+ w._bench_recipe[1][2]=2;callbacks.bench_component_1();assert(not st.open)
+ st.hit[1]:Show(true);st.hit[1].hover=true
+ local old_ui,old_keys,old_press,old_release=trio_bench_craft_ui,DIK_keys,ui_events.WINDOW_KEY_PRESSED,ui_events.WINDOW_KEY_RELEASED
+ trio_bench_craft_ui=ui;DIK_keys={MOUSE_2=101,MOUSE_1=100,DIK_ESCAPE=1};ui_events.WINDOW_KEY_PRESSED=3;ui_events.WINDOW_KEY_RELEASED=4
+ assert(ui_workshop.UIWorkshopCraft.OnKeyboard(w,101,3)==true and st.open and st.context_open and not st.favorite:IsEnabled())
+ -- Dismiss outside: consume both edges, restore controls only at release.
+ assert(ui_workshop.UIWorkshopCraft.OnKeyboard(w,100,3)==true)
+ assert(not st.open and st.dismiss_key==100 and not w.list_menu:IsEnabled())
+ assert(ui_workshop.UIWorkshopCraft.OnKeyboard(w,100,4)==true)
+ assert(st.dismiss_key==nil and w.list_menu:IsEnabled() and w.owner.trio_button:IsShown())
+ ui.ingredient_menu(w,1)
+ assert(ui_workshop.UIWorkshopCraft.OnKeyboard(w,1,3)==true and not st.open)
+ ui.ingredient_menu(w,1)
+ trio_bench_craft_ui,DIK_keys,ui_events.WINDOW_KEY_PRESSED,ui_events.WINDOW_KEY_RELEASED=old_ui,old_keys,old_press,old_release
+ assert(st.favorite.text:find('favorite_unavailable',1,true) and hides>=4)
+ callbacks.bench_menu_breakdown()
+ assert(st.open and st.disassemble and st.row==1 and material=='rag')
+ assert(st.panel==st.views.sources.panel and not chooser.shown and not st.menu.shown and st.breakdown and not st.choose)
+ ui.close(w)
+ local marked=false;local toggles=0
+ trio_favorites={has=function(sec) assert(sec=='rag');return marked end,toggle=function(sec) assert(sec=='rag');marked=not marked;toggles=toggles+1;return marked end}
+ ui.ingredient_menu(w,1);assert(st.favorite:IsEnabled() and st.favorite.text:find('favorite_add',1,true))
+ callbacks.bench_favorite();assert(marked and toggles==1 and not st.open)
+ ui.ingredient_menu(w,1);assert(st.favorite.text:find('favorite_remove',1,true))
+ callbacks.bench_favorite();assert(not marked and toggles==2)
+ trio_favorites=nil
  logic.salvage=save
 end)
 pass('highlight candidate preview is distinct and cannot mutate confirmed pins',function()
@@ -400,6 +440,10 @@ pass('highlight candidate preview is distinct and cannot mutate confirmed pins',
  ui.detail(w)
  assert(text:find('candidate_plan',1,true) and text:find('67%',1,true),text)
  assert(p.cost[1].item.id==1 and next(w._bench_pins)==nil)
+ -- Confirming an already selected ID remains explicit; it never toggles off.
+ w._bench_pins[1]={inv.items[2]};ui.detail(w)
+ assert(text:find('67%',1,true) and not text:find('candidate_unpin',1,true),text)
+ s.rows={inv.items[1]};ui.detail(w);assert(text:find('94%',1,true),text)
 end)
 local real_sections={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'}
 local file=assert(io.open(root..'/GAMMA/mods/471- Craft From Stashes - tetrider/gamedata/scripts/zzzzzz_ui_workshop_nearby_stashes.script'))
@@ -594,6 +638,17 @@ local function pick(w,row,id)
  message_ui.open=function() end -- UI-only reconstruction; real choose/refresh/close remain exercised.
  message_ui.choose(w);message_ui.close(w)
 end
+pass('single picker confirms same ID without unpinning and replaces it with 94 percent for actual debit',function()
+ object(1,'meat',.94);object(2,'meat',.67)
+ local w=post_window(recipe('twist',{'meat',1}))
+ pick(w,1,2);pick(w,1,2)
+ assert(w._bench_pins[1][1].id==2 and #w._bench_pins[1]==1 and not w._bench_ui.open)
+ near(logic.preview(w._bench_plan,'twist').condition,.67)
+ pick(w,1,1)
+ assert(w._bench_pins[1][1].id==1 and #w._bench_pins[1]==1 and not w._bench_ui.open)
+ near(logic.preview(w._bench_plan,'twist').condition,.94)
+ w:Craft();assert(not world[1] and world[2] and #debits==1);near(outputs[1].data.cond,.94)
+end)
 pass('own selected 67 percent debit resets only used pins and survives long real refresh without false donor preview',function()
  object(1,'meat',.94);object(2,'meat',.67);object(3,'meat',.35);object(4,'rag');object(5,'rag')
  local inv=logic.scan(90)
@@ -643,4 +698,4 @@ pass('list rebuild clears visual hint and colors but does not unlock the same sp
  w.recipes[1][2]={sec='rag',tool=1,rsp='ammo_recipe'};w.CC.list.cell[2]={flags={info=2}}
  w:On_CC_Mouse1('list',2);assert(not w._bench_reselect and not w._bench_reason and w.btn_craft.enabled)
 end)
-print('49 craft regression groups passed; actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')
+print('50 craft regression groups passed (including Playtest 1 ingredient gestures/API); actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')

@@ -58,7 +58,7 @@
     <text>Select an item to see its source, tool and possible results. Only the button starts disassembly.</text>
   </string>
   <string id="st_trio_craft_select_instance">
-    <text>Select pins this ID first; select it again to unpin. For multiple items pin each instance in turn.</text>
+    <text>Highlight an instance to see the forecast. Select confirms it for this recipe.</text>
   </string>
   <string id="st_trio_craft_tool">
     <text>Tool</text>
@@ -79,7 +79,7 @@
     <text>Native disassembly restrictions and configured confirmation keys apply. If blocked, hold those keys and click again.</text>
   </string>
   <string id="st_trio_craft_choose">
-    <text>Select / unpin</text>
+    <text>Select</text>
   </string>
   <string id="st_trio_craft_breakdown">
     <text>Disassemble selected</text>
@@ -90,11 +90,16 @@
   <string id="st_trio_craft_workshop_tool"><text>Required workshop tool is no longer accessible</text></string>
   <string id="st_trio_craft_partial_error"><text>The action stopped after spending some ingredients. A result may not have been created. Check your supplies and select materials again.</text></string>
   <string id="st_trio_craft_current_plan"><text>Confirmed plan:</text></string>
-  <string id="st_trio_craft_candidate_plan"><text>If you select this ID:</text></string>
+  <string id="st_trio_craft_candidate_plan"><text>Result with this instance:</text></string>
   <string id="st_trio_craft_candidate_unpin"><text>If you unpin this ID:</text></string>
-  <string id="st_trio_craft_candidate_hint"><text>Highlight an instance to preview its result. Confirm selects the ID.</text></string>
+  <string id="st_trio_craft_candidate_hint"><text>Select an instance to see its result.</text></string>
   <string id="st_trio_craft_dit_key"><text>Hold Left Alt while clicking Disassemble (active DIT confirmation key).</text></string>
   <string id="st_trio_craft_outputs_per_round"><text>Amount per successful roll, for each round and component</text></string>
   <string id="st_trio_craft_spent_selection"><text>Inputs spent. Select the marked ingredient again.</text></string>
   <string id="st_trio_craft_spent_detail"><text>Inputs spent. For the next craft, select these ingredients again:</text></string>
+  <string id="st_trio_craft_disassemble"><text>Disassemble</text></string>
+  <string id="st_trio_craft_favorite_add"><text>Add to favorites</text></string>
+  <string id="st_trio_craft_favorite_remove"><text>Remove from favorites</text></string>
+  <string id="st_trio_craft_favorite_unavailable"><text>Favorites unavailable</text></string>
+  <string id="st_trio_craft_cancel"><text>Cancel</text></string>
 </string_table>

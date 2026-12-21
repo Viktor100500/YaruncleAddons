@@ -366,12 +366,29 @@ function on_game_start()
             end
             self._bench_break_target=nil
         end
-        if self._bench_ui.open then return CUIScriptWnd.Update(self) end
+        if self._bench_ui.open or self._bench_ui.dismiss_key then
+            trio_bench_craft_ui.hide_background(self)
+            return CUIScriptWnd.Update(self)
+        end
         return native.update(self,...)
     end
     function cls:OnKeyboard(dik,action)
         local s=self._bench_ui
+        -- Keep background controls disabled until the dismissing click ends.
+        if s.dismiss_key then
+            if dik==s.dismiss_key and action==ui_events.WINDOW_KEY_RELEASED then
+                s.dismiss_key=nil; trio_bench_craft_ui.close(self)
+            end
+            return true
+        end
+        if not s.open and dik==DIK_keys.MOUSE_2 and action==ui_events.WINDOW_KEY_PRESSED
+            and trio_bench_craft_ui.mouse2(self) then return true end
         if s.open then
+            if s.context_open and (dik==DIK_keys.MOUSE_1 or dik==DIK_keys.MOUSE_2)
+                and action==ui_events.WINDOW_KEY_PRESSED and not s.menu:IsCursorOverWindow() then
+                s.dismiss_key=dik; trio_bench_craft_ui.close(self,true)
+                return true
+            end
             if dik==DIK_keys.DIK_ESCAPE and action==ui_events.WINDOW_KEY_PRESSED then
                 if not self._bench_tx then trio_bench_craft_ui.close(self) end
                 return true

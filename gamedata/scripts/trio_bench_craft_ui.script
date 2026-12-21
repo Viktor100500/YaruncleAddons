@@ -20,27 +20,16 @@ local function preview_text(w,p)
     return text
 end
 local function choice(w,r)
-    local s=w._bench_ui
-    local pins=w._bench_pins[s.row] or {}
-    local new,found={},false
-    for _,pin in ipairs(pins) do
-        if pin.id==r.id then found=true
-        elseif w._bench_inv.items[pin.id] then new[#new+1]=pin end
-    end
-    if not found then table.insert(new,1,r) end
-    local amount=w._bench_recipe[s.row][2]*(IsItem("ammo",r.sec) or 1)
-    local keep={}
-    for _,pin in ipairs(new) do
-        if amount<=0 then break end
-        keep[#keep+1]=pin; amount=amount-(pin.rounds or pin.uses or 1)
-    end
-    return keep,found
+    -- Selection is one required unit: confirmation always replaces the ID.
+    return {r}
 end
 local function enable_native(w,value)
     local s=w._bench_ui
     if value then
         for o,enabled in pairs(s.native_enabled or {}) do o:Enable(enabled) end
         s.native_enabled=nil
+        for o,shown in pairs(s.native_shown or {}) do o:Show(shown) end
+        s.native_shown=nil
         return
     end
     s.native_enabled=s.native_enabled or {}
@@ -53,7 +42,89 @@ local function enable_native(w,value)
     for _,cc in pairs(w.CC) do block(cc.prof) end
     for _,button in ipairs(s.hit) do block(button) end
     block(s.salvage)
+    local nav=w.owner.trio_button
+    if nav then
+        s.native_shown=s.native_shown or {}
+        if s.native_shown[nav]==nil then s.native_shown[nav]=nav:IsShown() end
+        nav:Show(false)
+    end
     for _,name in ipairs({"btn_tab_state","btn_tab_repair","btn_tab_upgrade","btn_tab_craft","trio_button"}) do block(w.owner[name]) end
+end
+-- Only the workshop's background tooltip is suppressed. Window-owned details
+-- and any tooltip created by the active window keep their normal lifecycle.
+function hide_background(w)
+    local hint=w.owner and w.owner.item_info
+    if hint then hint:Update(); hint:Show(false) end
+end
+local panel_keys={"title","preview_panel","candidate","list","detail","choose","breakdown","back"}
+local function activate(s,view)
+    if s.panel then s.panel:Show(false) end
+    s.panel=view.panel
+    for _,key in ipairs(panel_keys) do s[key]=view[key] end
+end
+-- Existing disassembly layout, with its own controls and behavior.
+local function make_sources(w,s)
+    local xml=s.xml
+    local v={panel=CUIScriptWnd()}
+    xml:InitWindow("panel",0,v.panel); w:AttachChild(v.panel)
+    xml:InitStatic("background",v.panel)
+    for _,key in ipairs({"title","preview_panel","candidate","detail"}) do v[key]=xml:InitTextWnd(key,v.panel) end
+    v.list=xml:InitListBox("list",v.panel); v.list:ShowSelectedItem(true)
+    v.breakdown=xml:Init3tButton("breakdown",v.panel)
+    v.back=xml:Init3tButton("back",v.panel)
+    for _,key in ipairs({"list","breakdown","back"}) do w:Register(v[key],"bench_sources_"..key) end
+    w:AddCallback("bench_sources_list",ui_events.LIST_ITEM_CLICKED,function() detail(w) end,w)
+    w:AddCallback("bench_sources_breakdown",ui_events.BUTTON_CLICKED,function() breakdown(w) end,w)
+    w:AddCallback("bench_sources_back",ui_events.BUTTON_CLICKED,function() close(w) end,w)
+    v.panel:Show(false)
+    return v
+end
+-- A separate, simple instance picker; no disassembly controls or instructions.
+local function make_instances(w,s)
+    local xml=s.xml
+    local v={panel=CUIScriptWnd()}
+    xml:InitWindow("instances",0,v.panel); w:AttachChild(v.panel)
+    xml:InitStatic("instances:background",v.panel)
+    for _,key in ipairs({"title","preview_panel","candidate","detail"}) do v[key]=xml:InitTextWnd("instances:"..key,v.panel) end
+    v.list=xml:InitListBox("instances:list",v.panel); v.list:ShowSelectedItem(true)
+    v.choose=xml:Init3tButton("instances:choose",v.panel)
+    v.back=xml:Init3tButton("instances:back",v.panel)
+    for _,key in ipairs({"list","choose","back"}) do w:Register(v[key],"bench_instances_"..key) end
+    w:AddCallback("bench_instances_list",ui_events.LIST_ITEM_CLICKED,function() detail(w) end,w)
+    w:AddCallback("bench_instances_choose",ui_events.BUTTON_CLICKED,function() choose(w) end,w)
+    w:AddCallback("bench_instances_back",ui_events.BUTTON_CLICKED,function() close(w) end,w)
+    v.panel:Show(false)
+    return v
+end
+function can_choose(w,n)
+    local component=w._bench_recipe and w._bench_recipe[n]
+    return component and component[2]==1 or false
+end
+local function favorites_api()
+    local f=trio_favorites
+    return f and type(f.has)=="function" and type(f.toggle)=="function" and f or nil
+end
+function ingredient_menu(w,n)
+    if w._bench_tx then return end
+    local component=w._bench_recipe and w._bench_recipe[n]
+    if not component then return end
+    hide_background(w)
+    local s=w._bench_ui
+    s.row,s.open,s.context_open=n,true,true
+    local f=favorites_api()
+    s.favorite:TextControl():SetText(tr(f and (f.has(component[1]) and "favorite_remove" or "favorite_add") or "favorite_unavailable"))
+    s.favorite:Enable(f~=nil)
+    local pos=w.itm_b[n]:GetWndPos()
+    s.menu:SetWndPos(vector2():set(math.min(pos.x,495),math.min(pos.y,485)))
+    s.menu:Show(true); enable_native(w,false)
+end
+function mouse2(w)
+    local s=w._bench_ui
+    if not s or s.open or w._bench_tx then return false end
+    for n,b in ipairs(s.hit) do
+        if b:IsShown() and b:IsCursorOverWindow() then ingredient_menu(w,n);return true end
+    end
+    return false
 end
 function init(w)
     if w._bench_ui then return end
@@ -70,30 +141,28 @@ function init(w)
         w:Register(b,"bench_component_"..n)
         local row=n
         s.component[n]=function()
-            local r=w._bench_plan and w._bench_plan.rows[row]
-            open(w,row,r and r.paid<r.need or false)
+            hide_background(w)
+            if can_choose(w,row) then open(w,row,false) end
         end
         w:AddCallback("bench_component_"..n,ui_events.BUTTON_CLICKED,s.component[n],w)
         b:Show(false)
     end
-    s.panel=CUIScriptWnd(); xml:InitWindow("panel",0,s.panel); w:AttachChild(s.panel)
-    xml:InitStatic("background",s.panel)
-    s.title=xml:InitTextWnd("title",s.panel)
-    s.preview_panel=xml:InitTextWnd("preview_panel",s.panel)
-    s.candidate=xml:InitTextWnd("candidate",s.panel)
-    s.list=xml:InitListBox("list",s.panel); s.list:ShowSelectedItem(true)
-    s.detail=xml:InitTextWnd("detail",s.panel)
-    s.choose=xml:Init3tButton("choose",s.panel)
-    s.breakdown=xml:Init3tButton("breakdown",s.panel)
-    s.mode=xml:Init3tButton("mode",s.panel)
-    s.back=xml:Init3tButton("back",s.panel)
-    for _,key in ipairs({"list","choose","breakdown","mode","back"}) do w:Register(s[key],"bench_"..key) end
-    w:AddCallback("bench_list",ui_events.LIST_ITEM_CLICKED,function() detail(w) end,w)
-    w:AddCallback("bench_choose",ui_events.BUTTON_CLICKED,function() choose(w) end,w)
-    w:AddCallback("bench_breakdown",ui_events.BUTTON_CLICKED,function() breakdown(w) end,w)
-    w:AddCallback("bench_mode",ui_events.BUTTON_CLICKED,function() open(w,s.row,not s.disassemble) end,w)
-    w:AddCallback("bench_back",ui_events.BUTTON_CLICKED,function() close(w) end,w)
-    s.panel:Show(false)
+    -- Two independent screen instances; no mode switch between selection and
+    -- disassembly. The latter keeps the existing disassembly UI and behavior.
+    s.views={instances=make_instances(w,s),sources=make_sources(w,s)}
+    activate(s,s.views.instances)
+    s.menu=CUIScriptWnd(); xml:InitWindow("ingredient_menu",0,s.menu); w:AttachChild(s.menu)
+    xml:InitStatic("ingredient_background",s.menu)
+    s.menu_breakdown=xml:Init3tButton("ingredient_breakdown",s.menu)
+    s.favorite=xml:Init3tButton("ingredient_favorite",s.menu)
+    for _,key in ipairs({"menu_breakdown","favorite"}) do w:Register(s[key],"bench_"..key) end
+    w:AddCallback("bench_menu_breakdown",ui_events.BUTTON_CLICKED,function() open(w,s.row,true) end,w)
+    w:AddCallback("bench_favorite",ui_events.BUTTON_CLICKED,function()
+        local f=favorites_api()
+        local component=w._bench_recipe and w._bench_recipe[s.row]
+        if f and component then f.toggle(component[1]); close(w) end
+    end,w)
+    s.menu:Show(false)
 end
 function spent_hint(w)
     local names={}
@@ -137,10 +206,14 @@ function paint(w)
         w.itm_name[n]:SetText(ui_item.get_sec_name(row.sec))
     end
 end
-function close(w)
+function close(w,defer_enable)
     local s=w._bench_ui
     if not s then return end
-    s.panel:Show(false); s.open=false
+    s.panel:Show(false); if s.menu then s.menu:Show(false) end
+    s.open,s.context_open=false,false
+    hide_background(w)
+    if defer_enable then return end
+    s.dismiss_key=nil
     enable_native(w,true)
     w.btn_craft:Enable(w._bench_plan~=nil and not w._bench_plan.missing and not w._bench_reason and w.craft_allow_r and not w._bench_tx and not w._bench_done or false)
 end
@@ -149,6 +222,11 @@ function open(w,n,disassemble,ammo_only)
     local s=w._bench_ui
     local recipe=w._bench_recipe
     if n and (not recipe or not recipe[n]) then return end
+    if n and not disassemble and not can_choose(w,n) then return end
+    hide_background(w)
+    if s.menu then s.menu:Show(false) end
+    s.context_open=false
+    if s.views then activate(s,disassemble and s.views.sources or s.views.instances) end
     s.row,s.disassemble,s.open,s.ammo_only=n,disassemble,true,ammo_only
     w._bench_inv=trio_bench_craft_logic.scan(w.stashId or w.owner.stashId)
     local sec=n and recipe[n][1]
@@ -175,10 +253,8 @@ function open(w,n,disassemble,ammo_only)
     end
     s.title:SetText(tr(disassemble and "sources" or "instances")..(sec and ": "..ui_item.get_sec_name(sec) or ""))
     s.detail:SetText(#s.rows==0 and tr("empty") or tr(disassemble and "select_source" or "select_instance"))
-    s.choose:Show(not disassemble); s.breakdown:Show(disassemble)
-    s.choose:Enable(false); s.breakdown:Enable(false)
-    s.mode:Show(n~=nil)
-    s.mode:TextControl():SetText(tr(disassemble and "instances" or "sources"))
+    if s.choose then s.choose:Enable(false) end
+    if s.breakdown then s.breakdown:Enable(false) end
     s.preview_panel:SetText(w._bench_reselect and spent_hint(w) or tr("current_plan").." "..preview_text(w))
     s.candidate:SetText(disassemble and "" or tr("candidate_hint"))
     s.panel:Show(true); enable_native(w,false)
@@ -187,18 +263,18 @@ function detail(w)
     local s=w._bench_ui
     local selected=s.list:GetSelectedItem()
     local r=selected and s.rows[selected.idx]
-    s.choose:Enable(r~=nil and not w._bench_tx)
-    s.breakdown:Enable(r~=nil and r.tool~=nil and not w._bench_tx)
+    if s.choose then s.choose:Enable(r~=nil and not w._bench_tx) end
+    if s.breakdown then s.breakdown:Enable(r~=nil and r.tool~=nil and not w._bench_tx) end
     if not r then return end
     if not s.disassemble then
         local pins={}
         for n,rows in pairs(w._bench_pins) do pins[n]=rows end
-        local keep,unpin=choice(w,r); pins[s.row]=keep
+        local keep=choice(w,r); pins[s.row]=keep
         for n in pairs(w._bench_reselect or {}) do
             if n~=s.row then s.candidate:SetText(spent_hint(w));s.detail:SetText(describe(r));return end
         end
         local p,reason=trio_bench_craft_logic.plan(w._bench_inv,w._bench_recipe,pins)
-        s.candidate:SetText(tr(unpin and "candidate_unpin" or "candidate_plan").." "..(p and preview_text(w,p) or tr(reason or "changed")))
+        s.candidate:SetText(tr("candidate_plan").." "..(p and preview_text(w,p) or tr(reason or "changed")))
         s.detail:SetText(describe(r).."\\n"..tr("select_instance")); return
     end
     local text=describe(r.item).."\\n"..tr("tool")..": "..(r.tool and describe(r.tool) or tr("no_tool")).."\\n"..tr(r.rate and "outputs_per_round" or "outputs")..": "
@@ -225,7 +301,7 @@ function choose(w)
         if next(w._bench_reselect)==nil then w._bench_reselect,w._bench_reselect_key=nil,nil end
     end
     zzzzzzzzzz_trio_bench_craft.refresh(w)
-    open(w,s.row,false)
+    close(w)
 end
 function breakdown(w)
     local s=w._bench_ui
