@@ -20,13 +20,21 @@ def canonical(value):
     return value
 
 
-def insensitive(root, relative):
+def insensitive(root, relative, directories=None):
     """Resolve Windows asset names on Linux; ambiguous case is an error."""
     path = Path(root)
     for part in relative.replace('\\', '/').split('/'):
         if not path.is_dir():
             return None
-        matches = [p for p in path.iterdir() if p.name.casefold() == part.casefold()]
+        if directories is None:
+            matches = [p for p in path.iterdir() if p.name.casefold() == part.casefold()]
+        else:
+            if path not in directories:
+                entries = {}
+                for entry in path.iterdir():
+                    entries.setdefault(entry.name.casefold(), []).append(entry)
+                directories[path] = entries
+            matches = directories[path].get(part.casefold(), [])
         if len(matches) > 1:
             raise ValueError('Ambiguous case: ' + str(path / part))
         if not matches:
@@ -44,15 +52,22 @@ class Sources:
         self.roots += [Path(base)]
         self.fallback = list(map(Path, extracted))
         self.used = {}
+        self.resolved = {}
+        self.directories = {}
+        self.config_roots = []
         self.unpack = None
 
     def find(self, visual):
-        relative = 'meshes/' + canonical(visual) + '.ogf'
+        visual = canonical(visual)
+        if visual in self.resolved:
+            return self.resolved[visual]
+        relative = 'meshes/' + visual + '.ogf'
         for kind, roots in [('active', self.roots), ('archive', self.fallback)]:
             for root in roots:
-                p = insensitive(root, relative)
+                p = insensitive(root, relative, self.directories)
                 if p:
                     self.used[canonical(visual)] = {'kind': kind, 'path': str(p), 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()}
+                    self.resolved[visual] = str(p)
                     return str(p)
         if self.unpack:
             unpack, self.unpack = self.unpack, None
@@ -64,7 +79,7 @@ class Sources:
         # Resolve filesystem overrides first, then enumerate every actor_visual
         # assignment, including inherited outfit base sections. No old catalog.
         files = {}
-        for root in self.roots:
+        for root in self.roots + self.config_roots:
             config = root / 'configs'
             if config.is_dir():
                 for p in sorted(config.rglob('*')):
@@ -80,32 +95,38 @@ class Sources:
         return sorted(result)
 
 
+def unpack_archive(args, archive):
+    archive = Path(archive)
+    if not archive.is_file():
+        raise FileNotFoundError(archive)
+    out = args.work / 'archives' / archive.name
+    out.mkdir(parents=True, exist_ok=True)
+    def native(p):
+        p = str(Path(p).resolve())
+        if args.wine:
+            return subprocess.check_output([args.winepath, '-w', p], text=True).strip()
+        return p
+    command = ([args.wine] if args.wine else []) + [str(Path(args.converter).resolve()), '-unpack', '-xdb', native(archive), '-dir', native(out)]
+    subprocess.run(command, cwd=out, check=True)
+    return out
+
+
 def unpack_archives(args, source):
     for name in ('meshes_actors.db0', 'meshes.db0'):
-        archive = Path(args.db) / name
-        if not archive.is_file():
-            raise FileNotFoundError(archive)
-        out = args.work / 'archives' / name
-        out.mkdir(parents=True, exist_ok=True)
-        def native(p):
-            p = str(Path(p).resolve())
-            if args.wine:
-                return subprocess.check_output([args.winepath, '-w', p], text=True).strip()
-            return p
-        command = ([args.wine] if args.wine else []) + [str(Path(args.converter).resolve()), '-unpack', '-xdb', native(archive), '-dir', native(out)]
-        subprocess.run(command, cwd=out, check=True)
-        # Stock converter produces meshes/ directly under -dir.
-        source.fallback.append(out)
+        source.fallback.append(unpack_archive(args, Path(args.db) / name))
+    # New extraction directories were not present during previous lookups.
+    source.directories.clear()
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--mo2', required=True, type=Path)
     p.add_argument('--profile', required=True)
-    p.add_argument('--base', required=True, type=Path, help='loose/unpacked gamedata, configs required')
+    p.add_argument('--base', required=True, type=Path, help='loose gamedata; archived configs are supplied with --configs-db or --db')
     p.add_argument('--extracted', action='append', default=[], type=Path, help='archive extraction root containing meshes/')
     p.add_argument('--work', required=True, type=Path, help='new private output directory')
     p.add_argument('--db', type=Path, help='Anomaly/db/meshes directory')
+    p.add_argument('--configs-db', type=Path, help='configs.db0; defaults to ../configs/configs.db0 beside --db')
     p.add_argument('--converter', help='stock converter.exe or native compatible unpacker')
     p.add_argument('--wine', help='Wine executable when using converter.exe on Unix')
     p.add_argument('--winepath', default='winepath', help='winepath from the same Wine prefix')
@@ -120,9 +141,18 @@ def main():
     report = {'complete': False, 'missing': [], 'sources': {}, 'errors': []}
     source = Sources(args.mo2, args.profile, args.base, args.extracted)
     try:
-        if bool(args.db) != bool(args.converter):
-            raise ValueError('--db and --converter must be supplied together')
-        if args.converter:
+        if (args.db or args.configs_db) and not args.converter:
+            raise ValueError('Archive inputs require --converter')
+        if args.converter and not (args.db or args.configs_db):
+            raise ValueError('--converter requires --db or --configs-db')
+        configs_db = args.configs_db or (args.db.parent / 'configs' / 'configs.db0' if args.db else None)
+        if configs_db:
+            extracted = unpack_archive(args, configs_db)
+            if not (extracted / 'configs').is_dir():
+                raise ValueError('Config extraction did not produce configs/')
+            source.config_roots.append(extracted)
+            report['configs_archive'] = {'name': configs_db.name, 'sha256': hashlib.sha256(configs_db.read_bytes()).hexdigest()}
+        if args.db:
             source.unpack = lambda: unpack_archives(args, source)
         wanted = source.visuals()
         (args.work / 'actor_visuals.txt').write_text('\n'.join(wanted) + '\n')
