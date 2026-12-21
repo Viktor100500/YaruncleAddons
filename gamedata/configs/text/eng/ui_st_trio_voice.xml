@@ -5,7 +5,7 @@
         <text>Voice</text>
     </string>
     <string id="ui_mcm_trio_voice_voice_desc">
-        <text>Voice for lines on O. Auto selects by faction. Gas mask variants are selected manually, independently of equipment. Russian originals require separately installed recordings.</text>
+        <text>Voice for the voice wheel. Auto selects by faction. Gas mask variants are selected manually, independently of equipment. Russian originals require separately installed recordings.</text>
     </string>
     <string id="trio_voice_voice_auto">
         <text>Auto (by faction)</text>

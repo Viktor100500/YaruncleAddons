@@ -1,5 +1,5 @@
 --[[
-    YaruncleAddons: круг голосовых реплик на клавише комментариев Voiced Actor Refined (по умолчанию O).
+    YaruncleAddons: круг голосовых реплик на отдельной клавише MCM (по умолчанию C).
     Одиннадцать утверждённых категорий в одном кольце. Esc, правая кнопка мыши и повторное
     нажатие клавиши закрывают круг и ничего не проигрывают.
 
@@ -67,16 +67,10 @@ local function read_key(path, default)
     return default
 end
 
--- Действующая привязка: тот же get_config, которым Voiced Actor Refined читает свою клавишу
--- (MCM varefined/varefined_main/comments_shouts_key, без MCM - его значение по умолчанию O).
+-- Собственная штатная key_bind на общей странице YaruncleAddons.
+-- Старые настройки VA Refined не мигрируем и не изменяем.
 function get_comments_key()
-    if varefined_mcm and varefined_mcm.get_config then
-        local ok, v = pcall(varefined_mcm.get_config, "comments_shouts_key")
-        if ok and type(v) == "number" then
-            return v
-        end
-    end
-    return read_key("varefined/varefined_main/comments_shouts_key", DIK_keys.DIK_O)
+    return read_key("trio_pose/voice_key", DIK_keys.DIK_C)
 end
 
 function get_categories()

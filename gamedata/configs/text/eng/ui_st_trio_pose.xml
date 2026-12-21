@@ -30,4 +30,10 @@
     <string id="st_trio_pose_no_motion">
         <text>The sitting animation is unavailable.</text>
     </string>
+    <string id="ui_mcm_trio_pose_voice_key">
+        <text>Voice wheel key</text>
+    </string>
+    <string id="ui_mcm_trio_pose_voice_key_desc">
+        <text>Opens the voice wheel while standing or sitting; press again to cancel. Default: C. Rebind here if needed. Unavailable in other windows.</text>
+    </string>
 </string_table>
