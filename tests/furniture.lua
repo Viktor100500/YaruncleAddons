@@ -1,9 +1,12 @@
 local f=assert(loadfile(arg[1] or 'gamedata/scripts/trio_furniture.script')); f()
+bit=require('bit')
+XrrPlayers=function()return {IsLocalWounded=function()return false end}end
 function vector() return {set=function(self,x,y,z) if type(x)=='table' then self.x,self.y,self.z=x.x,x.y,x.z else self.x,self.y,self.z=x,y,z end return self end} end
 local p=transform({x=10,y=2,z=20},math.pi/2,{x=1,y=3,z=2})
 assert(math.abs(p.x-8)<1e-9 and p.y==5 and math.abs(p.z-21)<1e-9)
 local obj={section=function()return 'placeable_chair'end,position=function()return {x=0,y=0,z=0}end,angle=function()return {x=0,y=0,z=0}end,id=function()return 42 end}
-db={actor={direction=function()return {x=0,y=0,z=1}end,position=function()return {x=0,y=0,z=1}end}}
+db={actor={alive=function()return true end,get_attached_vehicle=function()end,
+ direction=function()return {x=0,y=0,z=1}end,position=function()return {x=0,y=0,z=1}end}}
 device=function()return {cam_dir={getH=function()return .4 end,getP=function()return .2 end}}end
 local target,reason=prepare(obj,'chair',function()return false end)
 assert(not target and reason=='obstacle')
@@ -12,7 +15,7 @@ local placement=assert(prepare(obj,'chair',function()count=count+1 return true e
 assert(count==3 and placement.id==42)
 assert(not clear({x=0,y=0,z=0},{x=0,y=0,z=1}))
 print('PASS: rotated transform, obstacle refusal, approach/exit checks, absent ray API refusal')
-level={object_by_id=function()return obj end}
+level={object_by_id=function()return obj end,actor_moving_state=function()return 0 end}
 local moved,headed
 local spawn=db.actor.position()
 function db.actor:position() return moved or spawn end
@@ -131,9 +134,11 @@ local actor_position=transform(center,prop_yaw,{x=0,y=.08,z=1.3})
 local original_origin=actor_position
 local actor_yaw,actor_pitch
 local actor={position=function()return actor_position end,
+ alive=function()return true end,get_attached_vehicle=function()end,
  set_actor_position=function(_,p)actor_position=p end,
  set_actor_direction=function(_,h,p)actor_yaw,actor_pitch=h,p end}
-db={actor=actor};level={object_by_id=function(id)return id==75 and bag or nil end}
+db={actor=actor};level={object_by_id=function(id)return id==75 and bag or nil end,
+ actor_moving_state=function()return 0 end}
 local function close(a,b)return math.abs(a-b)<1e-8 end
 local function same(a,b)return close(a.x,b.x) and close(a.y,b.y) and close(a.z,b.z) end
 local corridor={}

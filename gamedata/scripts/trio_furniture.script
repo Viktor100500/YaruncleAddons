@@ -144,12 +144,13 @@ function prepare(obj,kind,check)
  return {
   id = obj:id(), section = obj:section(), object = obj, wrapper = wrapper,
   position = vec(p), angle = vec(r), target = vec(target),
-  origin = vec(origin), heading = -device().cam_dir:getH(), pitch = -device().cam_dir:getP(),
+  actor = db.actor, origin = vec(origin), heading = -device().cam_dir:getH(), pitch = -device().cam_dir:getP(),
   yaw = m.yaw - r.x, check = check
  }
 end
 function valid(p)
- if not p or not level then return false end
+ if not p or not level or not db then return false end
+ if p.actor~=nil and not rawequal(db.actor,p.actor) then return false end
  local object = level.object_by_id(p.id)
  if not object or object:section() ~= p.section or not rawequal(binding(object), p.wrapper) then
   return false
@@ -159,7 +160,7 @@ function valid(p)
   return false
  end
  if p.placed then
-  return db and db.actor and distance(db.actor:position(), p.target) < 0.12 or false
+  return db and db.actor and distance(db.actor:position(), p.action_target or p.target) < (p.action_target and .025 or .12) or false
  end
  return true
 end
@@ -183,7 +184,9 @@ function place(p)
  return true
 end
 function leave(p)
- if not p or not db or not db.actor or not level then return false end
+ if not p or not db or not db.actor or not level or not rawequal(db.actor,p.actor)
+  or not db.actor:alive() or XrrPlayers():IsLocalWounded() or db.actor:get_attached_vehicle()
+  or bit.band(level.actor_moving_state(),0x1F80)~=0 then return false end
  -- Resolve by id before using any object pointer. A removed/replaced/moved prop
  -- must not be ignored by the exit collision query.
  local object = level.object_by_id(p.id)
@@ -198,6 +201,113 @@ function leave(p)
  db.actor:set_actor_position(p.origin)
  db.actor:set_actor_direction(p.heading, p.pitch)
  p.placed = false
+ return true
+end
+-- Measured physical seat tops (OGF link shapes), independent of the normal
+-- placement guard. A temporary root is allowed only while the same seat is held.
+local action_seats = {
+ placeable_chair={x=-.10,y=.533648,z=-.016,yaw=math.pi/2},
+ placeable_stool={x=.069,y=.533728,z=-.020,yaw=math.pi/2},
+ child_bench={x=0,y=.520000,z=.069,yaw=math.pi/2},
+}
+-- Unlike primary placement, this sweep never ignores the furniture. Both the
+-- bottom and standing head clearance are sampled, on the whole route.
+local function action_clear(a,b,heading)
+ local dx,dy,dz=b.x-a.x,b.y-a.y,b.z-a.z
+ local n=math.sqrt(dx*dx+dy*dy+dz*dz)
+ if n<.001 then return true end
+ for _,x in ipairs({-.26,0,.26}) do
+  for _,z in ipairs({-.26,0,.26}) do
+   for _,h in ipairs({.025,.45,.95,1.40,1.88}) do
+    local ray=ray_pick()
+    ray:set_flags(15); ray:set_ignore_object(db.actor)
+    ray:set_position(vec(transform({x=a.x,y=a.y+h,z=a.z},heading or 0,{x=x,y=0,z=z})))
+    ray:set_direction(vec({x=dx/n,y=dy/n,z=dz/n})); ray:set_range(n)
+    if ray:query() then return false end
+   end
+  end
+ end
+ return true
+end
+local function seat_support(p,q)
+ -- Pelvis contact patch, not a demand that every raised knee contact the board.
+ -- The hit must be this exact prop and its measured top, never the floor below.
+ for _,x in ipairs({-.08,.08}) do
+  for _,z in ipairs({-.08,.08}) do
+   local ray=ray_pick()
+   ray:set_flags(15); ray:set_ignore_object(db.actor)
+   ray:set_position(vec(transform({x=q.x,y=q.y+.10,z=q.z},p.angle.x,{x=x,y=0,z=z})))
+   ray:set_direction(vec({x=0,y=-1,z=0})); ray:set_range(.15)
+   if not ray:query() then return false end
+   local hit=ray:get_object()
+   if not hit or hit:id()~=p.id or math.abs(ray:get_distance()-.12)>.015 then return false end
+  end
+ end
+ return true
+end
+function action_yaw(p)
+ local m=p and action_seats[p.section]
+ return m and m.yaw-p.angle.x
+end
+function action_plan(p)
+ local m=p and action_seats[p.section]
+ if not m or not p.placed or p.action_target or not valid(p) or not ray_pick then return end
+ local q=transform(p.position,p.angle.x,{x=m.x,y=m.y+.02,z=m.z})
+ local high={x=p.target.x,y=q.y,z=p.target.z}
+ if not seat_support(p,q) or not supported(p.target,p.object)
+  or not action_clear(p.target,high,p.angle.x) or not action_clear(high,q,p.angle.x)
+  or not action_clear(q,high,p.angle.x) or not action_clear(high,p.target,p.angle.x) then return end
+ -- Cross the endpoint footprint too: an obstacle inside it cannot hide between
+ -- parallel approach rays. Still includes the seat/backrest and every dynamic.
+ for _,h in ipairs({.025,.45,.95,1.4,1.88}) do
+  for _,v in ipairs({-.26,0,.26}) do
+   for _,pair in ipairs({
+    {{x=q.x-.26,y=q.y+h-.025,z=q.z+v},{x=q.x+.26,y=q.y+h-.025,z=q.z+v}},
+    {{x=q.x+v,y=q.y+h-.025,z=q.z-.26},{x=q.x+v,y=q.y+h-.025,z=q.z+.26}}}) do
+    -- action_clear already adds vertical samples: use a direct horizontal ray.
+    local a,b=pair[1],pair[2]
+    a=transform(q,p.angle.x,{x=a.x-q.x,y=a.y-q.y,z=a.z-q.z})
+    b=transform(q,p.angle.x,{x=b.x-q.x,y=b.y-q.y,z=b.z-q.z})
+    local ray=ray_pick()
+    ray:set_flags(15);ray:set_ignore_object(db.actor);ray:set_position(vec(a))
+    ray:set_direction(vec({x=(b.x-a.x)/.52,y=0,z=(b.z-a.z)/.52}));ray:set_range(.52)
+    if ray:query() then return end
+   end
+  end
+ end
+ return {target=vec(q), high=vec(high), actor=db.actor, yaw=m.yaw-p.angle.x}
+end
+function action_valid(p,a)
+ return a and rawequal(db.actor,a.actor) and valid(p) and seat_support(p,a.target)
+end
+-- Record only positions reached by our own transform. A throw may occur before
+-- or after applying it; neither case may turn a partial lift into a stale target.
+local function action_move(p,q)
+ local before=vec(db.actor:position())
+ p.action_target=vec(q)
+ local ok=pcall(function() db.actor:set_actor_position(vec(q)) end)
+ local actual=db.actor:position()
+ if distance(actual,q)<.025 then return ok end
+ if distance(actual,before)<.025 then p.action_target=before end
+ return false
+end
+function action_place(p,a)
+ if not action_valid(p,a) or p.action_target then return false end
+ if not action_plan(p) then return false end
+ if not action_move(p,a.high) or not valid(p) then return false end
+ if not action_move(p,a.target) or not action_valid(p,a) then return false end
+ return true
+end
+function action_leave(p,a)
+ if not a or not rawequal(db.actor,a.actor) or not db.actor:alive()
+  or XrrPlayers():IsLocalWounded() or db.actor:get_attached_vehicle()
+  or bit.band(level.actor_moving_state(),0x1F80)~=0 or not valid(p) then return false end
+ local from=db.actor:position()
+ if not supported(p.target,p.object) or not action_clear(from,a.high,p.angle.x)
+  or not action_clear(a.high,p.target,p.angle.x) then return false end
+ if not action_move(p,a.high) or not valid(p) then return false end
+ if not action_move(p,p.target) or not valid(p) then return false end
+ p.action_target=nil
  return true
 end
 function request(obj)

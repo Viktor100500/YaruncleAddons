@@ -35,10 +35,11 @@ function choose(id, sound_key, variant)
     if not action then return nil, "unknown_action" end
     -- Variants are fixed clip sets, never caller-supplied paths or animation names.
     if variant ~= nil and not (variant == "standing" and id == "smoke"
-        or variant == "sit_knee" and id == "guitar") then
+        or variant == "sit_knee" and id == "guitar"
+        or variant == "seat_top" and id ~= "pda") then
         return nil, "incompatible_variant"
     end
-    local result = {id=id, loop=false, sound=""}
+    local result = {id=id, loop=false, sound="", variant=variant}
     for k, v in pairs(action) do result[k] = v end
     if variant == "standing" then
         -- state_mgr_animation_list.smoking_stand.rnd; stalker_animation.omf,

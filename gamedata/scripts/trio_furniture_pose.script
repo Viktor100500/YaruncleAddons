@@ -19,13 +19,22 @@ local function ready()
         and not trio_pose.is_posed()
 end
 
+-- The action may temporarily lift the actor above the regular furniture root.
+-- Only a position reached by our own placement is eligible for a later return.
+local function owns_position(p)
+    return db.actor and rawequal(db.actor, p.actor)
+        and db.actor:position():distance_to(p.action_target or p.target)
+            < (p.action_target and .025 or .12)
+end
+
 -- Neither a delayed answer nor a second end notification can free a newer occupant.
 local function finish(s, reason)
     if current ~= s then return end
+    if s.action then end_action(reason) end
     current = nil
     trio_furniture_motion.release(s.token)
     -- Never move a wounded player, a passenger or a freshly loaded actor to an old level.
-    if s.placed and (reason == "command" or reason == "complete" or reason == "move"
+    if s.placed and owns_position(s.placement) and (reason == "command" or reason == "complete" or reason == "move"
             or reason == "hit" or reason == "cancel" or reason == "refused")
         and db.actor and db.actor:alive() and not XrrPlayers():IsLocalWounded()
         and not db.actor:get_attached_vehicle() then
@@ -53,19 +62,72 @@ function request(obj, kind)
     return true
 end
 
+-- Furniture action whitelist is additionally constrained by a live reservation
+-- and a fresh, collision-free temporary root on the same seat.
+local function action_ready(s)
+ return s and s.active and not s.lost and not s.action
+  and trio_furniture_motion.is_held(s.token)==true and trio_furniture.valid(s.placement)
+end
+function action_yaw()
+ return current and trio_furniture.action_yaw(current.placement)
+end
+function action_available()
+ local s=current
+ if not action_ready(s) then return false end
+ local now=time_global()
+ -- HUD asks every frame; cache the expensive swept plan briefly. The support
+ -- patch remains live, and action_place always builds a complete fresh plan.
+ if not s.plan_at or now-s.plan_at>=250 then
+  s.plan_at=now; s.plan=trio_furniture.action_plan(s.placement)
+ end
+ return s.plan~=nil and trio_furniture.action_valid(s.placement,s.plan) or false
+end
+function begin_action()
+ local s=current
+ if not action_ready(s) then return false end
+ -- Reuse the HUD geometry; action_place revalidates the full route at click
+ -- time, including new obstacles. Avoid planning that same route twice.
+ local a=s.plan or trio_furniture.action_plan(s.placement)
+ if not a then return false end
+ s.action=a
+ local ok,placed=pcall(trio_furniture.action_place,s.placement,a)
+ if not ok or not placed then
+  -- A rejected fresh route never owned a transform. Only a partial move
+  -- with action_target needs the controller's ordered reverse/rollback.
+  if not s.placement.action_target then
+   s.action=nil; s.plan=nil; s.plan_at=nil
+  end
+  return false
+ end
+ return true
+end
+function end_action(reason)
+ local s=current
+ if not s or not s.action then return true end
+ local a=s.action; s.action=nil; s.plan_at=nil
+ if reason=='death' or reason=='destroy' or reason=='level' or reason=='load'
+  or reason=='disconnect' or reason=='wounded' or reason=='vehicle' or reason=='alignment'
+  or not trio_furniture.action_leave(s.placement,a) then
+  s.placed=false; s.lost=true
+  return false
+ end
+ return true
+end
 local function advance(s)
     if s.active and trio_pose.kind() ~= "furniture" then return finish(s, "cancel") end
+    -- The first stop may still be turning back from an action. Its callback
+    -- owns completion; another stop would overwrite the pending command.
     if s.lost then return end
     local held = trio_furniture_motion.is_held(s.token)
     local valid = trio_furniture.valid(s.placement)
+        and (not s.action or trio_furniture.action_valid(s.placement,s.action))
     if s.active then
         if not held or not valid then
             -- A stationary actor needs the actual stand-up clip. A plain stop
             -- drops the override but leaves its last frame until the next step.
             -- The shared controller still interrupts immediately on a wound.
             s.lost = true
-            local target = s.placement.target
-            if db.actor and db.actor:position():distance_to(target) > .50 then
+            if not owns_position(s.placement) then
                 s.placed = false -- an external relocation supersedes our return point
             end
             trio_pose.stop("command")
@@ -85,6 +147,11 @@ local function advance(s)
     end
     s.placed = true
     s.clips.heading = s.placement.yaw
+    if trio_furniture.action_yaw(s.placement) then
+        s.clips.actions={"vodka","sausage","bread","energy","guitar","smoke"}
+        s.clips.action_variants={}
+        for _,id in ipairs(s.clips.actions) do s.clips.action_variants[id]="seat_top" end
+    end
     s.active = trio_pose.start("furniture", s.clips, function(reason) finish(s, reason) end)
     if not s.active then finish(s, "refused") end
 end

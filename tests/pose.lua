@@ -13,6 +13,8 @@ local function reset(w)
 end
 
 local actor = {
+    direction = function() return {getH=function() return -(S.direction_yaw or 0) end} end,
+    position = function() return {x=0,y=0,z=0} end,
     alive = function() return S.alive end,
     set_actor_direction = function(_, yaw, pitch)
         S.direction_calls = (S.direction_calls or 0) + 1
@@ -435,20 +437,24 @@ for _,clips in ipairs({{idle="rest",idle_sec=6},
     stop("cancel")
 end
 local seated={idle="chair",idle_sec=6,exit="rise",exit_sec=.5,
-    actions={"smoke","vodka"},action_variants={smoke="seat",vodka="seat"}}
+    actions={"smoke","vodka"},action_variants={smoke="seat_top",vodka="seat_top"}}
+trio_furniture_pose={action_available=function()return true end,action_yaw=function()return 0 end,
+ begin_action=function()return true end,end_action=function()return true end}
 reset();local furniture_ends=0
 start("furniture",seated,function() furniture_ends=furniture_ends+1 end)
 seated.actions[1]="guitar";seated.action_variants.smoke="wrong"
 check("furniture whitelist snapshotted",table.concat(action_ids(),",")=="smoke,vodka" and not ground_idle())
 check("furniture rejects direct incompatible action",not play_action("guitar"))
-check("furniture starts matching variant",play_action("smoke") and S.variant=="seat" and phase()=="action")
+check("furniture starts matching variant",play_action("smoke") and S.variant=="seat_top" and phase()=="action_prepare")
 tap(207)
+S.now=S.now+1;cb.actor_on_update()
 check("End during action preserves controller",kind()=="furniture" and phase()=="action" and furniture_ends==0)
 check("action hides further actions and free switching",#action_ids()==0 and not play_action("vodka") and not select_pose("first"))
-S.now=S.now+101;cb.actor_on_update()
+S.now=S.now+101;cb.actor_on_update();S.now=S.now+1;cb.actor_on_update()
 check("action returns to furniture idle without release",kind()=="furniture" and phase()=="idle" and not ground_idle() and furniture_ends==0)
 check("idle furniture still rejects free pose switching",not select_pose("first"))
 play_action("vodka");stop("command")
+S.now=S.now+1;cb.actor_on_update() -- reverse preparation is confirmed on a later update
 check("exit action retains furniture reservation",phase()=="exit" and furniture_ends==0)
 S.now=S.now+501;cb.actor_on_update()
 check("exit releases furniture once",not is_posed() and furniture_ends==1)
@@ -544,18 +550,22 @@ check("movement mid sleep entry releases once and clears local", not is_posed() 
 -- A late tick starts only one native action stage and gives it its full time.
 stop("cancel")
 local sequence_next,sequence_stops,sequence_begins=0,0,0
+local sequence_finishes={}
 trio_actions_motion={list=function() return {"guitar"} end,
- choose=function() return {id="guitar",clip="p1",duration=100,clip_ms=100,sound="",phases={},phase_index=1} end,
+ choose=function() return {id="guitar",clip="p1",item="item1",duration=100,clip_ms=100,sound="",phases={},phase_index=1} end,
  start=function()return true end,stop=function()sequence_stops=sequence_stops+1 end,
  next_phase=function(_,a)
   sequence_next=sequence_next+1
-  if S.action_fail then return false,"test refusal" end
+  if S.action_fail then a.clip="unsent";a.item="unsent_item";return false,"test refusal" end
   if a.phase_index==3 then return nil end
-  a.phase_index=a.phase_index+1;a.clip="p"..a.phase_index
+  a.phase_index=a.phase_index+1;a.clip="p"..a.phase_index;a.item="item"..a.phase_index
   return true
  end}
 trio_actions_sync={begin=function() sequence_begins=sequence_begins+1 end,
- finish=function(_,interrupted) S.action_interrupted=interrupted end}
+ finish=function(a,interrupted)
+  S.action_interrupted=interrupted
+  sequence_finishes[#sequence_finishes+1]={clip=a.clip,item=a.item,interrupted=interrupted}
+ end}
 catalogue.sequence={idle="rest",idle_sec=4,api="anim",actions={"guitar"}}
 reset();select_pose("sequence");check("sequence initial action",play_action("guitar") and phase()=="action")
 advance(9000)
@@ -565,14 +575,22 @@ check("new action stage has full duration",sequence_next==1 and phase()=="action
 advance(1)
 check("stage3 follows actual stage2 deadline",sequence_next==2 and S.local_clip=="p3")
 advance(100)
-check("sequence end returns original idle and clears resources",ground_idle() and S.local_clip=="rest" and sequence_stops==1 and sequence_begins==3)
+check("sequence end returns original idle and clears resources",ground_idle() and S.local_clip=="rest" and sequence_stops==1 and sequence_begins==3 and #sequence_finishes==3)
+local before_finishes,before_begins=#sequence_finishes,sequence_begins
 play_action("guitar");S.action_fail=true;advance(100)
-check("failed next phase cannot hang and clears action",ground_idle() and sequence_stops==2 and S.action_interrupted)
+local finished=sequence_finishes[#sequence_finishes]
+check("failed next phase cannot hang and clears action",ground_idle() and sequence_stops==2 and S.action_interrupted
+ and #sequence_finishes==before_finishes+1 and sequence_begins==before_begins+1
+ and finished.clip=="p1" and finished.item=="item1" and finished.interrupted)
 S.action_fail=false
 local sequence_play=E.play_local
 E.play_local=function(c,stage) if c.action=="p2" then return false end;return sequence_play(c,stage) end
+before_finishes,before_begins=#sequence_finishes,sequence_begins
 play_action("guitar");advance(100)
-check("refused local stage releases new resources and returns idle",ground_idle() and sequence_stops==3 and S.action_interrupted)
+finished=sequence_finishes[#sequence_finishes]
+check("refused local stage releases new resources and returns idle",ground_idle() and sequence_stops==3 and S.action_interrupted
+ and #sequence_finishes==before_finishes+1 and sequence_begins==before_begins+1
+ and finished.clip=="p1" and finished.item=="item1" and finished.interrupted)
 E.play_local=sequence_play
 local sequence_send=trio_actions_sync.begin
 trio_actions_sync.begin=function(a) if a.phase_index==2 then error("peer refusal") end;sequence_send(a) end

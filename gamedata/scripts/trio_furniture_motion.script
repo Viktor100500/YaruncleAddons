@@ -29,7 +29,7 @@ function clips(kind)
             idle="loophole_animpoint_sit_normal_visual", idle_sec=61/30,
             exit="lead_0_stand_up_0", exit_sec=71/30,
             -- Native animpoint actions have root Z=0; this idle has Z=-.5.
-            -- Keep them hidden until a matching visual offset is supported.
+            -- The furniture adapter opts in only after proving a seat-top route.
             actions={}, action_variants={}
         }
     end

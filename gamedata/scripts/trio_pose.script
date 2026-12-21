@@ -143,7 +143,7 @@ local function release_orbit(s)
     local v = s.orbit
     if not v then return end
     s.orbit = nil
-    if db.actor and db.actor:alive() then level.remove_cam_custom_position_direction() end
+    if rawequal(db.actor,s.actor) and db.actor:alive() then level.remove_cam_custom_position_direction() end
     if v.body ~= 1 and get_console():get_integer("show_actor_body") == 1 then
         get_console():execute("show_actor_body " .. v.body)
     end
@@ -164,7 +164,7 @@ local function update_orbit(s, now)
         standing = math.min(1, (now - s.t0) / ((s.exit_duration or (s.clips.exit_sec or DEFAULT_EXIT_S)) * 1000))
     end
     local seat = s.clips.focus_height or (s.kind == "ground" and 0.50 or 0.82)
-    local focus = db.actor:position()
+    local focus = s.action_focus and vector():set(s.action_focus.x,s.action_focus.y,s.action_focus.z) or db.actor:position()
     focus.y = focus.y + seat + (0.98 - seat) * standing
     local distance = 1.85 + 0.40 * standing
     local back = vector():setHP(v.h, v.p):mul(-1)
@@ -286,15 +286,63 @@ local function send_exit(s, forced)
     end
 end
 
-local function finish_action(s, interrupted)
+-- SetActorDirection writes the active camera, not the body. First-eye drives
+-- the torso even in free-look; wait for the real model direction on a later
+-- update before moving the root or exposing another clip to the network.
+local function seat_align(s, yaw, job)
+ local t=s.seat_turn
+ if not s.view_owned or level.get_active_cam()~=(t and CAM_FIRST_EYE or s.cam_mode) then return false end
+ local d=device().cam_dir
+ local body=db.actor:direction()
+ s.seat_view=s.seat_view or {body=-body:getH()}
+ -- Save the user's view only on entry to a turn. Retargeting a cancelled
+ -- preparation must not snapshot our temporary first-eye direction.
+ t=t or {mode=s.cam_mode, h=-d:getH(), p=-d:getP()}
+ t.job,t.yaw,t.at=job,yaw,time_global()
+ s.seat_turn=t
+ if level.get_active_cam()~=CAM_FIRST_EYE then level.set_active_cam(CAM_FIRST_EYE) end
+ db.actor:set_actor_direction(yaw,0)
+ -- The effector remains on the user's orbit while first-eye turns the body.
+ -- Mouse input during preparation and during the action remains authoritative.
+ if s.orbit then update_orbit(s,time_global()) end
+ return true
+end
+local function seat_camera(s)
+ local t=s.seat_turn
+ if not t then return end
+ -- An externally selected camera owns itself.
+ if level.get_active_cam()==CAM_FIRST_EYE and s.view_owned then
+  if t.mode~=CAM_FIRST_EYE then
+   level.set_active_cam(t.mode); db.actor:set_actor_direction(t.h,t.p)
+  end
+  if s.orbit then update_orbit(s,time_global()) end
+ end
+ s.seat_turn=nil
+end
+local function seat_safe(reason)
+ return reason~='death' and reason~='destroy' and reason~='level' and reason~='load'
+  and reason~='disconnect' and reason~='wounded' and reason~='vehicle'
+  and reason~='camera' and reason~='alignment'
+end
+local perform_action, resume_action_idle
+local function finish_action(s, interrupted, reason)
     local a = s.action
-    if not a then return end
+    if not a then return true end
     s.action = nil
-    trio_actions_motion.stop(db.actor)
-    if in_session() then
+    if s.action_started then trio_actions_motion.stop(s.actor) end
+    if s.action_synced and in_session() then
         local ok, err = pcall(trio_actions_sync.finish, a, interrupted)
         if not ok then log_pose("action cleanup failed: " .. tostring(err)) end
     end
+    s.action_started,s.action_synced=nil,nil
+    s.action_focus=nil
+    if s.kind=="furniture" then
+        local ok=trio_furniture_pose.end_action(reason)
+        if seat_safe(reason) and not is_wounded() then seat_camera(s) else s.seat_turn=nil end
+        s.seat_view=nil; s.return_ready=nil
+        return ok
+    end
+    return true
 end
 
 -- Leave the pose. Keep the camera during a normal exit. Interruptions release it immediately.
@@ -303,10 +351,23 @@ function stop(reason)
     if reason ~= "command" and reason ~= "complete" then pending_pose = nil end
     local s = st
     if not s then return false end
+    if s.kind=="furniture" and s.action and seat_safe(reason) and not s.return_ready then
+        if not s.seat_turn and seat_align(s,s.seat_view.body,{stop=reason}) then return true end
+        if s.seat_turn then s.seat_turn.job={stop=reason}; return true end
+        reason="alignment"
+    end
+    if s.seat_turn and not s.action then
+        if seat_safe(reason) and not s.return_ready then
+            if seat_align(s,s.seat_view.body,{stop=reason}) then return true end
+            reason="alignment"
+        end
+        if seat_safe(reason) then seat_camera(s) else s.seat_turn=nil end
+        s.seat_view=nil; s.return_ready=nil
+    end
     local actor = db.actor
     local alive = actor ~= nil and actor:alive()
     local wounded = alive and is_wounded()
-    finish_action(s, true)
+    if not finish_action(s, true, reason) then reason="cancel" end
     -- Keep third person through the visible stand-up, and keep observing higher
     -- priority interruptions until that clip finishes.
     if s.api == "anim" and s.phase ~= "exit" and alive and not wounded
@@ -394,7 +455,7 @@ start_pose = function(pose_kind, clips, on_end, saved_view)
     end
 
     local now = time_global()
-    st = { kind = pose_kind, api = c.api, base = base, clips = c, cam_prev = view.mode, view = view, view_owned = true,
+    st = { actor=db.actor, kind = pose_kind, api = c.api, base = base, clips = c, cam_prev = view.mode, view = view, view_owned = true,
            phase = c.enter and "enter" or "idle", stage = c.enter_before and "enter_before" or c.enter and "enter" or "idle", t0 = now, stage_t0 = now, next_hb = now + HEARTBEAT_MS }
     local camera_ok, camera_error = pcall(begin_orbit, st)
     if not camera_ok then
@@ -527,6 +588,8 @@ end
 function action_ids()
     if not action_idle() then return {} end
     local allowed = st.clips.actions
+    if st.kind=="furniture" and not (trio_furniture_pose
+        and trio_furniture_pose.action_available()) then return {} end
     local result = {}
     for _, id in ipairs(trio_actions_motion.list()) do
         local include = allowed == nil
@@ -551,24 +614,60 @@ function play_action(id)
     local variants = st.clips.action_variants
     local spec, why = trio_actions_motion.choose(id, nil, variants and variants[id])
     if not spec then return false end
-    local ok
+    if st.kind=="furniture" then
+        local yaw=trio_furniture_pose.action_yaw()
+        if not yaw or not seat_align(st,yaw,{start=spec}) then return false end
+        st.phase="action_prepare"
+        return true
+    end
+    return perform_action(spec)
+end
+perform_action=function(spec)
+    if st.kind=="furniture" then
+        local origin=db.actor:position()
+        if not trio_furniture_pose.begin_action() then
+            seat_camera(st); st.action=spec; st.phase="action"
+            resume_action_idle(st,time_global(),true); return false
+        end
+        st.action_focus=vector():set(origin.x,origin.y,origin.z)
+        seat_camera(st)
+    end
+    local function rollback()
+        if st.kind=="furniture" then
+            st.action=spec; st.phase="action"
+            resume_action_idle(st,time_global(),true)
+        else st.action_focus=nil end
+    end
+    local ok, why
+    st.action_started=true
     ok, why = trio_actions_motion.start(db.actor, spec)
-    if not ok then log_pose("action unavailable: " .. tostring(why)); return false end
+    if not ok then trio_actions_motion.stop(db.actor); st.action_started=nil; rollback(); log_pose("action unavailable: " .. tostring(why)); return false end
     if not motion_call("play_local", {action=spec.clip}, "action") then
         trio_actions_motion.stop(db.actor)
+        st.action_started=nil
+        rollback()
         return false
     end
     local now = time_global()
     st.phase, st.action, st.t0 = "action", spec, now
     spec.next_cycle = now + spec.clip_ms
+    st.action_synced=true -- begin may send a clip before a later operation throws
     local sent, err = pcall(trio_actions_sync.begin, spec)
-    if not sent then log_pose("action send failed: " .. tostring(err)) end
+    if not sent then
+        log_pose("action send failed: " .. tostring(err))
+        resume_action_idle(st,time_global(),true)
+        return false
+    end
     log_pose("action " .. spec.id .. " " .. spec.clip .. " " .. spec.duration .. "ms " .. spec.sound)
     return true
 end
 
-local function resume_action_idle(s, now, interrupted)
-    finish_action(s, interrupted)
+resume_action_idle=function(s, now, interrupted)
+    if s.kind=="furniture" and not s.return_ready then
+        if seat_align(s,s.seat_view.body,{resume=true,interrupted=interrupted}) then return end
+        return stop("alignment")
+    end
+    if not finish_action(s, interrupted) then stop("cancel"); return end
     s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
     motion_call("play_local", s.clips, "idle")
     pcall(peer_clip, s.clips.idle, ANIM_LIFE_S)
@@ -580,12 +679,19 @@ local function update_action(s, now)
         if a.phases then
             -- The same controller owns each stage. A late tick may start only
             -- one new clip; that clip receives its full duration from now.
-            local ended, end_error = pcall(trio_actions_sync.finish, a, false)
-            if not ended then log_pose("action stage cleanup failed: " .. tostring(end_error)) end
+            -- next_phase mutates a before the new clip is accepted locally.
+            -- Until begin is attempted, cancellation still owns the sent stage.
+            local confirmed = {}
+            for k, v in pairs(a) do confirmed[k] = v end
             local ok, advanced, why = pcall(trio_actions_motion.next_phase, db.actor, a)
             if ok and advanced then
                 if motion_call("play_local", {action=a.clip}, "action") then
+                    local ended, end_error = pcall(trio_actions_sync.finish, confirmed, false)
+                    s.action_synced=nil
+                    if not ended then log_pose("action stage cleanup failed: " .. tostring(end_error)) end
                     s.t0, a.next_cycle = now, now + a.clip_ms
+                    confirmed = a -- begin may send before a later operation throws
+                    s.action_synced=true
                     local sent, err = pcall(trio_actions_sync.begin, a)
                     if sent then return end
                     log_pose("action stage send failed: " .. tostring(err))
@@ -596,6 +702,7 @@ local function update_action(s, now)
             end
             if not ok or advanced == false then
                 log_pose("action stage failed: " .. tostring(why or advanced))
+                s.action = confirmed
                 finish_action(s, true)
             end
         end
@@ -643,13 +750,40 @@ local function on_update()
     local s = st
     if not s then return end
     local actor = db.actor
+    if not rawequal(actor,s.actor) then s.view_owned=false; return stop("load") end
     if not actor or not actor:alive() then return stop("death") end
     if is_wounded() then return stop("wounded") end
     if not in_session() then return stop("disconnect") end
     if actor:get_attached_vehicle() then return stop("vehicle") end
     -- the C++ pose lets go on movement by itself; this keeps the camera and state in step
-    if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0 then return stop("move") end
+    if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0
+       and not (s.seat_turn and not s.seat_turn.job.start) then return stop("move") end
     local now = time_global()
+    if s.seat_turn then
+        local t=s.seat_turn
+        if level.get_active_cam()~=CAM_FIRST_EYE then
+            s.view_owned=false; s.seat_turn=nil; return stop("alignment")
+        end
+        local h=-actor:direction():getH()
+        local delta=math.atan2(math.sin(h-t.yaw),math.cos(h-t.yaw))
+        if now>t.at and math.abs(delta)<.06 then
+            local job=t.job
+            if job.start then
+                if refusal() or other_ui() then return stop("cancel") end
+                st.phase="idle"; perform_action(job.start)
+            else
+                s.return_ready=true
+                if job.stop then stop(job.stop) else resume_action_idle(s,now,job.interrupted) end
+            end
+        elseif now-t.at>1500 then
+            seat_camera(s); s.return_ready=true; return stop("alignment")
+        end
+        return
+    end
+    if s.kind=="furniture" and level.get_active_cam()~=s.cam_mode then
+        s.view_owned=false
+        return stop("alignment")
+    end
     update_orbit(s, now)
     if s.action then return update_action(s, now) end
     if s.api == "anim" then
