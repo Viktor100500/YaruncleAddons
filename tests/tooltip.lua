@@ -18,7 +18,7 @@ end
 local raw=('one two three four five six seven eight nine ten '):rep(60)
 local features='\\n%c[255,100,200,100]Features: complete technical values\\nPower 100%'
 local descriptions={long=raw..features,short='A short sleeping bag.'}
-game={translate_string=function(k)return ({st_trio_tooltip_ellipsis='...',st_trio_tooltip_toggle='Expand / hide - PgDn / PgUp'})[k] or descriptions[k] or k end}
+game={translate_string=function(k)return ({st_trio_tooltip_ellipsis='...',st_trio_tooltip_toggle='Expand / hide - PgDn'})[k] or descriptions[k] or k end}
 ini_sys={r_string_ex=function(_,sec,k)
  if k=='description' then return sec end
  if k=='kind' and sec=='quest' then return 'i_quest' end
@@ -31,14 +31,14 @@ check(#composition('quest')==0 and #composition('long')==0,'empty/quest sections
 check(#composition('scope')==3,'parent section uses same source as Details')
 local full='Condition 67%\\n'..descriptions.long..'\\nGenerated suffix'
 local short=shortened(full,descriptions.long)
-check(short=='Condition 67%\\none two three four five...\\nExpand / hide - PgDn / PgUp'..features..'\\nGenerated suffix','only five lore words; header/features/generated footer byte intact')
+check(short=='Condition 67%\\none two three four five...\\nExpand / hide - PgDn'..features..'\\nGenerated suffix','only five lore words; header/features/generated footer byte intact')
 check(shortened(full,'missing')==full,'unknown formatter never truncates technical data')
 -- Synthetic prose with the game's single-byte quote/ellipsis encoding.
 local punctuated='one two three four \171five\187. six seven'..features
 local translate=game.translate_string
 game.translate_string=function(k)return k=='st_trio_tooltip_ellipsis' and '\133' or translate(k)end
 check(shortened('Header\\n'..punctuated..'\\nFooter',punctuated)==
- 'Header\\none two three four \171five\187\133\\nExpand / hide - PgDn / PgUp'..features..'\\nFooter',
+ 'Header\\none two three four \171five\187\133\\nExpand / hide - PgDn'..features..'\\nFooter',
  'sentence dot removed before one ellipsis; closing quote, header and technical suffix retained')
 game.translate_string=translate
 local callback
@@ -52,7 +52,10 @@ local function container()
  AdjustHeightToCell=function(s)s.prof.h=s.row_end*120 end}
 end
 local native=0
-local ccclass={OnKeyboard=function()native=native+1;return 'native' end}
+local native_call
+local ccclass={OnKeyboard=function(self,dik,action)
+ native=native+1;native_call={self,dik,action};return 'native'
+end}
 setmetatable(ccclass,{__call=function()return container()end})
 utils_ui={UICellContainer=ccclass,UIInfoItem={
  __init=function(s)
@@ -69,7 +72,7 @@ utils_ui={UICellContainer=ccclass,UIInfoItem={
  end,
  Reset=function(s)s.section=nil end,
  Show=function(s,v)s.dialog:Show(v)end,IsShown=function(s)return s.dialog:IsShown()end}}
-DIK_keys={DIK_NEXT=209,DIK_PRIOR=201};ui_events={WINDOW_KEY_PRESSED=1,WINDOW_KEY_RELEASED=0}
+DIK_keys={DIK_NEXT=209,DIK_PRIOR=201};ui_events={WINDOW_KEY_PRESSED=1,WINDOW_KEY_RELEASED=0,WINDOW_KEY_HOLD=2}
 GetCursorPosition=function()return {x=1010,y=750}end
 install()
 local c=utils_ui.UIInfoItem
@@ -90,14 +93,38 @@ local compact=info.frame.h
 local cell=wnd();cell.section='long'
 local cc={owner={item_info=info},hover={idx=1},cell={cell}}
 local key=ccclass.OnKeyboard
-check(key(cc,209,1)==true and s.expanded and info.desc.text==descriptions.long,'PgDn expands original text')
-key(cc,209,1);check(s.expanded,'repeat delivery is latched')
-key(cc,209,0);key(cc,209,1)
-check(not s.expanded and info.frame.h==compact,'same PgDn collapses and recomputes total height')
-key(cc,209,0);key(cc,201,1)
-check(s.expanded and info.frame.h>752 and info.dialog.y==8,'PgUp expands; overflowing full text allowed')
-key(cc,201,0);key(cc,201,1);check(not s.expanded,'same PgUp collapses')
-key(cc,201,0)
+-- PgUp must reach the previous handler with exact arguments and return value,
+-- without touching the tooltip or the PgDn latch, even between press/release.
+local function prior_passthrough(label)
+ local expanded,text,height=s.expanded,info.desc.text,info.frame.h
+ local down,prior=s.key_down[209],s.key_down[201]
+ for _,action in ipairs({1,2,0}) do
+  local calls=native
+  check(key(cc,201,action)=='native' and native==calls+1 and
+   native_call[1]==cc and native_call[2]==201 and native_call[3]==action,
+   label..': PgUp phase '..action..' forwarded exactly once')
+  check(s.expanded==expanded and info.desc.text==text and info.frame.h==height and
+   s.key_down[209]==down and s.key_down[201]==prior,
+   label..': PgUp phase '..action..' leaves tooltip/latches intact')
+ end
+end
+prior_passthrough('collapsed, idle')
+check(key(cc,209,1)==true and s.expanded and info.desc.text==descriptions.long,
+ 'PgDn press expands original text')
+check(info.frame.h>752 and info.dialog.y==8,'overflowing full text allowed')
+prior_passthrough('expanded, PgDn still pressed')
+check(key(cc,209,1)==true and s.expanded,'repeated PgDn press is latched')
+check(key(cc,209,2)==true and s.expanded,'held PgDn does not toggle')
+check(key(cc,209,0)==true and s.expanded and not s.key_down[209],
+ 'PgDn release clears latch without toggling')
+prior_passthrough('expanded, idle')
+check(key(cc,209,1)==true and not s.expanded and info.frame.h==compact,
+ 'same PgDn press collapses and recomputes total height')
+prior_passthrough('collapsed, PgDn still pressed')
+check(key(cc,209,1)==true and not s.expanded,'collapsed repeat press is latched')
+check(key(cc,209,2)==true and not s.expanded,'collapsed hold does not toggle')
+check(key(cc,209,0)==true and not s.expanded and not s.key_down[209],
+ 'collapsed release clears latch without toggling')
 trio_search_ui={focused=function()return true end};check(key(cc,209,1)=='native','search input retains keys');trio_search_ui=nil
 cell.section='other';check(key(cc,209,1)=='native','unrelated hovered item cannot toggle');cell.section='long'
 key(cc,209,1);cell.section='other';key(cc,209,0);cell.section='long';key(cc,209,1)

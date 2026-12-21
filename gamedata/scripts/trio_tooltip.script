@@ -149,7 +149,8 @@ local function focused(cc,info)
     return ci.section==info.section
 end
 function keyboard(cc,dik,action)
-    if dik~=DIK_keys.DIK_NEXT and dik~=DIK_keys.DIK_PRIOR then return false end
+    -- PgUp belongs to the existing handler, including hold and release.
+    if dik~=DIK_keys.DIK_NEXT then return false end
     local info=cc.owner and cc.owner.item_info
     local s=info and info._trio_tooltip
     if s and action==ui_events.WINDOW_KEY_RELEASED then s.key_down[dik]=nil end
