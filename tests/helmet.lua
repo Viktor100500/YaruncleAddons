@@ -107,7 +107,7 @@ eq_calls=0 -- Only the deliberate trap self-check is excluded.
 tick();check(att(a).model=='dynamics\\outfit\\helm_hardhat' and att(a).scale==1.25,'A')
 check(count_packets('^1|q$')==1,'first appearance has one query')
 local added=a.added;tick();check(a.added==added,'stable update does not reattach')
-check(att(a).rot[1]==0 and att(a).rot[2]==-5 and att(a).rot[3]==-90,'head-local XYZ rotation')
+check(att(a).rot[1]==5 and att(a).rot[2]==0 and att(a).rot[3]==90,'head-local heading, pitch, bank')
 check(math.abs(att(a).pos[1]-.004431102143)<1e-10,'head-local translation')
 a.gear[12]='helm_battle';tick();check(att(a).model=='dynamics\\outfit\\helm_battle' and att(a).scale==1.32,'B')
 a.gear[12]=nil;local shader_reads=a.shader_reads;tick();check(a.shader_reads==shader_reads,'empty slot skips shader reads');check(not att(a) and a.atts.foreign.keep,'unequip only own prop')
