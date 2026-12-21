@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+  <!-- Original five-point gold badge using the stock white rectangle; no image assets. -->
+  <star x="0" y="0" width="13" height="13">
+    <shadow1 x="6.51" y="0.7" width="0.5" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow1>
+    <row1 x="5.81" y="0" width="0.5" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row1>
+    <shadow2 x="6.12" y="1.7" width="1.16" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow2>
+    <row2 x="5.42" y="1" width="1.16" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row2>
+    <shadow3 x="5.73" y="2.7" width="1.94" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow3>
+    <row3 x="5.03" y="2" width="1.94" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row3>
+    <shadow4 x="5.34" y="3.7" width="2.71" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow4>
+    <row4 x="4.64" y="3" width="2.71" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row4>
+    <shadow5 x="1.43" y="4.7" width="10.54" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow5>
+    <row5 x="0.73" y="4" width="10.54" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row5>
+    <shadow6 x="2.65" y="5.7" width="8.09" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow6>
+    <row6 x="1.95" y="5" width="8.09" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row6>
+    <shadow7 x="3.88" y="6.7" width="5.64" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow7>
+    <row7 x="3.18" y="6" width="5.64" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row7>
+    <shadow8 x="4.06" y="7.7" width="5.28" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow8>
+    <row8 x="3.36" y="7" width="5.28" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row8>
+    <shadow9 x="3.8" y="8.7" width="5.81" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow9>
+    <row9 x="3.1" y="8" width="5.81" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row9>
+    <shadow10 x="3.5300000000000002" y="9.7" width="1.74" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow10>
+    <row10 x="2.83" y="9" width="1.74" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row10>
+    <shadow11 x="8.129999999999999" y="9.7" width="1.74" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow11>
+    <row11 x="7.43" y="9" width="1.74" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row11>
+    <shadow12 x="3.2699999999999996" y="10.7" width="0.5" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow12>
+    <row12 x="2.57" y="10" width="0.5" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row12>
+    <shadow13 x="9.68" y="10.7" width="0.5" height="1" stretch="1"><texture r="30" g="25" b="15" a="230">ui_inGame2_white_rect</texture></shadow13>
+    <row13 x="8.98" y="10" width="0.5" height="1" stretch="1"><texture r="255" g="214" b="112" a="255">ui_inGame2_white_rect</texture></row13>
+  </star>
+</w>

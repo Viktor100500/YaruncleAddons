@@ -1,0 +1,116 @@
+-- Native cell renderer + utils_xml static icon adapters (workshop/service).
+-- Weak keys do not retain closed windows. No inventory rebuild or frame polling.
+local cells = setmetatable({}, {__mode='k'})
+local icons = setmetatable({}, {__mode='k'})
+local xml
+local installed = false
+local function point(x,y) return vector2():set(x,y) end
+local function star(parent)
+    if not xml then xml=CScriptXmlInit();xml:ParseFile('ui_trio_favorites.xml') end
+    local badge=xml:InitStatic('star',parent)
+    local parts={}
+    for i=1,13 do
+        for _,prefix in ipairs({'shadow','row'}) do
+            local w=xml:InitStatic('star:'..prefix..i,badge)
+            local pos=w:GetWndPos()
+            parts[#parts+1]={wnd=w,x=pos.x,y=pos.y,w=w:GetWidth(),h=w:GetHeight()}
+        end
+    end
+    return badge,parts
+end
+local function paint(parent, record)
+    local show=trio_favorites.has(record.sec)
+    if show then
+        if not record.badge then record.badge,record.parts=star(parent) end
+        local width,height=parent:GetWidth(),parent:GetHeight()
+        -- Keep the upper count/stock labels and the lower condition/symbols free.
+        -- Use actual bounds: 35/40 grids, multi-row items and resized static icons.
+        local top,bottom=math.min(14,height*.4),math.min(12,height*12/35)
+        local size=math.max(0,math.min(13,width-2,height-top-bottom))
+        if record.size~=size then
+            local scale=size/13
+            record.badge:SetWndSize(point(size,size))
+            for _,p in ipairs(record.parts) do
+                p.wnd:SetWndPos(point(p.x*scale,p.y*scale))
+                p.wnd:SetWndSize(point(p.w*scale,p.h*scale))
+            end
+            record.size=size
+        end
+        record.badge:SetWndPos(point(math.min(1,math.max(0,width-size)),top+(height-top-bottom-size)/2))
+    end
+    if record.badge then record.badge:Show(show) end
+end
+local function cell(ci)
+    local r=cells[ci]
+    if not r then r={};cells[ci]=r end
+    r.sec=ci.section
+    paint(ci.cell,r)
+end
+function icon(w,sec)
+    if not w then return end
+    local r=icons[w]
+    if not r then r={};icons[w]=r end
+    r.sec=sec
+    paint(w,r)
+end
+function refresh()
+    for ci,r in pairs(cells) do paint(ci.cell,r) end
+    for w,r in pairs(icons) do paint(w,r) end
+end
+local function clear_parts(self)
+    for _,w in pairs(self.itm_ico or {}) do icon(w,nil) end
+end
+function install()
+    if installed then return end
+    installed=true
+    local cls=utils_ui.UICellItem
+    local set,update,reset=cls.Set,cls.Update,cls.Reset
+    cls.Set=function(self,...)
+        local ok=set(self,...)
+        if ok then cell(self) else
+            local r=cells[self];if r then r.sec=nil;if r.badge then r.badge:Show(false) end end
+        end
+        return ok
+    end
+    cls.Update=function(self,...)
+        local ok=update(self,...)
+        if ok then cell(self) end
+        return ok
+    end
+    cls.Reset=function(self,...)
+        local r=cells[self]
+        if r then r.sec=nil;if r.badge then r.badge:Show(false) end end
+        return reset(self,...)
+    end
+    local set_icon,set_upgr=utils_xml.set_icon,utils_xml.set_upgr_icon
+    utils_xml.set_icon=function(sec,hidden,temp,box,small)
+        set_icon(sec,hidden,temp,box,small)
+        icon(box,sec and ini_sys:section_exist(sec) and sec or nil)
+    end
+    utils_xml.set_upgr_icon=function(obj,sec,box,temp)
+        set_upgr(obj,sec,box,temp)
+        icon(box,obj and obj:section() or sec)
+    end
+    -- Repair uses InitTexture(disabled) in place of set_icon for empty slots.
+    local repair=ui_workshop and ui_workshop.UIWorkshopRepair
+    if repair then
+        for _,name in ipairs({'Reset','ListPartScheme'}) do
+            local base=repair[name]
+            repair[name]=function(self,...)
+                clear_parts(self)
+                return base(self,...)
+            end
+        end
+    end
+    -- Craft's ingredient/output/tool icons can bypass set_icon in GAMMA patches.
+    local craft=ui_workshop and ui_workshop.UIWorkshopCraft
+    if craft then
+        local base=craft.UpdateItem
+        craft.UpdateItem=function(self,n,sec,amount,result,tool_idx,tool_sec)
+            local ret=base(self,n,sec,amount,result,tool_idx,tool_sec)
+            if result then icon(self.itm_ico_r,sec);icon(self.itm_ico_t,tool_sec)
+            else icon(self.itm_ico[n],sec) end
+            return ret
+        end
+    end
+end

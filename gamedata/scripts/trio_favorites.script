@@ -1,0 +1,38 @@
+-- Exact section keys: has(section) -> bool; toggle(section) -> new bool.
+-- Save-local player preference, independent of object IDs, condition and owners.
+local selected = {}
+local function valid(sec)
+    return type(sec) == 'string' and sec ~= '' and not sec:find('[%s%c]')
+        and ini_sys:section_exist(sec)
+end
+local function refresh()
+    if trio_favorites_ui then trio_favorites_ui.refresh() end
+end
+function has(sec)
+    return type(sec) == 'string' and selected[sec] == true
+end
+function toggle(sec)
+    if not valid(sec) then return false end
+    selected[sec] = not has(sec) or nil
+    refresh()
+    return has(sec)
+end
+function save_state(data)
+    local copy = {}
+    for sec in pairs(selected) do copy[sec] = true end
+    data.trio_favorites_v1 = copy
+end
+function load_state(data)
+    selected = {}
+    for sec, value in pairs(type(data.trio_favorites_v1) == 'table' and data.trio_favorites_v1 or {}) do
+        if value == true and valid(sec) then selected[sec] = true end
+    end
+    refresh()
+end
+function on_game_start()
+    RegisterScriptCallback('save_state', save_state)
+    RegisterScriptCallback('load_state', load_state)
+    -- Run after all GAMMA on_game_start replacements, before opening an UI.
+    RegisterScriptCallback('actor_on_first_update', trio_favorites_ui.install)
+    RegisterScriptCallback('GUI_on_show', trio_favorites_ui.install)
+end
