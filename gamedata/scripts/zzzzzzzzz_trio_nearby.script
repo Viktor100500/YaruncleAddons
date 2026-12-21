@@ -136,31 +136,26 @@ function similar(cc,obj,sec,owners,find)
     return find(setmetatable(view,{__index=cc}),obj,section)
 end
 
-function category_click(inv,i)
-    local s,row=inv._trio_nearby,inv._trio_categories
-    if not s or not row then return end
-    for j,b in ipairs(row.buttons) do b:SetCheck(i==j) end
+function category_click(inv,i,ignore)
+    local s=inv._trio_nearby
+    if not s then return end
+    -- These are the existing central buttons. In nearby they control only
+    -- the left projection; possible_kind still belongs to the actor bag.
+    if not inv.sort_btn[i]:GetCheck() then
+        inv.sort_btn[i]:SetCheck(true)
+        return
+    end
+    for j,b in ipairs(inv.sort_btn) do b:SetCheck(i==j) end
     s.kind=parse_list(ini_sys,"button_sort_tab_"..i,"kinds",true) or {s_all=true}
+    if ignore then return end
     s.generation=s.generation+1;s.scan_job=nil
     left_reset(inv)
+    s.anchor=nil -- an intentional category choice starts at the top
 end
 
 local function install_controls(inv)
-    if inv._trio_categories then return end
-    local xml = CScriptXmlInit()
-    xml:ParseFile("ui_inventory.xml")
-    local row = {buttons={},panel=xml:InitStatic("equipment:sorter",inv.npc_dialog)}
-    inv._trio_categories = row
-    row.panel:SetWndPos(vector2():set(73,699))
-    for i=1,#inv.sort_btn do
-        local btn = xml:InitCheck("equipment:sorter:btn_" .. i,row.panel)
-        row.buttons[i] = btn
-        local name = "trio_nearby_tab_" .. i
-        inv:Register(btn,name)
-        inv:AddCallback(name,ui_events.BUTTON_CLICKED,function()
-            category_click(inv,i)
-        end,inv)
-    end
+    if inv._trio_nearby_controls then return end
+    inv._trio_nearby_controls=true
     trio_nearby_view.install(inv)
     local cc = inv.CC.npc_bag
     local find = cc.FindSimilar
@@ -369,7 +364,8 @@ local function detach(inv)
     trio_nearby_transfer.detach(inv)
     trio_nearby_view.cancel(inv)
     inv._trio_nearby = nil
-    inv._trio_categories.panel:Show(false)
+    -- Return the shared controls to the unchanged actor category.
+    for i,b in ipairs(inv.sort_btn) do b:SetCheck(s.actor_tabs[i]) end
     trio_nearby_ui.close(inv)
     inv.npc_id,inv.npc_is_box = false,false
     return s
@@ -423,8 +419,8 @@ function open(w)
     inv.box_init_update.state = false
     inv._trio_nearby = s
     install_controls(inv)
-    for i,b in ipairs(inv._trio_categories.buttons) do b:SetCheck(i==1) end
-    inv._trio_categories.panel:Show(true)
+    s.actor_tabs={}
+    for i,b in ipairs(inv.sort_btn) do s.actor_tabs[i]=b:GetCheck();b:SetCheck(i==1) end
     trio_nearby_ui.open(inv,s.snap,nil)
     inv:LMode_ResetInventories()
     inv:UpdateInfo(true)
@@ -491,8 +487,12 @@ function on_game_start()
     native = {}
     for _,name in ipairs({"Update","Close","ParseInventory","ValidOwner","LMode_Init",
         "Cond_Move","Action_Move","Action_Move_All","On_CC_DragDrop","LMode_RefreshInventories",
-        "LMode_TakeAll","LMode_PutAll"}) do native[name] = cls[name] end
+        "LMode_TakeAll","LMode_PutAll","On_Sort"}) do native[name] = cls[name] end
     cls.Update,cls.Close,cls.ParseInventory = update,close,parse
+    function cls:On_Sort(i,ignore)
+        if self._trio_nearby then return category_click(self,i,ignore) end
+        return native.On_Sort(self,i,ignore)
+    end
     cls.Cond_Move,cls.On_CC_DragDrop = permitted,drag
     function cls:Action_Move(obj,bag) return move(self,obj,bag,false) end
     function cls:Action_Move_All(obj,bag) return move(self,obj,bag,true) end

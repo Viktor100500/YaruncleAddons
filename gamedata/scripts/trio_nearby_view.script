@@ -90,6 +90,23 @@ function install(inv)
     local cc=inv.CC.npc_bag
     if cc._trio_nearby_reinit then return end
     install_search()
+    if trio_search_lists.install_scroll then
+        trio_search_lists.install_scroll(cc) -- shared inventory fix owned by 02
+    else
+        -- Playtest 1 predates that API. Keep its fallback on this instance and
+        -- active only in nearby, without replacing the common container class.
+        local set_pos=cc.Scroll_SetPos
+        cc.Scroll_SetPos=function(self,...)
+            local result=set_pos(self,...)
+            if inv._trio_nearby then
+                self.scroll_pos=self.scroll:GetCurrentScrollPos()
+                if self.pad and self.pad:IsShown() then
+                    self.pad:SetWndPos(vector2():set(self.prof:GetWidth(),self.scroll_pos/self.pd.power))
+                end
+            end
+            return result
+        end
+    end
     local reinit=cc.Reinit
     cc._trio_nearby_reinit=reinit
     cc.Reinit=function(self,items,...)

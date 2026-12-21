@@ -133,4 +133,82 @@ cc:Reinit({c})
 check(#cc.cell==1 and cc.cell[1].ID==103 and not cc.deferred,"ordinary loot uses original synchronous container after detach")
 trio_search_lists.change(inv,"npc_bag","missing",false)
 check(#cc.cell==0,"ordinary loot search delegates back to shared implementation")
+-- The stock scrollbar accepts less than GetMaxScrollPos near its page end.
+-- Nearby's Playtest 1 fallback must cache that accepted value after every call.
+inv._trio_nearby={snap={owner_by_id={}},generation=3}
+local scroll_cc={Reinit=function() end,scroll_pos=0}
+local accepted=0
+scroll_cc.scroll={GetCurrentScrollPos=function() return accepted end}
+function scroll_cc:Scroll_SetPos(requested)
+    accepted=math.min(requested or self.scroll_pos,90)
+    self.scroll_pos=requested or self.scroll_pos -- stock caches the unclamped request
+end
+local scroll_inv={CC={npc_bag=scroll_cc},_trio_nearby={}}
+view.install(scroll_inv)
+scroll_cc:Scroll_SetPos(100)
+check(scroll_cc.scroll_pos==90,"Playtest 1 bottom clamp caches the accepted scrollbar offset")
+for i=1,20 do scroll_cc:Scroll_SetPos(scroll_cc.scroll_pos+10) end
+check(accepted==90 and scroll_cc.scroll_pos==90,"continued downward input stays at the bottom without cached offset oscillation")
+scroll_inv._trio_nearby=nil;scroll_cc:Scroll_SetPos(100)
+check(scroll_cc.scroll_pos==100,"Playtest 1 fallback delegates ordinary loot unchanged")
+local shared_calls=0
+trio_search_lists.install_scroll=function(container) shared_calls=shared_calls+1;container.shared=true end
+local shared_cc={Reinit=function() end}
+view.install({CC={npc_bag=shared_cc}})
+check(shared_calls==1 and shared_cc.shared,"newer 02 shared scroll API takes precedence over Playtest fallback")
+trio_search_lists.install_scroll=nil
+
+-- Exercise the actual UIInventory On_Sort hook and ParseInventory together.
+local ordinary_sorts,actor_parses=0,0
+ui_inventory={UIInventory={On_Sort=function() ordinary_sorts=ordinary_sorts+1 end,
+    ParseInventory=function() actor_parses=actor_parses+1;return {} end}}
+ui_furniture_workshop={UIFurnitureWorkshop={InitControls=function() end}}
+trio_search_ui={block_key=function() end}
+xrr_net_client={};ish_fast_transfer={};utils_ui={UICellContainer={}}
+function RegisterScriptCallback() end
+function xrr_register_cleanup() end
+function key_state() return 0 end
+DIK_keys={DIK_LSHIFT=1,DIK_RSHIFT=2};AC_ID=0
+function parse_list(_,section)
+    return section=="button_sort_tab_2" and {w_rifle=true} or {s_all=true}
+end
+local old_install=eq.install;eq.install=function() end
+local nearby=module("zzzzzzzzz_trio_nearby");nearby.on_game_start();eq.install=old_install
+setmetatable(inv,{__index=ui_inventory.UIInventory})
+inv.sort_btn={}
+for i=1,2 do
+    inv.sort_btn[i]={checked=i==1,GetCheck=function(self) return self.checked end,
+        SetCheck=function(self,value) self.checked=value end}
+end
+inv.possible_kind={i_medical=true};local actor_kind=inv.possible_kind
+inv.hover={};inv.item_props={IsShown=function() return false end};inv.item_info={Update=function() end}
+function inv:UnHighlight_All() end
+function inv:Picker_Toggle() end
+local stock_resets=0
+function inv:LMode_ResetNPCInventory()
+    stock_resets=stock_resets+1
+    cc:Reinit(self:ParseInventory(nil))
+end
+inv._trio_nearby={snap={sources={{id=10,section="box",item_ids={}}},
+    by_id={[10]=source},owner_by_id={}},generation=4,kind={s_all=true},query="rifle",weighted=true}
+for _,obj in ipairs(items) do
+    table.insert(inv._trio_nearby.snap.sources[1].item_ids,obj:id())
+    inv._trio_nearby.snap.owner_by_id[obj:id()]=10
+end
+local actor_cells=inv.CC.actor_bag.cell
+for _,selected in ipairs({false,10}) do
+    inv._trio_nearby.selected=selected or nil
+    inv.sort_btn[2]:SetCheck(true);inv:On_Sort(2)
+    while inv._trio_nearby.build do view.step(inv) end
+    check(#cc.cell==160 and cc.cell[1].ID%2==0,"stock category button filters "..(selected and "one box" or "All").." with active search and weight")
+    check(inv.possible_kind==actor_kind and inv.CC.actor_bag.cell==actor_cells and actor_parses==0,
+        "stock nearby category preserves actor category and cells")
+end
+local resets_before=stock_resets
+inv.sort_btn[2]:SetCheck(false);inv:On_Sort(2)
+check(inv.sort_btn[2]:GetCheck() and stock_resets==resets_before,"clicking selected stock button retains native checked-state contract")
+inv.sort_btn[1]:SetCheck(true);inv:On_Sort(1,true)
+check(inv._trio_nearby.kind.s_all and stock_resets==resets_before,"ignore flag updates nearby category without rebuilding either side")
+inv._trio_nearby=nil;inv:On_Sort(1)
+check(ordinary_sorts==1,"ordinary inventory delegates original On_Sort")
 print(checks.." nearby v02 checks passed")
