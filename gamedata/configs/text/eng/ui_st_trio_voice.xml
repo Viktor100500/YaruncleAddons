@@ -5,7 +5,7 @@
         <text>Voice</text>
     </string>
     <string id="ui_mcm_trio_voice_voice_desc">
-        <text>Voice for combat lines, jokes and stories. Auto picks a voice by your faction.</text>
+        <text>Voice for lines on O. Auto selects by faction. Gas mask variants are selected manually, independently of equipment. Russian originals require separately installed recordings.</text>
     </string>
     <string id="trio_voice_voice_auto">
         <text>Auto (by faction)</text>
@@ -14,16 +14,16 @@
         <text>Combat</text>
     </string>
     <string id="trio_voice_cat_joke">
-        <text>Joke</text>
+        <text>Tell a joke</text>
     </string>
     <string id="trio_voice_cat_story">
-        <text>Story</text>
+        <text>Tell a story</text>
     </string>
     <string id="trio_voice_cat_cancel">
         <text>Cancel</text>
     </string>
     <string id="trio_voice_cat_empty">
-        <text>(no lines)</text>
+        <text>No lines</text>
     </string>
     <string id="trio_voice_msg_busy">
         <text>Still speaking</text>
@@ -75,5 +75,68 @@
     </string>
     <string id="trio_voice_comm_zombied">
         <text>Zombified</text>
+    </string>
+    <string id="trio_voice_cat_post_combat">
+        <text>After combat</text>
+    </string>
+    <string id="trio_voice_cat_hello">
+        <text>Greeting</text>
+    </string>
+    <string id="trio_voice_cat_conversation">
+        <text>Conversation</text>
+    </string>
+    <string id="trio_voice_label_voice">
+        <text>voice</text>
+    </string>
+    <string id="trio_voice_label_mask">
+        <text>(gas mask)</text>
+    </string>
+    <string id="trio_voice_label_original_ru">
+        <text>(Russian original)</text>
+    </string>
+    <string id="trio_voice_msg_missing_files">
+        <text>Voice recordings are not installed</text>
+    </string>
+    <string id="trio_voice_cat_thanks">
+        <text>Thanks</text>
+    </string>
+    <string id="trio_voice_cat_music_positive">
+        <text>Music +</text>
+    </string>
+    <string id="trio_voice_cat_music_negative">
+        <text>Music -</text>
+    </string>
+    <string id="trio_voice_cat_joke_positive">
+        <text>Joke +</text>
+    </string>
+    <string id="trio_voice_cat_joke_negative">
+        <text>Joke -</text>
+    </string>
+    <string id="trio_voice_voice_woman">
+        <text>Female voice</text>
+    </string>
+    <string id="trio_voice_voice_isg_custom">
+        <text>ISG</text>
+    </string>
+    <string id="trio_voice_voice_killer_aslan">
+        <text>Mercenary Aslan</text>
+    </string>
+    <string id="trio_voice_voice_killer_dushman">
+        <text>Mercenary Dushman</text>
+    </string>
+    <string id="trio_voice_voice_killer_hog">
+        <text>Mercenary Hog</text>
+    </string>
+    <string id="trio_voice_voice_killer_leopard">
+        <text>Mercenary Leopard</text>
+    </string>
+    <string id="trio_voice_voice_killer_surgeon">
+        <text>Mercenary Surgeon</text>
+    </string>
+    <string id="trio_voice_comm_build">
+        <text>Early build</text>
+    </string>
+    <string id="trio_voice_comm_military">
+        <text>Military</text>
     </string>
 </string_table>

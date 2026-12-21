@@ -24,14 +24,18 @@ local function voices()
     return {}
 end
 
--- Подпись: локализованное имя группировки + номер. Нет строки - показываем id группировки.
+-- Ручные варианты маски и оригинала: только подпись, экипировка не участвует.
 function voice_label(v)
-    local key = "trio_voice_comm_" .. tostring(v.community)
-    local name = tr(key)
-    if name == key then
-        name = tostring(v.community)
+    local label = v.label_key and tr(v.label_key)
+    if not label or label == v.label_key then
+        local key = "trio_voice_comm_" .. tostring(v.community)
+        local name = tr(key)
+        if name == key then name = tostring(v.community) end
+        label = name .. " " .. tr("trio_voice_label_voice") .. " " .. tostring(v.index)
     end
-    return name .. " " .. tostring(v.index)
+    if v.mask then label = label .. " " .. tr("trio_voice_label_mask") end
+    if v.requires_ru then label = label .. " " .. tr("trio_voice_label_original_ru") end
+    return label
 end
 
 -- Список для MCM (вызывается при построении страницы, поэтому всегда свежий): {id, подпись} с no_str.
@@ -72,6 +76,18 @@ function set_voice(value)
     ui_mcm.set(MCM_KEY, normalize(value))
 end
 
+-- Long manual gas-mask/Russian labels use the free space after the short caption.
+-- Stock MCM supplies this hook; keep the existing right edge and every other row.
+function fit_voice_list(_, handlers)
+    local ctrl = handlers and handlers.ctrl
+    if not ctrl then return end
+    local pos = ctrl:GetWndPos()
+    local old_width, height = ctrl:GetWidth(), ctrl:GetHeight()
+    local width = old_width * 1.55
+    ctrl:SetWndSize(vector2():set(width, height))
+    ctrl:SetWndPos(vector2():set(pos.x - (width - old_width), pos.y))
+end
+
 function get_option()
     return {
         id = "voice",
@@ -82,6 +98,7 @@ function get_option()
         no_str = true,
         content = { get_content },
         curr = { get_voice },
-        functor = { set_voice }
+        functor = { set_voice },
+        ui_hook_functor = { fit_voice_list }
     }
 end

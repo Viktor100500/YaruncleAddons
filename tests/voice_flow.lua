@@ -179,7 +179,7 @@ local function machine(netid, is_host)
         G[name] = env
         return env
     end
-    m.V = load("trio_voice"); m.M = load("trio_voice_mcm"); m.W = load("trio_voice_wheel")
+    load("trio_voice_manifest"); m.V = load("trio_voice"); m.M = load("trio_voice_mcm"); m.W = load("trio_voice_wheel")
     G.RegisterScriptCallback("on_key_press", old_handler)   -- Voiced Actor
     m.V.on_game_start(); m.W.on_game_start()
     m.fire("actor_on_first_update")
@@ -203,7 +203,7 @@ end
 
 -- 1. Открыть и отменить круг, затем Z.
 host.press(24)
-check("O открывает круг: 3 сектора + отмена", host.W.GUI and #host.W.GUI.options == 4)
+check("O открывает круг: 11 категорий", host.W.GUI and #host.W.GUI.options == 11)
 check("старые комментарии не сработали", host.old_calls == 0)
 host.W.GUI:OnKeyboard(1, 1)
 check("Esc закрыл круг без звука и сети", host.W.GUI == nil and #host.starts == 0 and #wire == 0)
@@ -223,14 +223,14 @@ check("нет эха: слушатель ничего не отправил", #w
 
 -- 3. Длинная история: O во время неё ничего не запускает, после конца — можно.
 host.starts[1].on = false; clock = clock + 5000; host.tick()
-host.press(24); host.W.GUI:OnButtonClick(3)
+host.press(24); host.W.GUI:OnButtonClick(11)
 local story_first = #host.starts
 check("история стартовала", story_first == 2 and host.V.is_busy())
 flush()
 host.press(24)
 check("O во время истории: круг не открыт, 0 новых стартов", host.W.GUI == nil and #host.starts == story_first)
 local guard = 0
-while host.V.is_busy() and guard < 20 do
+while host.V.is_busy() and guard < 1000 do
     host.starts[#host.starts].on = false; clock = clock + 5000; host.tick(); guard = guard + 1
 end
 local parts = #host.starts - 1
@@ -238,11 +238,11 @@ check("история доиграла цепочку целиком и осво
 check("в сеть ушло одно событие на всю историю", flush() == 0)
 host.press(24)
 check("после конца O снова открывает круг", host.W.GUI ~= nil)
-host.W.GUI:OnButtonClick(4)
+host.W.GUI:OnKeyboard(1, 1)
 
 -- 4. Выбор голоса: неизвестный id → авто по группировке (бандит).
 host.mcm["trio_voice/voice"] = "ghost_9"
-host.press(24); host.W.GUI:OnButtonClick(2)
+host.press(24); host.W.GUI:OnButtonClick(10)
 local jk = host.starts[#host.starts].key
 check("неизвестный id → авто по группировке bandit", jk:find("human\\bandit_", 1, true) and jk:find("\\jokes\\", 1, true), jk)
 

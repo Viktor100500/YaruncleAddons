@@ -18,7 +18,7 @@ G.ui_events = { WINDOW_KEY_PRESSED = 1 }
 G.device = function() return { width = 1024, height = 768, frame = math.floor(now / 16) } end
 G.GetARGB = function() return 0 end
 G.vector2 = function() local v = { x = 0, y = 0 }; function v:set(x, y) self.x, self.y = x, y; return self end; return v end
-G.game = { translate_string = function(id) return id end }
+G.game = { translate_string = function(id) return id == "special" and "Aslan" or id end }
 G.script_name = function() return "trio_voice_wheel" end
 
 local callbacks = {}
@@ -111,7 +111,7 @@ local xmlobj = {
 -- Haru: haru_arm + штатный обработчик Z
 local States = { ENABLED = 1, DISABLED = 2, HIGHLIGHTED = 3, TOUCHED = 4 }
 local WheelOption = newclass("WheelOption")
-function WheelOption:__init(xml, parent) self.xml, self.parent, self.state, self.idx = xml, parent, States.ENABLED, 0; self.x, self.y = 0, -160; self.angle = 0 end
+function WheelOption:__init(xml, parent) self.xml, self.parent, self.state, self.idx = xml, parent, States.ENABLED, 0; self.x, self.y = 0, -168; self.angle = 0 end
 function WheelOption:Draw(x, y) self.container = self.xml:InitStatic("container", self.parent); self.w, self.h = 50, 50 end
 function WheelOption:Update() end
 function WheelOption:OnState() end
@@ -155,9 +155,9 @@ G.agdd_voiced_actor = { interactive_comments_on_button = interactive_comments_on
 -- trio_voice (второй исполнитель): интерфейс по согласованию
 local plays = {}
 local tv = {
-    CATEGORIES = { "fight", "joke", "story" },
+    CATEGORIES = { "fight", "post_combat", "hello", "conversation", "music_positive", "music_negative", "joke_positive", "joke_negative", "thanks", "joke", "story" },
     busy = false,
-    cats = { fight = true, joke = false, story = true },
+    cats = { fight = true, post_combat = true, hello = true, conversation = true, music_positive = true, music_negative = true, joke_positive = true, joke_negative = true, thanks = true, joke = false, story = true },
 }
 function tv.list_voices()
     return { { id = "stalker_1", community = "stalker", index = 1, categories = tv.cats },
@@ -199,13 +199,13 @@ local function reset() plays = {}; hints = {}; old_calls = 0; p_calls = 0; haru_
 
 -- ---------------------------------------------------------------- проверки
 local sec = W.build_sectors("auto")
-check("три сектора по порядку fight/joke/story", #sec == 3 and sec[1].category == "fight" and sec[2].category == "joke" and sec[3].category == "story")
-check("сектор без записей помечен неактивным", sec[2].enabled == false and sec[1].enabled == true)
+check("одиннадцать утверждённых категорий в одном кольце", #sec == 11 and sec[1].category == "fight" and sec[5].category == "music_positive" and sec[8].category == "joke_negative" and sec[9].category == "thanks" and sec[10].category == "joke" and sec[11].category == "story")
+check("сектор без записей помечен неактивным", sec[10].enabled == false and sec[1].enabled == true)
 
 reset()
 press(24)
 check("O: одно открытие круга", W.GUI ~= nil and W.GUI:IsShown())
-check("O: четыре сектора (три + отмена)", W.GUI and #W.GUI.options == 4 and W.GUI.options[4].category == nil)
+check("O: одно кольцо из одиннадцати реплик", W.GUI and #W.GUI.options == 11 and W.GUI.options[11].category == "story")
 check("O: старый обработчик не вызван (нет двойного срабатывания)", old_calls == 0)
 check("O: play не вызван при открытии", #plays == 0)
 check("O: круг зарегистрирован как UI", G._GUIs["UITrioVoiceWheel"] == true)
@@ -213,8 +213,8 @@ press(24)
 check("O при открытом круге не открывает второй", W.GUI ~= nil and old_calls == 0)
 
 -- отмена
-W.GUI:OnButtonClick(4)
-check("клик по Отмене закрывает круг без play", W.GUI == nil and #plays == 0 and not G._GUIs["UITrioVoiceWheel"])
+W.GUI:OnKeyboard(G.DIK_keys.DIK_ESCAPE, 1)
+check("отмена закрывает круг без play", W.GUI == nil and #plays == 0 and not G._GUIs["UITrioVoiceWheel"])
 press(24); W.GUI:OnKeyboard(G.DIK_keys.DIK_ESCAPE, 1)
 check("Esc закрывает без play", W.GUI == nil and #plays == 0)
 press(24); W.GUI:OnKeyboard(G.DIK_keys.MOUSE_2, 1)
@@ -228,9 +228,9 @@ check("повторное нажатие клавиши отменяет без 
 -- выбор
 press(24); W.GUI.hovered_idx = 1; W.GUI:OnKeyboard(G.DIK_keys.MOUSE_1, 1)
 check("клик по Бою: play('fight','auto') один раз, круг закрыт", #plays == 1 and plays[1][1] == "fight" and plays[1][2] == "auto" and W.GUI == nil)
-press(24); W.GUI:OnButtonClick(2)
+press(24); W.GUI:OnButtonClick(10)
 check("пустой сектор Анекдот не проигрывает", #plays == 1 and W.GUI ~= nil)
-W.GUI:OnButtonClick(3)
+W.GUI:OnButtonClick(11)
 check("История: play('story','auto')", #plays == 2 and plays[2][1] == "story" and W.GUI == nil)
 
 -- занятость
@@ -323,6 +323,21 @@ check("MCM: посторонние ключи не создаются",
     mcm_vals["varefined/voice"] == nil and mcm_vals["craft_from_stashes/range"] == nil)
 mcm_vals["trio_voice/voice"] = "stalker_1"; press(24); W.GUI:OnButtonClick(1)
 check("выбранный голос передаётся в play", plays[#plays] and plays[#plays][2] == "stalker_1")
+
+
+check("MCM: маска у того же номера, ручная подпись", M.voice_label({community="stalker",index=1,mask=true}):find("trio_voice_label_mask",1,true) ~= nil)
+check("MCM: русский оригинал явно отличим", M.voice_label({community="killer",index=1,requires_ru=true}):find("trio_voice_label_original_ru",1,true) ~= nil)
+-- Никакого условия по стойке: тот же O при присевшем акторе.
+reset(); actor.crouched=true; press(24)
+check("O сидя открывает то же кольцо", W.GUI and #W.GUI.options == 11)
+W.close_wheel(); actor.crouched=nil
+
+
+local voice_ctrl = element(); voice_ctrl.w=252; voice_ctrl.h=20; voice_ctrl.pos={x=292,y=8}
+M.fit_voice_list(nil,{ctrl=voice_ctrl})
+check("MCM: длинные имена помещаются в расширенный список, правый край сохранён",
+    math.abs(voice_ctrl.w-390.6)<0.01 and math.abs(voice_ctrl.pos.x+voice_ctrl.w-544)<0.01)
+check("MCM: уникальное имя не получает номер0", M.voice_label({community="killer",index=0,label_key="special"}) == "Aslan")
 
 print(string.format("%s: %d из %d", fails == 0 and "ИТОГО PASS" or "ИТОГО FAIL", total - fails, total))
 os.exit(fails == 0 and 0 or 1)

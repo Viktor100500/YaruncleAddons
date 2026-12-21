@@ -1,6 +1,6 @@
 --[[
     YaruncleAddons: круг голосовых реплик на клавише комментариев Voiced Actor Refined (по умолчанию O).
-    Три сектора Бой / Анекдот / История плюс сектор Отмена. Отмена, Esc, правая кнопка мыши и повторное
+    Одиннадцать утверждённых категорий в одном кольце. Esc, правая кнопка мыши и повторное
     нажатие клавиши закрывают круг и ничего не проигрывают.
 
     Зависимости (все необязательны на загрузке, проверяются при открытии):
@@ -13,17 +13,28 @@
 local UI_NAME = "UITrioVoiceWheel"
 local XML_NAME = "trio_voice_wheel.xml"
 local DEBOUNCE_MS = 250
-local DEFAULT_CATEGORIES = { "fight", "joke", "story" }
+local DEFAULT_CATEGORIES = { "fight", "post_combat", "hello", "conversation", "music_positive", "music_negative", "joke_positive", "joke_negative", "thanks", "joke", "story" }
 local CATEGORY_STR = {
     fight = "trio_voice_cat_fight",
+    post_combat = "trio_voice_cat_post_combat",
+    hello = "trio_voice_cat_hello",
+    conversation = "trio_voice_cat_conversation",
+    music_positive = "trio_voice_cat_music_positive",
+    music_negative = "trio_voice_cat_music_negative",
+    joke_positive = "trio_voice_cat_joke_positive",
+    joke_negative = "trio_voice_cat_joke_negative",
+    thanks = "trio_voice_cat_thanks",
     joke = "trio_voice_cat_joke",
     story = "trio_voice_cat_story",
 }
+
 local REASON_STR = {
     busy = "trio_voice_msg_busy",
     dead = "trio_voice_msg_dead",
     no_line = "trio_voice_msg_no_line",
     bad_arg = "trio_voice_msg_error",
+    missing_files = "trio_voice_msg_missing_files",
+    no_voice = "trio_voice_msg_no_line",
 }
 
 GUI = nil               -- текущий круг (nil, когда закрыт)
@@ -223,7 +234,7 @@ local function ensure_classes()
 
         local text
         if self.category then
-            text = tr(CATEGORY_STR[self.category] or self.category)
+            text = tr(CATEGORY_STR[self.category] or self.category):gsub("\\n", "\n")
             if self.state == haru_arm.States.DISABLED then
                 text = text .. "\n" .. tr("trio_voice_cat_empty")
             end
@@ -274,7 +285,6 @@ function open_wheel()
     for _, s in ipairs(build_sectors(voice)) do
         w:AddOption(TrioVoiceWheelOption(w.xml, w, s.category, s.enabled))
     end
-    w:AddOption(TrioVoiceWheelOption(w.xml, w, nil, true)) -- Отмена
     w:DrawOptions()
 
     GUI = w

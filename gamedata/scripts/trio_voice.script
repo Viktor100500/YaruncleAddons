@@ -4,13 +4,12 @@
   Интерфейс для UI (trio_voice_wheel / trio_voice_mcm только вызывают):
     CATEGORIES, list_voices(), resolve_voice(id), has_category(id, cat), is_busy(), play(cat, id)
 
-  Каталог записей: configs\plugins\trio_voice.ltx. Своих аудиофайлов нет.
+  Каталог: trio_voice_manifest.script. RU-оригиналы устанавливаются локально, аудио не поставляется.
   Сеть: событие xrr_script_event "trio:voice", аргументы "1|<голос>|<категория>|<ключ>".
 ]]
 
-CATEGORIES = { "fight", "joke", "story" }
+CATEGORIES = { "fight", "post_combat", "hello", "conversation", "music_positive", "music_negative", "joke_positive", "joke_negative", "thanks", "joke", "story" }
 
-local INI_PATH   = "plugins\\trio_voice.ltx"
 local EVT        = "trio:voice"
 local PROTO      = "1"
 local GRACE_MS   = 400      -- раньше этого playing()==false не считается концом (звук мог ещё не встать)
@@ -20,7 +19,9 @@ local TICK_MS    = 100
 local REMOTE_DISTANCE_SCALE = 2.0 -- only this listener emitter; world/NPC settings stay untouched
 local REMOTE_GAIN = 1.25
 
-local cat_set = { fight = true, joke = true, story = true }
+local cat_set = {}
+for _, id in ipairs(CATEGORIES) do cat_set[id] = true end
+local key_exists, candidates
 
 local catalog          -- лениво: см. load_catalog()
 local exists_cache = {}
@@ -42,83 +43,56 @@ local function norm(key)
     return (tostring(key):lower():gsub("/", "\\"))
 end
 
-local function split_list(s)
-    local out = {}
-    for item in tostring(s or ""):gmatch("[^,]+") do
-        item = item:match("^%s*(.-)%s*$")
-        if item ~= "" then out[#out + 1] = norm(item) end
-    end
-    return out
-end
-
--- Все строки секции: name -> value.
-local function read_section(ini, sect)
-    local out, order = {}, {}
-    if not ini:section_exist(sect) then return out, order end
-    for i = 0, ini:line_count(sect) - 1 do
-        local ok, id, value = ini:r_line(sect, i, "", "")
-        if ok and id and id ~= "" then
-            out[id] = value
-            order[#order + 1] = id
-        end
-    end
-    return out, order
+-- No old LTX combat pool: the reviewed manifest is the only whitelist.
+local function valid_path(p)
+    return type(p) == "string" and p:match("^characters_voice\\")
+        and not p:find("..", 1, true) and not p:find("|", 1, true)
+        and not p:find("[\r\n]") and not p:match("%.ogg$")
 end
 
 local function load_catalog()
     if catalog then return catalog end
-    local cat = { voices = {}, order = {}, stories = {}, story_order = {}, alias = {}, fallback = nil }
+    local cat = { voices = {}, order = {}, fallback = "stalker_1", alias = {
+        army = "military", renegade = "bandit", isg = "killer", monolith = "stalker",
+        zombied = "stalker", trader = "stalker",
+    } }
     local ok, err = pcall(function()
-        local ini = ini_file(INI_PATH)
-        local cfg = read_section(ini, "config")
-        cat.fallback = cfg.fallback_voice and cfg.fallback_voice:match("^%s*(.-)%s*$")
-
-        for _, vid in ipairs(split_list(cfg.voices)) do
-            local sect = "voice_" .. vid
-            local lines, order = read_section(ini, sect)
-            local root = lines.root and norm(lines.root):gsub("\\+$", "")
-            if root and lines.community then
-                local v = {
-                    id = vid, community = lines.community:lower(), index = tonumber(lines.index) or 0,
-                    root = root, keys = { fight = {}, joke = {} }, set = { fight = {}, joke = {} },
-                }
-                for _, name in ipairs(order) do
-                    local category = name:match("^(fight)_%d+$") or name:match("^(joke)_%d+$")
-                    if category then
-                        for _, rel in ipairs(split_list(lines[name])) do
-                            local key = root .. "\\" .. rel
-                            if not v.set[category][key] then
-                                v.set[category][key] = true
-                                v.keys[category][#v.keys[category] + 1] = key
-                            end
+        local manifest = trio_voice_manifest
+        assert(type(manifest) == "table" and type(manifest.VOICES) == "table", "voice manifest unavailable")
+        for _, spec in ipairs(manifest.VOICES) do
+            local vid = spec.id
+            if type(vid) == "string" and not vid:find("|", 1, true) and not cat.voices[vid] then
+                local v = { id=vid, community=spec.community or "stalker", index=tonumber(spec.index) or 0,
+                    mask=spec.mask == true, requires_ru=spec.requires_ru == true, label_key=spec.label_key,
+                    keys={}, parts={} }
+                for _, category in ipairs(CATEGORIES) do
+                    v.keys[category], v.parts[category] = {}, {}
+                    local entries = manifest.ENTRIES and manifest.ENTRIES[vid] and manifest.ENTRIES[vid][category] or {}
+                    for _, entry in ipairs(entries) do
+                        local key = type(entry.key) == "string" and norm(entry.key)
+                        local parts, valid = {}, type(entry.parts) == "table" and #entry.parts > 0
+                        for _, part in ipairs(entry.parts or {}) do
+                            part = norm(part)
+                            if not valid_path(part) then valid = false end
+                            -- Russian combat/voice lines must never resolve the overridden English path.
+                            if v.requires_ru and category ~= "story" and not part:match("^characters_voice\\trio_voice_ru\\killer_[13]\\") then valid = false end
+                            parts[#parts+1] = part
+                        end
+                        if key and key ~= "" and not key:find("|",1,true) and valid and not v.parts[category][key] then
+                            v.keys[category][#v.keys[category]+1] = key
+                            v.parts[category][key] = parts
                         end
                     end
                 end
-                cat.voices[vid] = v
-                cat.order[#cat.order + 1] = vid
-            else
-                log("catalog: voice '%s' has no root/community, skipped", vid)
+                cat.voices[vid], cat.order[#cat.order+1] = v, vid
             end
         end
-
-        for _, sid in ipairs(split_list(cfg.stories)) do
-            local lines = read_section(ini, sid)
-            local parts = split_list(lines.parts)
-            if #parts > 0 then
-                cat.stories[sid] = { id = sid, parts = parts }
-                cat.story_order[#cat.story_order + 1] = sid
-            end
-        end
-
-        local alias = read_section(ini, "community_alias")
-        for from, to in pairs(alias) do cat.alias[from:lower()] = to:lower() end
     end)
     if not ok then log("catalog load failed: %s", tostring(err)) end
     catalog = cat
     return cat
 end
 
--- Для тестов и перезагрузки каталога.
 function reload_catalog()
     catalog = nil
     exists_cache = {}
@@ -126,21 +100,17 @@ function reload_catalog()
 end
 
 local function voice_has(v, category)
-    if category == "story" then return #load_catalog().story_order > 0 end
-    return v ~= nil and #v.keys[category] > 0
+    return v ~= nil and #candidates(v, category) > 0
 end
 
 function list_voices()
-    local cat = load_catalog()
-    local out = {}
+    local cat, out = load_catalog(), {}
     for _, vid in ipairs(cat.order) do
         local v = cat.voices[vid]
-        out[#out + 1] = {
-            id = v.id, community = v.community, index = v.index,
-            categories = {
-                fight = voice_has(v, "fight"), joke = voice_has(v, "joke"), story = voice_has(v, "story"),
-            },
-        }
+        local item = { id=v.id, community=v.community, index=v.index, mask=v.mask,
+            requires_ru=v.requires_ru, label_key=v.label_key, categories={} }
+        for _, category in ipairs(CATEGORIES) do item.categories[category] = voice_has(v, category) end
+        out[#out+1] = item
     end
     return out
 end
@@ -162,41 +132,45 @@ local function auto_voice()
     local cat = load_catalog()
     local comm = actor_community()
     comm = comm and (cat.alias[comm] or comm)
-    if comm then
-        local partial
-        for _, vid in ipairs(cat.order) do
-            local v = cat.voices[vid]
-            if v.community == comm then
-                if voice_has(v, "fight") and voice_has(v, "joke") and voice_has(v, "story") then return vid end
-                partial = partial or vid
-            end
-        end
-        if partial then return partial end
+    for _, vid in ipairs(cat.order) do
+        local v = cat.voices[vid]
+        if v.community == comm and not v.mask and not v.requires_ru then return vid end
     end
-    if cat.fallback and cat.voices[cat.fallback] then return cat.fallback end
-    return cat.order[1]
+    return cat.voices[cat.fallback] and cat.fallback or cat.order[1]
 end
 
 function resolve_voice(id)
     local cat = load_catalog()
-    if type(id) == "string" and id ~= "auto" and cat.voices[id] then return id end
+    if type(id) == "string" and id ~= "" and id ~= "auto" then
+        return cat.voices[id] and id or nil
+    end
     return auto_voice()
 end
 
+-- A missing category or missing local installation never selects another voice.
+function category_status(id, category)
+    if not cat_set[category] then return false, "bad_arg", 0 end
+    local cat, vid = load_catalog(), resolve_voice(id)
+    local v = vid and cat.voices[vid]
+    if not v then return false, "no_voice", 0 end
+    local n = #candidates(v, category)
+    if n > 0 then return true, nil, n end
+    return false, #v.keys[category] == 0 and "no_line" or "missing_files", 0
+end
+
 function has_category(id, category)
-    if not cat_set[category] then return false end
-    local cat = load_catalog()
-    return voice_has(cat.voices[resolve_voice(id)], category)
+    local available = category_status(id, category)
+    return available
 end
 
 -- ---------------------------------------------------------------------------
 -- Звук
 -- ---------------------------------------------------------------------------
 
-local function key_exists(key)
+key_exists = function(key)
     local c = exists_cache[key]
     if c ~= nil then return c end
-    c = true
+    c = false
     if getFS then
         local ok, found = pcall(function() return getFS():exist("$game_sounds$", key .. ".ogg") end)
         if ok then c = found ~= nil and found ~= false end
@@ -305,21 +279,14 @@ function is_busy()
 end
 
 -- Кандидаты категории, чьи файлы существуют; повтор подряд исключается, если есть выбор.
-local function candidates(v, category)
-    local cat = load_catalog()
+candidates = function(v, category)
     local list = {}
-    if category == "story" then
-        for _, sid in ipairs(cat.story_order) do
-            local s, all = cat.stories[sid], true
-            for _, p in ipairs(s.parts) do
-                if not key_exists(p) then all = false; break end
-            end
-            if all then list[#list + 1] = sid end
+    for _, key in ipairs(v.keys[category] or {}) do
+        local all = true
+        for _, part in ipairs(v.parts[category][key]) do
+            if not key_exists(part) then all = false; break end
         end
-    else
-        for _, key in ipairs(v.keys[category]) do
-            if key_exists(key) then list[#list + 1] = key end
-        end
+        if all then list[#list+1] = key end
     end
     return list
 end
@@ -362,7 +329,7 @@ function play(category, id)
         if not choice then return false, "no_line" end
 
         local st = { category = category, voice = vid, id = choice, idx = 1 }
-        st.parts = category == "story" and cat.stories[choice].parts or { choice }
+        st.parts = v.parts[category][choice]
         if start_local_part(st) then
             last_pick[memo] = choice
             state = st
@@ -470,13 +437,14 @@ local function on_event(args, sender)
     end
     local cat = load_catalog()
     local v = cat.voices[vid]
-    local parts
-    if v and category == "story" then
-        local s = cat.stories[key]
-        parts = s and s.parts
-    elseif v and (category == "fight" or category == "joke") then
-        key = norm(key)
-        if v.set[category][key] then parts = { key } end
+    local parts = v and cat_set[category] and v.parts[category][norm(key)]
+    if parts then
+        for _, part in ipairs(parts) do
+            if not key_exists(part) then
+                log("drop event: missing exact recording %s", tostring(part))
+                return
+            end
+        end
     end
     if not parts then
         log("drop event from %s: unknown %s/%s/%s", tostring(sender), tostring(vid), tostring(category), tostring(key))

@@ -1,0 +1,690 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_1.ogg",
+      "sha256": "f8cbe1018b3fd209f7f54eb5337ea9bf9e510d1634801b609324dbc3fdb1181b"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_10.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_10.ogg",
+      "sha256": "cb4e162e5cb3e67cf7945be402f1d02f3ede0b8dd2c85c8fab5a03c6aacba9d5"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_2.ogg",
+      "sha256": "48f3bc1f3292ac08b67c1225426e9d50192c6986bd77a05ed60e18579f2778a0"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_3.ogg",
+      "sha256": "8f45c918d182c8e6613afbae8de96eb4e5832269baaf79ae868e906854a0871e"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_4.ogg",
+      "sha256": "ecacaa8fdfd10cf5ec7b06d356218297ebe01a62b6326b8b3744c59e2aa890fa"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_5.ogg",
+      "sha256": "167eedf6dee3a3a2b424de50229f28c79492846177372338d0359606a1e83849"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_6.ogg",
+      "sha256": "c586f0833e0bd67a3f06c1e3748c4d1189b5af5a248a46d8664815cf19bbcf91"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_7.ogg",
+      "sha256": "0d25af998dae1708697bae7a42cd704c048e3c2ea20465c5dc651485a9363149"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_8.ogg",
+      "sha256": "a450ec93977fb91a48bae454bd42d3c7e36c29c192c56fee37d6f37c2d11c488"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/attack_9.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/attack_9.ogg",
+      "sha256": "a0c955b617c74a6dd412fa1cdcd3d9a97ff7c2288a676b149f1f51118b76187a"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_1.ogg",
+      "sha256": "37989df81c4a34d52f5bdbb75cf6da6dc72f3cda19113cd699aba2ab32345dd5"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_10.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_10.ogg",
+      "sha256": "9722067ad260d48456d5ff1383f33027abc7f9d2b6176c58a0ce4e6a87e3dee6"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_11.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_11.ogg",
+      "sha256": "f6458833eb6c5d1f370af1c759568441e705847b517e794be2e124792c09049f"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_12.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_12.ogg",
+      "sha256": "f8e88698e5bcf1580c71a1627622ae059d0d5c165d59ed8f7585023c35d85d41"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_13.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_13.ogg",
+      "sha256": "ad9a9d2e58ec43ece423896a79a7aebd187500488d57d419cc13da1ba3c00936"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_2.ogg",
+      "sha256": "aae854b9c27f32f3b3ba2588498873568f754e9ef0d72b9c40c3851c7b0b419c"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_3.ogg",
+      "sha256": "b1abd042a9656c0e8fec64a9340e664b6bd0a59c831b1cfaf6db625d9fd4388c"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_4.ogg",
+      "sha256": "a05c36cff590416724b28d51ef59254e272cffa8a02f1b642e2d69f364a79237"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_5.ogg",
+      "sha256": "93b51c4f42ddab15847fcf0223f1894312ca914e420dc4e9712cc0255e3eeec2"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_6.ogg",
+      "sha256": "27c9e3986a14e1967eced027cc5d13b35585f241b8ba090f6af4edd488d81684"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_7.ogg",
+      "sha256": "98afe1a6186109d1df618b4c940042aef1255f333a50acb933cee45f2c2511e4"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_8.ogg",
+      "sha256": "e737565325b1797d5442be7ba3a46a2a7ee86968f81b80073634865ede0fef45"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/attack/script_attack_9.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/attack/script_attack_9.ogg",
+      "sha256": "7b3f6dd830e07eda7c01b12beddbf1915240aac50d3d3db1b25f3cc4f122609b"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/backup/backup_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/backup/backup_1.ogg",
+      "sha256": "3e06216fa19c52f9ead6bf07f2ebb78ea6442ef83c0d2687735488f53c0d70f0"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/backup/backup_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/backup/backup_2.ogg",
+      "sha256": "5ef0241f5406fe0641d52155df4794308be17ec7eab914fa38e881fc67a2eab8"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/backup/backup_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/backup/backup_3.ogg",
+      "sha256": "774406058dc7a89249ec004f61a42c4b66e9537a32e810b0ff6a09c3d9d24997"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/backup/backup_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/backup/backup_4.ogg",
+      "sha256": "56ec2d5abb1d0fe061f3004b1c7fc4cb31fd64b9274c8e6e5f4869d4d645bee5"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/cover_fire/cover_fire_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/cover_fire/cover_fire_1.ogg",
+      "sha256": "2e88ed3fe7f6d39ecb20ecd1cafdd72b8c86c7dec78decf965593f2fa03c4fc6"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/cover_fire/cover_fire_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/cover_fire/cover_fire_2.ogg",
+      "sha256": "d2fcd54a56fce64e94d3ac7fedc486335ad98696ec66a4e83150dee38af98d29"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/cover_fire/cover_fire_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/cover_fire/cover_fire_3.ogg",
+      "sha256": "128f9a451a185f833f4c6d30444a39ed5697d1264dcbae07d71832a35b1eba37"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/cover_fire/cover_fire_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/cover_fire/cover_fire_4.ogg",
+      "sha256": "07656235ecffeee3acd8e842a0d6cb1a2db77b528f75ad9697229d12799eb0f0"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/cover_fire/cover_fire_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/cover_fire/cover_fire_5.ogg",
+      "sha256": "7a0157ad6685945801b947613d4d6b610052956c13b215a37ccdc4a9171e360f"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/cover_fire/cover_fire_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/cover_fire/cover_fire_6.ogg",
+      "sha256": "7cbb3bc426b966e6eaaaa91e58e98899089314f36201572fcc4b178a7109d412"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_1.ogg",
+      "sha256": "1611b6dfd09a0cf03578a794158cc5a47f0ff26fd58728a7e6ab2018fc339db2"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_10.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_10.ogg",
+      "sha256": "59f815b6c8704ba8ffd70ae63f440286397853b2390ed961db53bedb5ca55965"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_2.ogg",
+      "sha256": "974f74becc5aa3941e551bae26f74abb380366c0c3ebaa35a2d6012a7df78245"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_3.ogg",
+      "sha256": "678e234615b74fbb0e38814e6de48167e42934113edf6d8ca6577cd4a6680f31"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_4.ogg",
+      "sha256": "d02f2c1c15036e711fd6d71021a024360d8844af376a8f98a7d9e4b1d5cc7f5e"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_5.ogg",
+      "sha256": "0c00aa17bff8045fc96977e2197455fb9ee931f402c3f17221210af95a757e80"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_6.ogg",
+      "sha256": "098366b80999ea6e51c4f4994e68402c411f8fce91cc405ac796b1f90aa192fa"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_7.ogg",
+      "sha256": "e95cb297fb822e9ec4ba43ec91f7eb9de9f980dfbde3acdc928c5160e86e1ec8"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_8.ogg",
+      "sha256": "2516b5005796c8ffbcb79bc14ea38e22cbba055868aef31135827b105aa4f5dc"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/detour/detour_9.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/detour/detour_9.ogg",
+      "sha256": "e7839d48c8b754074d47a54c8e5d7edbbc997b890ddaff6c1d6f31f8f2d6ea79"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_1.ogg",
+      "sha256": "7e244c282cb2d4b0edbc2ddc965c32be0ea81460c3701fb4b58411977ca0b4ea"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_10.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_10.ogg",
+      "sha256": "68def1740dae4e939db1f419d76b352419e2e27103a5bc815b32cc15a251167a"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_11.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_11.ogg",
+      "sha256": "39297894f677b1c4b0510b4d372063d6c3b000d72b47e5a4e890854552f7c739"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_2.ogg",
+      "sha256": "c53d15c195282f1860f8fc357b5278c960d6cdfadbee616cb3083be9965f05d2"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_3.ogg",
+      "sha256": "e4393661980278985640788cf8b45d7c628fc63efd61987a5494c81707db2ec4"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_4.ogg",
+      "sha256": "c64f484d78572149e975bc21e623cd88681e3f185c31be5894b3575c665ca45e"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_5.ogg",
+      "sha256": "84763ed6ef8cfb1a4f634aaec1d71b77dcf00c1c42f8f16cdf87182d9eef97cc"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_6.ogg",
+      "sha256": "8fc03ee78cb2315ffe23aeaf14f29525eafafefc9b1b248a17395201367e489b"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_7.ogg",
+      "sha256": "f90ad4340f3688feba097a0c799ec8616111d7fef43d7910e410b8618fa1eae5"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_8.ogg",
+      "sha256": "edb621774fb05d9f5ab09620a5229f79cb487b8b24010adf54e170269f444d79"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/fight/enemy/enemy_9.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/fight/enemy/enemy_9.ogg",
+      "sha256": "1e24cbd4d3c53c694030085fb8105bfa39fa077c7267cdd559e8cbe4fe07bd74"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/reactions/joke/reaction_joke_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/reactions/joke/reaction_joke_2.ogg",
+      "sha256": "8b47374f35b9bc923edb2740aba4fadf932d6f47f50a81a2857e0824f75fef41"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/reactions/joke/reaction_joke_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/reactions/joke/reaction_joke_8.ogg",
+      "sha256": "0df97cdc45404b42862a96da1df1bfdd826c1cdaeeff790386f904fd894c4642"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/reactions/music/reaction_music_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/reactions/music/reaction_music_1.ogg",
+      "sha256": "892e50b68f8673143dc60a510b12bd6f1f34b9ae45c4696020aa75648681b3cf"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/reactions/music/reaction_music_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/reactions/music/reaction_music_6.ogg",
+      "sha256": "6ff72311b40d2a22b0dec13388c97bb5e1e12af3ea63ebf876e8089dc4d20a13"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/reactions/music/reaction_music_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/reactions/music/reaction_music_8.ogg",
+      "sha256": "4fc06efcd339eea093c43bc9e2bca43f4d05b81cc702a9b2d4c1fb139775e833"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/reactions/story/laughter_10.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/reactions/story/laughter_10.ogg",
+      "sha256": "f47a66eae8925dfd684842595d7d571e9ea3beeddb8b3ad94ec588529f8c1703"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/reactions/story/laughter_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/reactions/story/laughter_7.ogg",
+      "sha256": "1373e778d9f55b3257339e1a76ab18bfc68c27d9b62aa752aa64d71a0d18bb3a"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/reactions/story/laughter_9.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/reactions/story/laughter_9.ogg",
+      "sha256": "151e8bf528732d4d1560732adc4066e27ebe7edf7004537cf72fa520cfad96f0"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/talk/jokes/joke_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/talk/jokes/joke_1.ogg",
+      "sha256": "4c7fc3a52e3ef0112d1735838da99c72bbe000db78a3338d9db8d256e56bc73a"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/talk/jokes/joke_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/talk/jokes/joke_2.ogg",
+      "sha256": "21b2011f68eb4df462fe2c4ee21e1ec310972de490b0fcb6c3cf480287258825"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/talk/jokes/joke_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/talk/jokes/joke_3.ogg",
+      "sha256": "75442ed2c926b5cea9b375973dc575e549fa5f3bad4aebf4fa169718c2ea81fe"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/talk/jokes/joke_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/talk/jokes/joke_4.ogg",
+      "sha256": "646ca7350df11f0c26ac6eaae624638a23a28b2a9f57722ca620d58a53894f93"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/talk/jokes/joke_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/talk/jokes/joke_5.ogg",
+      "sha256": "2f657c0dedb34b3b4ab046855571de38943528acd2c152c35eb876999274daf7"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/talk/jokes/joke_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/talk/jokes/joke_6.ogg",
+      "sha256": "26d91693d5189fee2d08215c4962b0bb83dc2f5ebbdce5f0f6648a56751fea01"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/talk/jokes/joke_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/talk/jokes/joke_7.ogg",
+      "sha256": "61237a7392adcce9ae4f1edacff7e34cbb3710497110e4dcac8f57bdfca99416"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/attack_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/attack_1.ogg",
+      "sha256": "1c27801e4b4aa2c7b73f34d6af9ee4798a7e326cb500c7f37779ed2927820a58"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/attack_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/attack_2.ogg",
+      "sha256": "5cb70f2c1c5cb4328692780c51e13a5a09e5b3d2439d3e675539db6e9c6fa842"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/attack_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/attack_3.ogg",
+      "sha256": "1411cc19deffc4d71a50fdbaea6a1e29bc9f2fc6bcb3f906cfb206447a86894a"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/attack_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/attack_4.ogg",
+      "sha256": "5780dbe0ca83e6d5e30f17b25c53e31e7882371076e7e811ad3e38e9b5cd9c4c"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/attack_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/attack_5.ogg",
+      "sha256": "d875df68fbf1ce4ebb69af8ee93de95f1f3e6d6d4f2d271fc6e71096c040538a"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/attack_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/attack_6.ogg",
+      "sha256": "6dc2fd4443f0004372d38f81811304f2ba9406b9f41ac67d7ff9c0b46cff93b2"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/attack_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/attack_7.ogg",
+      "sha256": "476c33dc8e845d380ccc4909f46d68aa2d76a7617ff5ea969d05902bbb5217f4"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/attack_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/attack_8.ogg",
+      "sha256": "c6eb318d8f2a1c3953ad57bfff749c1988a725881531b74be072343fc61ee738"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_1.ogg",
+      "sha256": "5131d4af71bd5fac9e61c36b4c84bbec0845f679329a8835e618f64b368f8b80"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_10.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_10.ogg",
+      "sha256": "e88045b291e9b3f3f0a0d560dc784870598326d86443ce075d2443a86976cea2"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_11.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_11.ogg",
+      "sha256": "0ad497ccdb4ae20957efdd3e95c662291172bd27cf82a4e5a6edf27908061a50"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_12.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_12.ogg",
+      "sha256": "65bd8503f3f49122266c75bc15beb0638d872ffd8ce98758c672be25d16b317c"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_13.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_13.ogg",
+      "sha256": "2508c7cd5639e4b1deaffc525025161cda3099fcb6b5adf867033bedbace32e9"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_2.ogg",
+      "sha256": "fe1dec5aa1e4650641415ba3e84465e575319866f3660cb53616c1a4b74518e4"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_3.ogg",
+      "sha256": "2e1b155e7572ff14b7a57db3ba8474a7cbb935a48d5af649b81ba931ca3372f7"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_4.ogg",
+      "sha256": "efdfae9d942e0594cf62ea5d865ec5c2517274838ff9a8313fba667370ff1cf1"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_5.ogg",
+      "sha256": "ff1634bf2039fcad95ec1ef9063cefff0c679b505cab7f61ca4a079b1f9b4128"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_6.ogg",
+      "sha256": "428bac06adea6c9cdd9a1225373d4e6def2c26a86b3d5a779a079540be3a1bfa"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_7.ogg",
+      "sha256": "cbba6291b5fef2e6a469a4b80c71c568ee3aaf1f19828c66e99f8cb7825272f1"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_8.ogg",
+      "sha256": "2e725b59c04bfb4709cf09167c3caca998bba44148b1963663a99b32c12fcbde"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/attack/script_attack_9.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/attack/script_attack_9.ogg",
+      "sha256": "81a8283a49f3c4f183d890b818a41ee3491e085354f594697b040892aee3a980"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/backup/backup_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/backup/backup_1.ogg",
+      "sha256": "8a52e0b9efc673c0b5bc982a69edfc82c9cd21f0aeeba770ac1e6d2e7c7c9bde"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/backup/backup_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/backup/backup_2.ogg",
+      "sha256": "ea7c768b598352b3f00bb57b424f2090603c21abaff9b0af104de6b07197b263"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/backup/backup_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/backup/backup_3.ogg",
+      "sha256": "4f29a57d6c5e519a532fe003c565352a83011d6e232e997a74a9af7919120b7b"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/backup/backup_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/backup/backup_4.ogg",
+      "sha256": "3d444ec3e096d562e5d899d9a66447b87124c70d04f7b08532d1f2ebac9a03d1"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/cover_fire/cover_fire_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/cover_fire/cover_fire_1.ogg",
+      "sha256": "fb3409b58abc88bfdb1fab073c5f8ee1a8a94683fe800e12ed9f98a934f27690"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/cover_fire/cover_fire_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/cover_fire/cover_fire_2.ogg",
+      "sha256": "472e46efad6ca236beba74c544e091192e9d693c3e56bbcdd26cb3c80ee3037e"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/cover_fire/cover_fire_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/cover_fire/cover_fire_3.ogg",
+      "sha256": "1b1f06e9b2755b0ad742081d8b434166a6ab88ae989c558177a0392b0b7d9e9a"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/cover_fire/cover_fire_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/cover_fire/cover_fire_4.ogg",
+      "sha256": "88150726e5ff1d932afb96e65d6c3c2d34b584915912824a7733ac4e17fb4bbd"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/cover_fire/cover_fire_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/cover_fire/cover_fire_5.ogg",
+      "sha256": "2c77fcf1d1e4619c08d9c3046b81151819d23920ee871c56c0afabb9ed9a430b"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/cover_fire/cover_fire_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/cover_fire/cover_fire_6.ogg",
+      "sha256": "00db2ad35bd9ffb7211fcb60abb9309f39fbd8be56d991da4f8034acb12c38e2"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_1.ogg",
+      "sha256": "0c57b0bdc8d568090af36943b79f6342a279c2e67b0f05bd4f2cbd68032b2a57"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_10.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_10.ogg",
+      "sha256": "bd4bfe9248193dacadf175b9cb7e2fb53803ad802e9d6cc702fbe1781ede9a5b"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_2.ogg",
+      "sha256": "0ff9e8299c4490e8aa7ca96b5da7238c73520fa0f2d1c1235c73aa74811e6e84"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_3.ogg",
+      "sha256": "d3e8f330a87031c1812ee3743d1afe80aaa3719a4303f3e52c1c9e008a6e6ca0"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_4.ogg",
+      "sha256": "2ad3ed83eb9f54fe333c512b239080e871f8192e8d64244f3aca4c9271d32b2c"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_5.ogg",
+      "sha256": "ee5c2e87ae5094dd30a7a2f7b2eaf9a3f22d6bc96243acff00e16aac1a3a4076"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_6.ogg",
+      "sha256": "1e1e4c2f9e61eda4833df4db10610ea982ca54f8fa4aca0641a17bbfcbfabdba"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_7.ogg",
+      "sha256": "528e7c1675e992368d9cb250abdd1bffa39e1edd3b6ac9030c3e530c97353560"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_8.ogg",
+      "sha256": "c2df13ae06f014ef49baae0e45e647453f69a8c480ebb7fa7289de0a71949ddd"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/detour/detour_9.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/detour/detour_9.ogg",
+      "sha256": "b99614aa41b181b93a7b0e572e9752c979af3b8cc5ba129d0ffd7ac9a27da4e0"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_1.ogg",
+      "sha256": "a8f33a1cea4f2f7ae22f55dafc2a3f26d7a88df0b34650616dadb715aebc6282"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_10.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_10.ogg",
+      "sha256": "fa4b05e6ebf764645bcb73fb6a10e757e8802c4200459da00086486a4b061786"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_11.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_11.ogg",
+      "sha256": "25118ce88faca9a723addb0f95f814afee15181b3dc85e4ed191f6eac27ca099"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_2.ogg",
+      "sha256": "0760ddbdfb088213651934b71a736659d828414a58a4aaf7d7f6e462b06b814e"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_3.ogg",
+      "sha256": "1e3fc7f78f3ecbc3f969d1464baccaa2bfccf91919e49666fa76cf49b7622dec"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_4.ogg",
+      "sha256": "b0d07bfd457ddf752d1ee3f3248e90b62c56ffa70f1045ed0fb7e98eef5449e3"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_5.ogg",
+      "sha256": "bccbf9323ee5268a4195e8bf79f95b8fba9e9e88b15b2ce2098d66c12ab810d7"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_6.ogg",
+      "sha256": "3fa59eee47bbe6e0db5112e46303ff4d290db7caa9138ff0bd62c854cd1a801d"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_7.ogg",
+      "sha256": "3fad27f1529d7530b332920db6cb06d6bf73c0c90e2d60267f76939eb661e513"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_8.ogg",
+      "sha256": "343c288240314aff56c4f332deadcd4d1783bbf796826948c20e77e1f0bac241"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/fight/enemy/enemy_9.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/fight/enemy/enemy_9.ogg",
+      "sha256": "75acbe054d358e188038e32a1a516f6d29e3e13aa79ac46f6ab6e340ae3efb5e"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/help/wounded_thanx/thanx_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/help/wounded_thanx/thanx_3.ogg",
+      "sha256": "4b4187c84e38c411bba8435b0cb3acc4902133b40ed2506b6cb26d50679ab2c1"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/reactions/joke/reaction_joke_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/reactions/joke/reaction_joke_2.ogg",
+      "sha256": "0bfd2dec87f872cfcf1f93cae35c05506f86167f26823b5e704d46758f02407d"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/reactions/joke/reaction_joke_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/reactions/joke/reaction_joke_8.ogg",
+      "sha256": "e46c66a72eb61bda6661e0c37461469a5ff33263e7b336ce487a5fbd58addcad"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/reactions/music/reaction_music_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/reactions/music/reaction_music_1.ogg",
+      "sha256": "873a1c73b9b5227ace0075318edc5b3bb52db6bd0e8327eb6ab3a6650686a4ae"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/reactions/music/reaction_music_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/reactions/music/reaction_music_6.ogg",
+      "sha256": "f2b28ddf1c26da7e141922a6b21b077aa6dfaad3fa87ddece7d002ba220b277b"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/reactions/music/reaction_music_8.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/reactions/music/reaction_music_8.ogg",
+      "sha256": "4bd57558c0af25481f29b6d5a24157eeb160c35fdc67d6f839e0c2c7c286f490"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/reactions/story/laughter_10.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/reactions/story/laughter_10.ogg",
+      "sha256": "9d0f5d1bf2c050d83bfc5ee740b5f8cc0a5100bf04d98cdac68b3acb4f34fb60"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/reactions/story/laughter_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/reactions/story/laughter_7.ogg",
+      "sha256": "226133c279c953aac6ab314232d18b964679a98cb0c1ee84d199cbfd6923dfab"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/reactions/story/laughter_9.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/reactions/story/laughter_9.ogg",
+      "sha256": "5eb8cd73081cab0741cfeeb57009f98978848c36743d26928534160d6a37bba4"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/talk/jokes/joke_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/talk/jokes/joke_1.ogg",
+      "sha256": "1f43ad4483331267cb1dc3133cbfb89a2cd786479ec74dad77033d3e7b3cc36d"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/talk/jokes/joke_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/talk/jokes/joke_2.ogg",
+      "sha256": "8fd658c5928e292454c92ed4e0753cc0ee31213eb8c5869dd0e89f51e2e49d66"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/talk/jokes/joke_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/talk/jokes/joke_3.ogg",
+      "sha256": "4536d6c281e0997d2f818356c25e7007ddb0b6254ba221b2f92152c592333a57"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/talk/jokes/joke_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/talk/jokes/joke_4.ogg",
+      "sha256": "5ca78d483a490d2fffdf5e4f653829796248596be7db484f3adacfa2ae9c7d31"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/talk/jokes/joke_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/talk/jokes/joke_5.ogg",
+      "sha256": "f232da7307bfd64964d85a32294fdca2a7013723e9d998f1384de15c74786d4c"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/talk/jokes/joke_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/talk/jokes/joke_6.ogg",
+      "sha256": "1747c6e7a42fcc5e6de75057f5745a01dd66929cc7b54a10df2e619a7279d6dc"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/talk/jokes/joke_7.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/talk/jokes/joke_7.ogg",
+      "sha256": "44c23cd8c910b0624772966c221e45da80d1dd90356d7fa2a05535a9fa262d69"
+    }
+  ]
+}

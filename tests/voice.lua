@@ -1,5 +1,5 @@
 -- Проверка trio_voice на заглушках. Запуск из корня рабочей копии: luajit tests/voice.lua
--- Читает настоящий gamedata/configs/plugins/trio_voice.ltx. Игры и сети не требует.
+-- Читает актуальный trio_voice_manifest.script; старый LTX запрещён. Игры и сети не требует.
 local root = (arg and arg[0] or "tests/voice.lua"):gsub("tests[/\\][^/\\]*$", "")
 if root == "" then root = "./" end
 
@@ -18,36 +18,19 @@ E.printf = function() end
 E.time_global = function() return clock end
 E.math = math
 
--- ini_file: разбор того же формата ltx (секции, строки по порядку, ';' — комментарий).
-do
-    local sections = {}
-    local cur
-    for line in io.lines(root .. "gamedata/configs/plugins/trio_voice.ltx") do
-        line = line:gsub(";.*$", ""):match("^%s*(.-)%s*$")
-        local sec = line:match("^%[(.-)%]$")
-        if sec then
-            cur = { names = {}, vals = {} }; sections[sec] = cur
-        elseif cur and line ~= "" then
-            local k, v = line:match("^([^=]-)%s*=%s*(.*)$")
-            if k then cur.names[#cur.names + 1] = k; cur.vals[#cur.vals + 1] = v end
-        end
-    end
-    E.ini_file = function(path)
-        assert(path == "plugins\\trio_voice.ltx", path)
-        local o = {}
-        function o:section_exist(s) return sections[s] ~= nil end
-        function o:line_count(s) return #sections[s].names end
-        function o:r_line(s, i) return true, sections[s].names[i + 1], sections[s].vals[i + 1] end
-        return o
-    end
-end
+-- The legacy broad LTX pool is deliberately poisoned: runtime must use only the manifest.
+local legacy_reads = 0
+E.ini_file = function() legacy_reads=legacy_reads+1; error("legacy combat fallback forbidden") end
+E.trio_voice_manifest = {}
+local manifest_chunk = assert(loadfile(root .. "gamedata/scripts/trio_voice_manifest.script"))
+setfenv(manifest_chunk, E.trio_voice_manifest); manifest_chunk()
 
 local missing = {}              -- key -> true: файла нет
 E.getFS = function()
     return { exist = function(_, alias, name)
         assert(alias == "$game_sounds$")
         local key = name:gsub("%.ogg$", "")
-        if missing[key] or (missing.__fight and key:find("\\fight\\", 1, true)) then return nil end
+        if missing[key] or (missing.__fight and key:find("\\fight\\", 1, true)) or (missing.__ru and key:find("\\trio_voice_ru\\",1,true)) then return nil end
         return {}
     end }
 end
@@ -181,10 +164,10 @@ for _, v in ipairs(voices) do
     if v.categories.fight and v.categories.joke and v.categories.story then full = full + 1 end
 end
 check("минимум два голоса со всеми тремя категориями", full >= 2, full)
-check("CATEGORIES", V.CATEGORIES[1] == "fight" and V.CATEGORIES[2] == "joke" and V.CATEGORIES[3] == "story")
+check("CATEGORIES:11 approved entries", table.concat(V.CATEGORIES,",")=="fight,post_combat,hello,conversation,music_positive,music_negative,joke_positive,joke_negative,thanks,joke,story")
 
 check("resolve_voice: известный id", V.resolve_voice("bandit_2") == "bandit_2")
-check("resolve_voice: неизвестный -> авто", V.resolve_voice("nope") == "stalker_1", V.resolve_voice("nope"))
+check("resolve_voice: explicit unknown never substitutes another voice", V.resolve_voice("nope") == nil)
 check("resolve_voice: nil -> авто", V.resolve_voice(nil) == "stalker_1")
 E.community = "bandit"; check("авто: bandit", ids[V.resolve_voice("auto")].community == "bandit")
 E.community = "army"; check("авто: army -> military", ids[V.resolve_voice("auto")].community == "military")
@@ -381,6 +364,46 @@ reset_world();V.play("joke","auto");V.tick();V.reset_all();clock=clock+5000;V.ti
 check("отмена не вызывает реакцию",reactions==1)
 reset_world();E.attenuation_fault=true;V.handle_event("1|bandit_1|fight|"..good,"12345");E.attenuation_fault=false
 check("отказ attenuation API сохраняет штатное 3D воспроизведение",#starts==1 and starts[1].is_playing and starts[1].kind=="3d")
+
+-- Approved combat paths only, never grenades, pain, requests or arbitrary LTX keys.
+local allowed={attack=true,backup=true,threat=true,fire=true,enemy=true,detour=true,enemy_hit=true,cover_fire=true}
+local manifest=E.trio_voice_manifest
+local combat_ok,combat_count=true,0
+for _, v in ipairs(manifest.VOICES) do
+ for _, entry in ipairs((manifest.ENTRIES[v.id] or {}).fight or {}) do
+  for _, part in ipairs(entry.parts) do
+   local dir=part:match("\\fight\\([^\\]+)\\")
+   combat_ok=combat_ok and allowed[dir]==true;combat_count=combat_count+1
+  end
+ end
+end
+check("fight manifest is exactly the eight-directory whitelist",combat_ok and combat_count>0,combat_count)
+check("old wide LTX catalog was never read",legacy_reads==0)
+reset_world();missing.__fight=true;V.reload_catalog()
+check("all combat missing never falls back to joke or legacy grenades",not V.play("fight","stalker_1") and #starts==0)
+check("availability diagnoses missing files",select(2,V.category_status("stalker_1","fight"))=="missing_files")
+reset_world()
+check("unknown explicit voice does not fall back at play",not V.play("fight","nope") and #starts==0)
+check("Russian originals are separately listed",ids.killer_1_original_ru and ids.killer_3_original_ru)
+reset_world();missing.__ru=true;V.reload_catalog()
+check("missing Russian archive has no English fallback",not V.has_category("killer_1_original_ru","fight") and not V.play("fight","killer_1_original_ru") and #starts==0)
+check("English variants remain available without Russian install",V.has_category("killer_2","fight"))
+reset_world();V.play("fight","killer_1_original_ru")
+local russian_wire=sent[1] and sent[1].args
+local russian_key=starts[1] and starts[1].key
+check("Russian sender uses only private original namespace",russian_key and russian_key:find("characters_voice\\trio_voice_ru\\killer_1\\",1,true)==1)
+reset_world();missing[russian_key]=true;V.reload_catalog();V.handle_event(russian_wire,"12345")
+check("receiver missing chosen Russian record stays silent instead of replacement",#starts==0 and #sent==0)
+reset_world()
+local random_calls=0
+E.math=setmetatable({random=function(n)random_calls=random_calls+1;return math.random(n)end},{__index=math})
+V.play("fight","stalker_1");local exact_wire=sent[1].args;local exact_key=starts[1].key;local picked=random_calls
+V.reset_all();starts={};V.handle_event(exact_wire,"12345")
+check("receiver uses sender exact recording with no second random",#starts==1 and starts[1].key==exact_key and random_calls==picked and #sent==1)
+E.math=math
+reset_world();local originalFS=E.getFS;E.getFS=function()error("FS unavailable")end;V.reload_catalog()
+check("unavailable filesystem does not claim a playable category",not V.has_category("stalker_1","fight"))
+E.getFS=originalFS;V.reload_catalog()
 
 print(("%d проверок, провалено %d"):format(total, failures))
 os.exit(failures == 0 and 0 or 1)
