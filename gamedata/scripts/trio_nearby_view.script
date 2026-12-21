@@ -32,6 +32,72 @@ function changed(a,b,selected)
     if selected and (not x or not y or x.section~=y.section or x.access_id~=y.access_id) then return true end
     return false
 end
+-- Match ordinary loot's RemoveItem_byID path for removal-only snapshots.
+-- Never reset/project the container here: even a restored anchor would flash
+-- while the deferred builder recreates its neighbours. Keep the holes, as loot
+-- does, until an explicit sort/filter edit or a different kind of change.
+function remove_delta(inv,snap)
+    local s,cc=inv._trio_nearby,inv.CC.npc_bag
+    if not s or s.build or s.anchor or not s.search_full then return false end
+    local old,selected=s.snap,s.selected
+    local function relevant(owner) return not selected or owner==selected end
+    for id,src in pairs(old.by_id) do
+        if relevant(id) then
+            local other=snap.by_id[id]
+            if not other or src.section~=other.section or src.access_id~=other.access_id then return false end
+        end
+    end
+    for id in pairs(snap.by_id) do if relevant(id) and not old.by_id[id] then return false end end
+    for id,owner in pairs(snap.owner_by_id) do
+        if relevant(owner) and (old.owner_by_id[id]~=owner or
+            (old.item_state_by_id or {})[id]~=(snap.item_state_by_id or {})[id]) then return false end
+    end
+    local removed,count={},0
+    for id,owner in pairs(old.owner_by_id) do
+        if relevant(owner) and snap.owner_by_id[id]~=owner then removed[id]=true;count=count+1 end
+    end
+    if count~=1 then return false end
+    local touched={}
+    for id in pairs(removed) do
+        local idx=cc.indx_id[id]
+        if idx then touched[idx]=true;cc:RemoveItem_byID(id) end
+    end
+    -- Search keeps the unprojected rows, including currently filtered IDs.
+    -- Prune those too so a later edit cannot resurrect the removed instance.
+    local rows={}
+    for _,row in ipairs(s.search_full) do
+        local ids={}
+        for _,id in ipairs(row.ids) do if not removed[id] then ids[#ids+1]=id end end
+        if #ids>0 then row.ids=ids;rows[#rows+1]=row end
+    end
+    s.search_full=rows
+    if inv.hover.bag=="npc_bag" and touched[inv.hover.idx] then
+        inv.hover.bag,inv.hover.idx=false,false
+        cc:On_Hover(false)
+        if inv.item_props:IsShown() then inv.item_props:OnHide() end
+        inv.item_info:Update()
+    end
+    -- Cancellation is not a mouse release: On_Drag(false,...,true) sends a
+    -- drop callback before clearing its capture, possibly using the new stack
+    -- representative. Clear only the affected capture without dispatching it.
+    local function cancel_hold(container)
+        local hold=container.hold
+        if not hold or not hold.idx then return end
+        hold.idx,hold.tg=false,now()
+        if inv.item_in_hold==container.ID then inv.item_in_hold=false end
+        if hold.ico then hold.ico:Show(false) end
+    end
+    local picker=inv.CC.picker
+    if picker and picker.parent and picker.parent.bag=="npc_bag" and touched[picker.parent.idx] then
+        cancel_hold(picker)
+        inv:Picker_Toggle(nil,nil,nil,true)
+    end
+    -- An in-flight drag must not resolve to a promoted stack representative.
+    if cc.hold and touched[cc.hold.idx] then cancel_hold(cc) end
+    s.projection_ready=nil
+    inv.update_info=true
+    return true
+end
 function remember(inv)
     local s,cc=inv._trio_nearby,inv.CC.npc_bag
     if not s or s.anchor then return end

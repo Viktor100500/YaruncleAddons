@@ -61,7 +61,7 @@ local function begin_scan(inv)
     local s=inv._trio_nearby
     s.scan_job=trio_nearby_storage.begin_scan(s.stash)
     s.scan_generation=s.generation
-    message(inv,"loading")
+    if s.first or s.selection_changed then message(inv,"loading") end
 end
 local function rescan(inv)
     local s=inv._trio_nearby
@@ -84,8 +84,9 @@ local function rescan(inv)
     s.scan_job=nil
     local selected=s.selected
     local repaint=s.first or s.selection_changed or trio_nearby_view.changed(s.snap,snap,selected)
+    local delta=repaint and not s.first and not s.selection_changed and trio_nearby_view.remove_delta(inv,snap)
     bind(inv,snap,selected,s.reason)
-    if repaint then left_reset(inv) end
+    if repaint and not delta then left_reset(inv) end
     if s.first then request_contents(inv) end
     s.first,s.dirty,s.reason,s.selection_changed=nil,nil,nil,nil
     s.next_scan=time_continual()+1200
@@ -354,7 +355,10 @@ local function update(inv,...)
     native.Update(inv,...)
     if inv._trio_nearby then
         trio_nearby_view.restore(inv) -- after native deferred display AND search settle
-        trio_nearby_ui.pending(inv,trio_nearby_transfer.busy() or s.scan_job~=nil or s.build~=nil or waiting,s.scan_job~=nil or s.build~=nil or waiting)
+        local loading=(s.scan_job~=nil and (s.first or s.selection_changed)) or s.build~=nil or waiting
+        -- A background scan leaves the existing view live. blocked() still
+        -- gates transfers on scan_job, without flashing a progress message.
+        trio_nearby_ui.pending(inv,trio_nearby_transfer.busy() or loading,loading)
         trio_nearby_ui.update(inv)
     end
 end
@@ -532,7 +536,7 @@ function on_game_start()
             and dik == DIK_keys.MOUSE_1 and action == ui_events.WINDOW_KEY_PRESSED then return false end
         return capture(inv,dik,action)
     end
-    local refresh = xrr_net_client.on_container_ui_refresh
+    local refresh=xrr_net_client.on_container_ui_refresh
     local function refresh_nearby(id)
         local inv = ui_inventory.GUI
         local s = inv and inv._trio_nearby
