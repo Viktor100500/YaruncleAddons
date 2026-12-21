@@ -1,15 +1,21 @@
--- One target-only choice, shared by service and the two stock target pages.
+-- Shared target filters. Resource scans deliberately never use these choices.
 local installed
 function only(w) return w and w._trio_equipped==true or false end
+function inventory(w) return w and w._trio_inventory==true or false end
+local function sync(w)
+    if w._trio_equipped_check then w._trio_equipped_check:SetCheck(only(w)) end
+    if w._trio_inventory_check then w._trio_inventory_check:SetCheck(inventory(w)) end
+end
 function reset(w)
-    w._trio_equipped=false
-    if w._trio_equipped_check then w._trio_equipped_check:SetCheck(false) end
+    w._trio_equipped,w._trio_inventory=false,false
+    sync(w)
 end
 function filter(w,obj)
-    if not only(w) then return true end
+    if not only(w) and not inventory(w) then return true end
     local actor=db.actor
     local parent=obj and obj:parent()
     if not actor or not parent or parent:id()~=actor:id() then return false end
+    if not only(w) then return true end
     for slot=1,13 do
         local item=actor:item_in_slot(slot)
         if item and item:id()==obj:id() then return true end
@@ -18,43 +24,61 @@ function filter(w,obj)
     actor:iterate_belt(function(_,item) if item:id()==obj:id() then found=true end end,nil)
     return found
 end
-function set(w,value)
-    if w.trio_tx or (w.dlg_repair and w.dlg_repair._trio_native_tx) or (w.dlg_upgrade and w.dlg_upgrade._trio_native_tx) or (w.trio_panel and w.trio_panel.pending) then
-        if w._trio_equipped_check then w._trio_equipped_check:SetCheck(only(w)) end
-        return false
-    end
-    w._trio_equipped=value==true
-    if w._trio_equipped_check then w._trio_equipped_check:SetCheck(only(w)) end
+local function blocked(w)
+    local craft=w.dlg_craft
+    return w.trio_tx or (w.dlg_repair and w.dlg_repair._trio_native_tx)
+        or (w.dlg_upgrade and w.dlg_upgrade._trio_native_tx)
+        or (w.trio_panel and w.trio_panel.pending)
+        or (craft and (craft._bench_tx or (craft._bench_ui and craft._bench_ui.open)))
+end
+local function change(w,key,value)
+    if blocked(w) then sync(w);return false end
+    w[key]=value==true
+    sync(w)
     if w.trio_active and w.trio_panel then w.trio_panel:refresh(false)
     elseif w.dlg_repair and w.dlg_repair:IsShown() then w.dlg_repair:Reset()
     elseif w.dlg_upgrade and w.dlg_upgrade:IsShown() then w.dlg_upgrade:Reset() end
 end
+function set(w,value) return change(w,"_trio_equipped",value) end
+function set_inventory(w,value) return change(w,"_trio_inventory",value) end
 function attach(w,parent,x,y)
     if w._trio_equipped_check then return end
     local xml=CScriptXmlInit()
     xml:ParseFile("trio_nearby.xml")
-    local check=xml:InitCheck("equipped",parent)
-    w._trio_equipped_check=check
-    local label=xml:Init3tButton("equipped_label",parent)
-    w._trio_equipped_label=label
-    label:SetWndPos(vector2():set((x or 100)+40,y or 647))
-    check:SetWndPos(vector2():set(x or 100,y or 647))
+    w._trio_filters_bg=xml:InitStatic("target_filters_bg",w)
+    for _,key in ipairs({"equipped","inventory"}) do
+        -- Root owns the footer so it remains clickable below the stock frame.
+        local check=xml:InitCheck(key,w)
+        local label=xml:Init3tButton(key.."_label",w)
+        w["_trio_"..key.."_check"],w["_trio_"..key.."_label"]=check,label
+        w:Register(check,"trio_"..key)
+        w:Register(label,"trio_"..key.."_label")
+        local setter=key=="equipped" and set or set_inventory
+        local getter=key=="equipped" and only or inventory
+        w:AddCallback("trio_"..key.."_label",ui_events.BUTTON_CLICKED,function() setter(w,not getter(w)) end,w)
+        w:AddCallback("trio_"..key,ui_events.BUTTON_CLICKED,function() setter(w,check:GetCheck()) end,w)
+    end
     reset(w)
-    w:Register(check,"trio_equipped")
-    w:Register(label,"trio_equipped_label")
-    w:AddCallback("trio_equipped_label",ui_events.BUTTON_CLICKED,function() set(w,not only(w)) end,w)
-    w:AddCallback("trio_equipped",ui_events.BUTTON_CLICKED,function() set(w,check:GetCheck()) end,w)
+    -- Inventory entry has its own Update, outside UIWorkshop's class hook.
+    if w.trio_standalone then
+        local old=w.Update
+        w.Update=function(self,...) old(self,...);update(self) end
+    end
 end
 function update(w)
-    local check=w._trio_equipped_check
-    if not check then return end
+    if not w._trio_equipped_check then return end
     local native=(w.dlg_repair and w.dlg_repair:IsShown()) or (w.dlg_upgrade and w.dlg_upgrade:IsShown())
     local service=w.trio_active==true
-    check:Show(native or service)
-    w._trio_equipped_label:Show(native or service)
-    check:Enable(not w.trio_tx and not (w.trio_panel and w.trio_panel.pending))
-    if native then check:SetWndPos(vector2():set(24,58));w._trio_equipped_label:SetWndPos(vector2():set(64,58))
-    else check:SetWndPos(vector2():set(100,647));w._trio_equipped_label:SetWndPos(vector2():set(140,647)) end
+    local visible=not w.trio_standalone or service
+    local enabled=(native or service) and not blocked(w) or false
+    w._trio_filters_bg:Show(visible)
+    for _,key in ipairs({"equipped","inventory"}) do
+        for _,part in ipairs({"check","label"}) do
+            local control=w["_trio_"..key.."_"..part]
+            control:Show(visible)
+            control:Enable(enabled)
+        end
+    end
 end
 local function target_hook(cls,name,container,eligible)
     local old=cls[name]
@@ -66,11 +90,11 @@ local function target_hook(cls,name,container,eligible)
             for _,obj in pairs(items or {}) do
                 if filter(self.owner,obj) then rows[#rows+1]=obj;seen[obj:id()]=true end
             end
-            if not only(self.owner) then
+            if not only(self.owner) and not inventory(self.owner) then
                 local snap=trio_nearby_storage.scan(self.owner.stashId)
                 for _,obj in ipairs(snap.items) do
                     local id=obj:id()
-                    if obj and not seen[id] and eligible(obj) then rows[#rows+1]=obj;seen[id]=true end
+                    if obj and not seen[id] and filter(self.owner,obj) and eligible(obj) then rows[#rows+1]=obj;seen[id]=true end
                 end
             end
             self._trio_target_stock={}

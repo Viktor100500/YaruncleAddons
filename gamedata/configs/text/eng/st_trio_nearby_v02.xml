@@ -3,4 +3,5 @@
     <string id="trio_nearby_equipped"><text>Equipped by me</text></string>
     <string id="trio_nearby_loading"><text>Loading nearby storage...</text></string>
 <string id="trio_nearby_timeout"><text>Host response timed out. Refresh the source.</text></string>
+    <string id="trio_nearby_inventory"><text>In inventory</text></string>
 </string_table>

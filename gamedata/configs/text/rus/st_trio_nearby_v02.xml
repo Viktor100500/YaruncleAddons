@@ -3,4 +3,5 @@
     <string id="trio_nearby_equipped"><text>Надето на мне</text></string>
     <string id="trio_nearby_loading"><text>Загрузка окружения...</text></string>
 <string id="trio_nearby_timeout"><text>Нет подтверждения хоста. Обновите источник.</text></string>
+    <string id="trio_nearby_inventory"><text>В инвентаре</text></string>
 </string_table>
