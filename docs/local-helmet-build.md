@@ -62,3 +62,8 @@ MCM uses one trio_pose page: face, voice, voice_key (C), keybind (End), health_k
 no generated catalog is present; it becomes functional after the full ZIP loads.
 Quick checks: `python3 tests/local_build.py`, `luajit tests/head.lua`, and
 `luajit tests/helmet_mcm.lua` from the checkout root.
+
+Validation on the available Mac active profile with only loose/mod configs found
+48 unique actor_visual paths rather than the Deck reference 201. This input
+requires complete unpacked base configs; the default count check rejects it.
+A real 201-body build and stock converter execution remain unverified.
