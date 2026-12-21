@@ -18,7 +18,7 @@ m.main_hud_shown=function() return worldhud end
 m._GUIs={};m.DIK_keys={MOUSE_1=100,DIK_O=24,DIK_Z=44}
 local played={}
 local ids={'vodka','sausage','bread','energy','guitar','smoke','pda'}
-m.trio_pose={ground_idle=function() return sitting end,action_ids=function() return ids end,
+m.trio_pose={ground_idle=function() return sitting end,actions_ready=function() return sitting and #ids>0 end,action_ids=function() return ids end,
 play_action=function(id) played[#played+1]=id;sitting=false;return true end}
 local function wnd()
  local w={}; for _,k in ipairs{'SetWndRect','SetWndSize','SetTextureRect','SetStretchTexture','InitTexture','SetText'} do w[k]=function() end end
@@ -149,4 +149,15 @@ for _,res in ipairs{{1280,800},{1920,1080}} do
   end
  end
 end
+-- The shared controller decides compatibility, including furniture; the HUD
+-- must not independently impose a ground-only restriction.
+m.on_destroy();m.trio_pose.ground_idle=function() return false end
+ids={'bread'};sitting=true;m.update()
+check('declared furniture action uses existing passive HUD',m.HUD and #m.HUD.buttons==1 and m.HUD.buttons[1].id=='bread')
+event('on_before_key_press',100)
+local button=m.HUD.buttons[1];point(button.x+button.w/2,button.y+button.h/2)
+local before=#played;event('on_before_key_release',100)
+check('furniture HUD dispatches through shared controller once',#played==before+1 and played[#played]=='bread' and not m.HUD)
+sitting=true;ids={};m.update()
+check('unsupported furniture has no empty panel or mouse capture',not m.HUD and event('on_before_key_press',100))
 print('PASS '..total..' HUD checks')

@@ -17,7 +17,8 @@ function clips(kind)
             enter="sit_to_sleep_0", enter_sec=111/30,
             idle="sleep_idle_0", idle_sec=61/30,
             exit="sleep_to_sit_0", exit_sec=121/30,
-            exit_after="sit_0_to_idle_0", exit_after_sec=21/30
+            exit_after="sit_0_to_idle_0", exit_after_sec=21/30,
+            actions={}, action_variants={}
         }
     end
     if kind == "chair" then
@@ -26,7 +27,10 @@ function clips(kind)
         return {
             enter="lead_0_sit_down_0", enter_sec=81/30,
             idle="loophole_animpoint_sit_normal_visual", idle_sec=61/30,
-            exit="lead_0_stand_up_0", exit_sec=71/30
+            exit="lead_0_stand_up_0", exit_sec=71/30,
+            -- Native animpoint actions have root Z=0; this idle has Z=-.5.
+            -- Keep them hidden until a matching visual offset is supported.
+            actions={}, action_variants={}
         }
     end
 end

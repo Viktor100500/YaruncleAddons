@@ -37,7 +37,7 @@ function cursor_position() return cursor_x,cursor_y end
 
 function available()
     return db and db.actor and db.actor:alive() and trio_pose and
-        trio_pose.ground_idle and trio_pose.ground_idle() and not other_ui()
+        trio_pose.actions_ready and trio_pose.actions_ready() and not other_ui()
 end
 
 local function clear()
