@@ -81,19 +81,26 @@ E.XrrPlayers = function()
         PeerAvatarId = function(_, netid) return avatar_of[netid] or -1 end,
     }
 end
+local spawn_seq = 0
 local function add_avatar(netid, id)
+    spawn_seq = spawn_seq + 1
+    local name = "avatar_" .. id .. "_" .. spawn_seq
     avatar_of[netid] = id
     avatars[id] = { alive = function(o) return o._alive ~= false end, _alive = true,
-        id = function() return id end, position = function() return { x = id } end }
+        name = function() return name end, id = function() return id end, position = function() return { x = id } end }
     return avatars[id]
 end
 
 E.XrrSessionActive = true
-local sent = {}
+local sent, stops = {}, {}
 local handlers = {}
 E.xrr_script_event = {
     register = function(name, fn) handlers[name] = fn end,
-    send = function(name, target, args) sent[#sent + 1] = { name = name, target = target, args = args }; return true end,
+    send = function(name, target, args)
+        local out = args:match("^2|stop|") and stops or sent
+        out[#out + 1] = { name = name, target = target, args = args }
+        return true
+    end,
 }
 local callbacks = {}
 E.RegisterScriptCallback = function(name, fn) callbacks[name] = fn end
@@ -107,7 +114,7 @@ local V = E -- функции скрипта лежат в окружении
 local function reset_world()
     V.reset_all()
     for k in pairs(missing) do missing[k] = nil end
-    starts, sent = {}, {}
+    starts, sent, stops = {}, {}, {}
     sounds = {}
     E.XrrSessionActive = true
     E.db.actor._alive = true
@@ -143,6 +150,93 @@ do
     print(("%d целевых проверок gain, провалено %d"):format(total,failures))
     if os.getenv("TRIO_VOICE_GAIN_ONLY") == "1" then os.exit(failures==0 and 0 or 1) end
     reset_world() -- no playing source or state leaks into the existing checks
+end
+
+-- Native head-only lifecycle: same short line, helmet/no helmet, seated,
+-- sender cancellation, replacement and unavailable native animation.
+do
+    local key = "characters_voice\\human\\bandit_1\\fight\\attack\\attack_1"
+    local function wire(token) return "2|bandit_1|fight|" .. key .. "|" .. token end
+    local function speaker(netid, id, helmet, seated)
+        local obj = add_avatar(netid, id)
+        obj.helmet, obj.pose, obj.cycles = helmet, seated and "sit" or "stand", {}
+        function obj:play_cycle(name, mix)
+            assert(name == "head_talk_0" or name == "head_idle_0", "body animation forbidden")
+            assert(mix == true)
+            self.cycles[#self.cycles+1] = name
+        end
+        return obj
+    end
+    for _, helmet in ipairs({false, true}) do
+        reset_world(); V.on_game_start()
+        local obj = speaker("12345", 50, helmet, true)
+        V.handle_event(wire("100.1"), "12345")
+        check("native talk starts once seated; helmet="..tostring(helmet),
+            #starts==1 and starts[1].is_playing and #obj.cycles==1 and obj.cycles[1]=="head_talk_0" and obj.pose=="sit" and #sent==0)
+        V.tick(); clock=clock+5000; starts[1].is_playing=false; V.tick()
+        check("natural end resets only head; helmet="..tostring(helmet),
+            #obj.cycles==2 and obj.cycles[2]=="head_idle_0" and obj.pose=="sit" and not V.is_speaking(50))
+    end
+    reset_world();V.on_game_start()
+    local a=speaker("12345",50,false,false)
+    local b=speaker("777",51,true,true)
+    V.play("fight","bandit_1")
+    local outgoing=sent[1].args
+    V.handle_event(outgoing,"12345");V.handle_event(wire("200.2"),"host")
+    local peer_sound, other_sound=starts[2],starts[3]
+    callbacks.actor_on_before_death()
+    local cancellation=stops[1] and stops[1].args
+    check("real sender death emits cancellation token",cancellation and outgoing:sub(-#cancellation:sub(8))==cancellation:sub(8) and starts[1].stopped)
+    V.handle_event(cancellation,"unknown")
+    V.handle_event("2|stop|0.0","12345")
+    check("wrong sender/token cannot cancel speech",peer_sound.is_playing and other_sound.is_playing)
+    V.handle_event(cancellation,"12345")
+    check("sender cancellation stops exact remote head and sound only",peer_sound.stopped and a.cycles[2]=="head_idle_0" and other_sound.is_playing and #b.cycles==1)
+    V.handle_event(wire("300.3"),"12345")
+    V.handle_event(cancellation,"12345")
+    check("late stop cannot cancel next same recording",starts[4].is_playing and #a.cycles==3)
+    callbacks.session_cleanup()
+    check("cleanup restores head and stops all remote audio",a.cycles[4]=="head_idle_0" and b.cycles[2]=="head_idle_0" and starts[4].stopped and other_sound.stopped)
+    reset_world();V.on_game_start();a=speaker("12345",50,false,true)
+    V.handle_event(wire("400.4"),"12345")
+    avatar_of["12345"]=52;local replacement=speaker("12345",52,true,true)
+    V.tick()
+    check("avatar mapping replacement stops old head without animating new object",starts[1].stopped and a.cycles[2]=="head_idle_0" and #replacement.cycles==0)
+    reset_world();V.on_game_start();a=speaker("12345",50,false,true)
+    V.handle_event(wire("500.5"),"12345")
+    replacement=speaker("12345",50,true,true);V.tick()
+    check("reused object ID is never treated as old speaker",starts[1].stopped and #replacement.cycles==0)
+    reset_world();V.on_game_start();a=speaker("12345",50,false,true)
+    local real_lookup=E.level.object_by_id
+    E.level.object_by_id=function(id)
+        local target=real_lookup(id)
+        if not target then return nil end
+        return setmetatable({}, {__index=target,__eq=function()error("game_object has no __eq")end})
+    end
+    V.handle_event(wire("550.5"),"12345");V.tick();clock=clock+500;V.tick()
+    check("distinct wrappers of same engine spawn keep audio and head alive",starts[1].is_playing and not starts[1].stopped and #a.cycles==1)
+    starts[1].is_playing=false;clock=clock+5000;V.tick()
+    check("fresh live wrapper restores idle without game_object equality",a.cycles[2]=="head_idle_0" and not V.is_speaking(50))
+    E.level.object_by_id=real_lookup
+    reset_world();V.on_game_start();a=speaker("12345",50,false,true)
+    V.handle_event(wire("560.5"),"12345");a._alive=false;V.tick()
+    check("dead avatar is not called for idle",starts[1].stopped and #a.cycles==1)
+    reset_world();V.on_game_start();a=speaker("12345",50,true,true)
+    a.play_cycle=function()error("unsupported motion")end
+    V.handle_event(wire("600.6"),"12345")
+    check("failed native motion preserves one 3D source",#starts==1 and #sounds==1 and starts[1].is_playing and a.pose=="sit")
+    callbacks.session_cleanup()
+    check("failed idle is safe during cleanup",starts[1].stopped and not V.is_speaking(50))
+    reset_world();V.on_game_start();a=speaker("12345",50,false,true)
+    V.handle_event(wire("700.7"),"12345");V.tick()
+    starts[1].is_playing=false;clock=clock+500;V.tick()
+    check("early audio stop resets head",a.cycles[2]=="head_idle_0" and not V.is_speaking(50))
+    reset_world();V.on_game_start();a=speaker("12345",50,false,true)
+    V.handle_event(wire("800.8"),"12345");clock=clock+8000;V.tick()
+    check("audio safety timeout resets head",a.cycles[2]=="head_idle_0" and starts[1].stopped)
+    reset_world()
+    print(("%d head/gain checks, failed %d"):format(total, failures))
+    if os.getenv("TRIO_VOICE_HEAD_ONLY")=="1" then os.exit(failures==0 and 0 or 1) end
 end
 
 -- ---------------------------------------------------------------- каталог
@@ -185,7 +279,7 @@ check("play: ровно один старт", #starts == 1 and starts[1].kind ==
 local key = starts[1] and starts[1].key
 check("ключ из каталога голоса", key and key:find("^characters_voice\\human\\stalker_2\\talk\\jokes\\joke_%d+$") ~= nil, key)
 check("в сеть ровно одно событие с тем же ключом", #sent == 1 and sent[1].name == "trio:voice" and sent[1].target == nil
-    and sent[1].args == table.concat({ "1", "stalker_2", "joke", key }, "|"), sent[1] and sent[1].args)
+    and sent[1].args:match("^(2|stalker_2|joke|.-)|[%d%.]+$") == table.concat({ "2", "stalker_2", "joke", key }, "|"), sent[1] and sent[1].args)
 check("is_busy во время фразы", V.is_busy() == true)
 local ok2, why2 = V.play("fight", "stalker_2")
 check("повторный play -> false,busy", ok2 == false and why2 == "busy" and #starts == 1 and #sent == 1, why2)
@@ -232,7 +326,7 @@ for _ = 1, 200 do
     reset_world()
     V.play("story", "auto")
     local a = sent[1] and sent[1].args
-    if a and a:match("|story_3$") then story_id = "story_3"; break end
+    if a and a:match("|story_3|[%d%.]+$") then story_id = "story_3"; break end
 end
 check("story: найдена история из двух частей", story_id == "story_3")
 if story_id then

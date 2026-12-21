@@ -1,17 +1,17 @@
 --[[
-  YaruncleAddons: круг голосовых реплик (клавиша O). Каталог, выбор, звук, блокировка, сеть.
+  YaruncleAddons: круг голосовых реплик (клавиша MCM, по умолчанию C). Каталог, выбор, звук, блокировка, сеть.
 
   Интерфейс для UI (trio_voice_wheel / trio_voice_mcm только вызывают):
     CATEGORIES, list_voices(), resolve_voice(id), has_category(id, cat), is_busy(), play(cat, id)
 
   Каталог: trio_voice_manifest.script. RU-оригиналы устанавливаются локально, аудио не поставляется.
-  Сеть: событие xrr_script_event "trio:voice", аргументы "1|<голос>|<категория>|<ключ>".
+  Сеть: событие xrr_script_event "trio:voice", v2 "2|<голос>|<категория>|<ключ>|<token>", отмена "2|stop|<token>"; приём v1 сохранён.
 ]]
 
 CATEGORIES = { "fight", "post_combat", "hello", "conversation", "music_positive", "music_negative", "joke_positive", "joke_negative", "thanks", "joke", "story" }
 
 local EVT        = "trio:voice"
-local PROTO      = "1"
+local PROTO      = "2"
 local GRACE_MS   = 400      -- раньше этого playing()==false не считается концом (звук мог ещё не встать)
 local TAIL_MS    = 2000     -- запас сверх length(), после которого зависший playing() не держит блокировку
 local MAX_PART_MS = 300000  -- предел одной части, если length() неизвестна
@@ -29,6 +29,7 @@ local last_pick = {}   -- "голос/категория" -> последний 
 local state            -- собственная реплика: единственная
 local remote = {}      -- sender (строка) -> реплика другого игрока
 local next_tick = 0
+local phrase_seq = 0
 
 local function log(fmt, ...)
     local ok, msg = pcall(string.format, fmt, ...)
@@ -230,10 +231,18 @@ local function part_finished(st, now)
     return true, ok and st.was_playing == true and st.len ~= nil and elapsed >= st.len - 250
 end
 
+-- A token scopes cancellation to this sender's exact phrase, even if the same
+-- recording is selected again. Legacy v1 lines still play but have no token.
+local function send_stop(st)
+    if not st.token or not _G.XrrSessionActive then return end
+    pcall(function() xrr_script_event.send(EVT, nil, PROTO .. "|stop|" .. st.token) end)
+end
+
 local function cancel_local(reason)
     local st = state
     if not st then return end
     state = nil
+    send_stop(st)
     stop_snd(st.snd)
     log("local phrase cancelled (%s): %s", tostring(reason), tostring(st.parts[st.idx]))
 end
@@ -250,6 +259,7 @@ local function poll_local()
     st.snd = nil
     st.idx = st.idx + 1
     if st.idx > #st.parts then
+        if not natural then send_stop(st) end
         state = nil
         if natural and st.category == "joke" and trio_voice_reactions then
             local ok, err = pcall(trio_voice_reactions.voice_finished, a)
@@ -259,7 +269,7 @@ local function poll_local()
     end
     if not start_local_part(st) then
         log("chain broken at part %d of %s", st.idx, tostring(st.id))
-        state = nil
+        cancel_local("chain broken")
     end
 end
 
@@ -301,10 +311,10 @@ local function pick(list, memo)
     return pool[math.random(#pool)]
 end
 
-local function send_event(vid, category, key)
+local function send_event(vid, category, key, token)
     if not _G.XrrSessionActive then return false end
     local ok, sent = pcall(function()
-        return xrr_script_event.send(EVT, nil, table.concat({ PROTO, vid, category, key }, "|"))
+        return xrr_script_event.send(EVT, nil, table.concat({ PROTO, vid, category, key, token }, "|"))
     end)
     if not ok then log("send failed: %s", tostring(sent)) end
     return ok and sent
@@ -333,7 +343,9 @@ function play(category, id)
         if start_local_part(st) then
             last_pick[memo] = choice
             state = st
-            local sent = send_event(vid, category, choice)
+            phrase_seq = phrase_seq + 1
+            st.token = tostring(time_global()) .. "." .. tostring(phrase_seq)
+            local sent = send_event(vid, category, choice, st.token)
             log("start local voice=%s category=%s key=%s sent=%s", vid, category, choice, tostring(sent))
             return true
         end
@@ -368,15 +380,48 @@ local function find_speaker(sender)
     return nil
 end
 
+-- Stock motions are on the head partition: never request a body/pose cycle.
+-- Unsupported models/APIs must leave the already-started audio alone.
+-- game_object wrappers have no __eq. Capture the engine spawn name, never
+-- retain a wrapper for later native calls (the old object may be destroyed).
+local function spawn_name(obj)
+    local ok, name = pcall(function() return obj:name() end)
+    if ok and type(name) == "string" and name ~= "" then return name end
+end
+
+local function current_avatar(r)
+    local obj = level.object_by_id(r.obj_id)
+    if not obj or obj:id() ~= r.obj_id then return nil end
+    if r.spawn_name and spawn_name(obj) ~= r.spawn_name then return nil end
+    return obj
+end
+
+local function stop_head(r)
+    if not r.head_active then return end
+    r.head_active = false
+    pcall(function()
+        local obj = current_avatar(r)
+        if obj and obj:alive() then obj:play_cycle("head_idle_0", true) end
+    end)
+end
+
+local function start_head(r, obj)
+    local ok = pcall(function() obj:play_cycle("head_talk_0", true) end)
+    -- A native call can fail after changing the head: still attempt idle cleanup.
+    r.head_active = true
+    if not ok then log("native head talk unavailable; keeping remote audio") end
+end
+
 local function stop_remote(sender)
     local r = remote[sender]
     if not r then return end
     remote[sender] = nil
+    stop_head(r)
     stop_snd(r.snd)
 end
 
 local function start_remote_part(r)
-    local obj = level.object_by_id(r.obj_id)
+    local obj = current_avatar(r)
     if not obj or not obj:alive() then return false end
     local snd = make_sound(r.parts[r.idx])
     if not snd then return false end
@@ -404,18 +449,23 @@ local function start_remote_part(r)
     local len = sound_len_ms(snd)
     r.snd, r.t0, r.len, r.was_playing = snd, time_global(), len, false
     r.max = len and (len + TAIL_MS) or MAX_PART_MS
+    start_head(r, obj)
     return true
 end
 
 local function poll_remote(sender, r)
-    local obj = level.object_by_id(r.obj_id)
-    if not obj or not obj:alive() then return stop_remote(sender) end
+    local obj = current_avatar(r)
+    local mapped = find_speaker(sender)
+    if not obj or not obj:alive() or not mapped or mapped:id() ~= r.obj_id then
+        return stop_remote(sender)
+    end
     local now = time_global()
     local finished, natural = part_finished(r, now)
     if not finished then
         pcall(function() r.snd:set_position(obj:position()) end)
         return
     end
+    stop_head(r)
     stop_snd(r.snd)
     r.snd = nil
     r.idx = r.idx + 1
@@ -430,8 +480,18 @@ end
 
 -- Нет ни повторного random, ни ретрансляции: ключ уже выбран говорящим.
 local function on_event(args, sender)
-    local ver, vid, category, key = tostring(args):match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)$")
-    if ver ~= PROTO then
+    sender = tostring(sender)
+    local cancelled = tostring(args):match("^2|stop|([%d%.]+)$")
+    if cancelled then
+        local r = remote[sender]
+        if r and r.token == cancelled then stop_remote(sender) end
+        return
+    end
+    local ver, vid, category, key, token = tostring(args):match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([%d%.]+)$")
+    if not ver then
+        ver, vid, category, key = tostring(args):match("^(1)|([^|]*)|([^|]*)|([^|]*)$")
+    end
+    if ver ~= PROTO and ver ~= "1" then
         log("drop event from %s: bad format/version", tostring(sender))
         return
     end
@@ -454,7 +514,7 @@ local function on_event(args, sender)
     local obj = find_speaker(sender)
     local previous = remote[sender]
     if previous then
-        if not obj or previous.obj_id ~= obj:id() then
+        if not obj or previous.obj_id ~= obj:id() or not current_avatar(previous) then
             stop_remote(sender) -- departed/replaced avatar cannot own the new phrase
         else
             poll_remote(sender, previous) -- account for a real end before the next event
@@ -465,7 +525,7 @@ local function on_event(args, sender)
         log("drop event from %s: speaker avatar not found (other level or out of range)", sender)
         return
     end
-    local r = { parts = parts, idx = 1, obj_id = obj:id(), key = key, category = category }
+    local r = { parts = parts, idx = 1, obj_id = obj:id(), spawn_name = spawn_name(obj), key = key, category = category, token = token }
     if start_remote_part(r) then
         remote[sender] = r
         log("start remote voice=%s category=%s key=%s", vid, category, key)
