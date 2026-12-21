@@ -25,7 +25,7 @@ local function skip_own_aggregation(obj,npc)
     local tx=w._bench_tx
     local r=tx and tx.waiting
     local actor=db.actor
-    if not tx or not r or not actor or not actor:alive() or not w:IsShown()
+    if not tx or not r or not actor or not actor:alive() or not (w:IsShown() or (tx and tx.disassemble and w.owner:IsShown() and w._bench_ui.disassembly_open))
         or actor:id()~=tx.actor or stash(w)~=tx.stash or level.name()~=tx.level
         or role()~=tx.role or not tx.role or time_continual()>=tx.deadline then return false end
     local parent=obj:parent()
@@ -44,6 +44,7 @@ local function notice(w,reason)
     if reason then w.btn_craft:Enable(false) end
     if reason=="spent_selection" and w.info_text then w.info_text:SetText(trio_bench_craft_ui.spent_hint(w)) end
     trio_bench_craft_ui.paint(w)
+    if trio_bench_craft_ui.disassembly_error then trio_bench_craft_ui.disassembly_error(w,reason) end
 end
 local function toolkit_snapshot(w)
     local inv=trio_bench_craft_logic.scan(stash(w))
@@ -201,7 +202,7 @@ local function tool_ready(w,recipe,inv)
 end
 local function advance(w,tx)
     if tx.aggregation_error then return false,"changed" end
-    if not w:IsShown() or not db.actor or not db.actor:alive() or db.actor:id()~=tx.actor
+    if not (w:IsShown() or (tx.disassemble and w.owner:IsShown() and w._bench_ui.disassembly_open)) or not db.actor or not db.actor:alive() or db.actor:id()~=tx.actor
         or stash(w)~=tx.stash or level.name()~=tx.level or role()~=tx.role or not tx.role then return false,"cancelled" end
     local now=time_continual()
     if not tx.disassemble then
@@ -240,7 +241,20 @@ local function advance(w,tx)
     -- Revalidate the entire pinned batch in the same frame as all debits.
     valid,reason=trio_bench_craft_logic.validate(trio_bench_craft_logic.scan(tx.stash),tx.plan,tx.moved)
     if not valid then return false,reason end
-    if tx.disassemble then return peer_call(commit_disassemble,w) end
+    if tx.disassemble then
+        -- TAKE changes ownership, never the selected stamps or tool ID. Check
+        -- native suitability again immediately before entering the native gate.
+        local function moved_row(r)
+            local copy={};for k,v in pairs(r) do copy[k]=v end
+            if tx.moved[r.id] then copy.owner=tx.actor;copy.access=nil end
+            return copy
+        end
+        local row={item=moved_row(tx.target),tool=moved_row(tx.tool)}
+        row.tools={row.tool}
+        local ready,why=trio_bench_craft_logic.validate_salvage(trio_bench_craft_logic.scan(tx.stash),row,tx.tool.id,tx.material)
+        if not ready then return false,why=='tool' and 'salvage_tool' or why end
+        return peer_call(commit_disassemble,w)
+    end
     return peer_call(commit_craft,w)
 end
 local function poll(w)
@@ -253,13 +267,15 @@ local function poll(w)
     if ok==nil then return end
     clear_tx(w)
     if not ok then
+        if tx.disassemble and tx.requested then w._bench_ui.disassembly_changed=true end
         -- Items already taken remain intact in the actor's bag. No resource
         -- debit occurs on a failed validation and no other ID is substituted.
         notice(w,(tx.charged or (tx.released or 0)>0) and "partial_error" or reason or "changed")
         if tx.requested and not tx.charged and (tx.released or 0)==0 then news_manager.send_tip(db.actor,game.translate_string("st_trio_craft_moved"),nil,"swiss_knife",6000) end
     elseif tx.disassemble then
-        notice(w,"native_gates")
-        w._bench_ui.breakdown:Enable(false)
+        notice(w,nil)
+        if w._bench_ui.disassembly_open then w._bench_ui.disassembly:busy(true)
+        elseif w._bench_ui.breakdown then w._bench_ui.breakdown:Enable(false) end
         w._bench_recheck=time_continual()+3400
     else
         -- A successful own debit invalidates the input stamps, not the user's
@@ -286,6 +302,7 @@ local function begin(w,plan,extra)
     w._bench_tx=tx
     w.btn_craft:Enable(false)
     trio_bench_craft_ui.paint(w)
+    if tx.disassemble and w._bench_ui.disassembly_open then w._bench_ui.disassembly:busy(true) end
     poll(w)
 end
 local function craft(w)
@@ -297,9 +314,13 @@ local function craft(w)
     begin(w,p)
 end
 function disassemble(w,row)
-    if w._bench_tx then return end
-    local costs={{item=row.tool},{item=row.item}}
-    begin(w,{cost=costs,stash=stash(w)}, {disassemble=true,target=row.item,tool=row.tool})
+    if w._bench_tx or w._bench_recheck or not row or not row.tool then return end
+    local s=w._bench_ui
+    local material=s.row and w._bench_recipe and w._bench_recipe[s.row][1]
+    local ok,fresh=trio_bench_craft_logic.validate_salvage(trio_bench_craft_logic.scan(stash(w)),row,row.tool.id,material)
+    if not ok then return notice(w,fresh=='tool' and 'salvage_tool' or fresh) end
+    local costs={{item=fresh.tool},{item=fresh.item}}
+    begin(w,{cost=costs,stash=stash(w)}, {disassemble=true,target=fresh.item,tool=fresh.tool,material=material})
 end
 function on_game_start()
     waiting=setmetatable({},{__mode="v"}) -- save/load cannot retain a pending take
@@ -319,6 +340,46 @@ function on_game_start()
             printf("![YaruncleAddons craft] TAKE exclusion failed: %s",tostring(skip))
         end
         return aggregate(obj,npc,...)
+    end
+    local owner_cls=ui_workshop.UIWorkshop
+    if owner_cls then
+        local init_owner=owner_cls.InitCallBacks
+        local update_owner=owner_cls.Update or CUIScriptWnd.Update
+        local keyboard_owner=owner_cls.OnKeyboard or CUIScriptWnd.OnKeyboard
+        local close_owner=owner_cls.Close
+        function owner_cls:InitCallBacks(...)
+            init_owner(self,...);trio_bench_craft_ui.attach_disassembly(self)
+        end
+        function owner_cls:Update(...)
+            local w=self.dlg_craft;local s=w and w._bench_ui
+            if s and s.disassembly_open then
+                w:Update()
+                trio_bench_craft_ui.hide_background(w)
+                if self.upgr_info then self.upgr_info:Update();self.upgr_info:Show(false) end
+                if trio_nearby_equipped then trio_nearby_equipped.update(self) end
+                return CUIScriptWnd.Update(self)
+            end
+            return update_owner(self,...)
+        end
+        function owner_cls:OnKeyboard(dik,action)
+            local w=self.dlg_craft;local s=w and w._bench_ui
+            if s and s.disassembly_open then
+                if dik==DIK_keys.DIK_ESCAPE and action==ui_events.WINDOW_KEY_PRESSED then
+                    if not w._bench_tx and not w._bench_recheck then trio_bench_craft_ui.close_disassembly(w) end
+                    return true
+                end
+                CUIScriptWnd.OnKeyboard(self,dik,action);return true
+            end
+            return keyboard_owner(self,dik,action)
+        end
+        function owner_cls:Close(...)
+            local w=self.dlg_craft
+            if w then
+                clear_tx(w);w._bench_recheck,w._bench_break_target=nil,nil
+                trio_bench_craft_ui.close_disassembly(w,true)
+            end
+            return close_owner(self,...)
+        end
     end
     local cls=ui_workshop.UIWorkshopCraft
     -- Script namespaces have separate environments in X-Ray. A missing saved
@@ -357,12 +418,12 @@ function on_game_start()
             self._bench_recheck=nil
             local s=self._bench_ui
             refresh(self)
-            if s.open then
+            if s.disassembly_open then
                 local target=self._bench_break_target
                 local current=target and trio_bench_craft_logic.scan(stash(self)).items[target.id]
                 local spent=target and (not current or current.rounds~=target.rounds or current.uses~=target.uses)
-                if spent then trio_bench_craft_ui.close(self)
-                else trio_bench_craft_ui.open(self,s.row,s.disassemble,s.ammo_only) end
+                trio_bench_craft_ui.refresh_disassembly(self,true)
+                trio_bench_craft_ui.disassembly_error(self,not spent and "breakdown_unfinished" or nil)
             end
             self._bench_break_target=nil
         end

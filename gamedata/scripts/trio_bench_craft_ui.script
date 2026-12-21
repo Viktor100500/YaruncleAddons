@@ -41,14 +41,15 @@ local function enable_native(w,value)
     block(w.list_menu); block(w.btn_back); block(w.btn_craft)
     for _,cc in pairs(w.CC) do block(cc.prof) end
     for _,button in ipairs(s.hit) do block(button) end
-    block(s.salvage)
-    local nav=w.owner.trio_button
-    if nav then
-        s.native_shown=s.native_shown or {}
-        if s.native_shown[nav]==nil then s.native_shown[nav]=nav:IsShown() end
-        nav:Show(false)
+    for _,name in ipairs({'trio_button','trio_disassembly_nav'}) do
+        local nav=w.owner[name]
+        if nav then
+            s.native_shown=s.native_shown or {}
+            if s.native_shown[nav]==nil then s.native_shown[nav]=nav:IsShown() end
+            nav:Show(false)
+        end
     end
-    for _,name in ipairs({"btn_tab_state","btn_tab_repair","btn_tab_upgrade","btn_tab_craft","trio_button"}) do block(w.owner[name]) end
+    for _,name in ipairs({"btn_tab_state","btn_tab_repair","btn_tab_upgrade","btn_tab_craft","trio_button","trio_disassembly_nav"}) do block(w.owner[name]) end
 end
 -- Only the workshop's background tooltip is suppressed. Window-owned details
 -- and any tooltip created by the active window keep their normal lifecycle.
@@ -61,23 +62,6 @@ local function activate(s,view)
     if s.panel then s.panel:Show(false) end
     s.panel=view.panel
     for _,key in ipairs(panel_keys) do s[key]=view[key] end
-end
--- Existing disassembly layout, with its own controls and behavior.
-local function make_sources(w,s)
-    local xml=s.xml
-    local v={panel=CUIScriptWnd()}
-    xml:InitWindow("panel",0,v.panel); w:AttachChild(v.panel)
-    xml:InitStatic("background",v.panel)
-    for _,key in ipairs({"title","preview_panel","candidate","detail"}) do v[key]=xml:InitTextWnd(key,v.panel) end
-    v.list=xml:InitListBox("list",v.panel); v.list:ShowSelectedItem(true)
-    v.breakdown=xml:Init3tButton("breakdown",v.panel)
-    v.back=xml:Init3tButton("back",v.panel)
-    for _,key in ipairs({"list","breakdown","back"}) do w:Register(v[key],"bench_sources_"..key) end
-    w:AddCallback("bench_sources_list",ui_events.LIST_ITEM_CLICKED,function() detail(w) end,w)
-    w:AddCallback("bench_sources_breakdown",ui_events.BUTTON_CLICKED,function() breakdown(w) end,w)
-    w:AddCallback("bench_sources_back",ui_events.BUTTON_CLICKED,function() close(w) end,w)
-    v.panel:Show(false)
-    return v
 end
 -- A separate, simple instance picker; no disassembly controls or instructions.
 local function make_instances(w,s)
@@ -131,9 +115,6 @@ function init(w)
     local xml=CScriptXmlInit(); xml:ParseFile("trio_bench_craft.xml")
     local s={xml=xml,hit={},component={}}; w._bench_ui=s
     s.preview=xml:InitTextWnd("preview",w)
-    s.salvage=xml:Init3tButton("salvage",w)
-    w:Register(s.salvage,"bench_salvage")
-    w:AddCallback("bench_salvage",ui_events.BUTTON_CLICKED,function() open(w,nil,true,true) end,w)
     for n=1,4 do
         local b=xml:Init3tButton("hit",w); s.hit[n]=b
         b:SetWndPos(w.itm_b[n]:GetWndPos())
@@ -147,9 +128,8 @@ function init(w)
         w:AddCallback("bench_component_"..n,ui_events.BUTTON_CLICKED,s.component[n],w)
         b:Show(false)
     end
-    -- Two independent screen instances; no mode switch between selection and
-    -- disassembly. The latter keeps the existing disassembly UI and behavior.
-    s.views={instances=make_instances(w,s),sources=make_sources(w,s)}
+    -- Instance selection remains independent of the workshop-owned disassembly page.
+    s.views={instances=make_instances(w,s)}
     activate(s,s.views.instances)
     s.menu=CUIScriptWnd(); xml:InitWindow("ingredient_menu",0,s.menu); w:AttachChild(s.menu)
     xml:InitStatic("ingredient_background",s.menu)
@@ -209,6 +189,7 @@ end
 function close(w,defer_enable)
     local s=w._bench_ui
     if not s then return end
+    if s.disassembly_open then return close_disassembly(w) end
     s.panel:Show(false); if s.menu then s.menu:Show(false) end
     s.open,s.context_open=false,false
     hide_background(w)
@@ -217,33 +198,26 @@ function close(w,defer_enable)
     enable_native(w,true)
     w.btn_craft:Enable(w._bench_plan~=nil and not w._bench_plan.missing and not w._bench_reason and w.craft_allow_r and not w._bench_tx and not w._bench_done or false)
 end
-function open(w,n,disassemble,ammo_only)
+function open(w,n,disassemble)
     if w._bench_tx then return end
+    if disassemble then return open_disassembly(w,n) end
     local s=w._bench_ui
     local recipe=w._bench_recipe
     if n and (not recipe or not recipe[n]) then return end
-    if n and not disassemble and not can_choose(w,n) then return end
+    if n and not can_choose(w,n) then return end
     hide_background(w)
     if s.menu then s.menu:Show(false) end
     s.context_open=false
-    if s.views then activate(s,disassemble and s.views.sources or s.views.instances) end
-    s.row,s.disassemble,s.open,s.ammo_only=n,disassemble,true,ammo_only
+    if s.views then activate(s,s.views.instances) end
+    s.row,s.disassemble,s.open=n,false,true
     w._bench_inv=trio_bench_craft_logic.scan(w.stashId or w.owner.stashId)
     local sec=n and recipe[n][1]
-    s.rows=disassemble and trio_bench_craft_logic.salvage(w._bench_inv,sec)
-        or trio_bench_craft_logic.candidates(w._bench_inv,sec,recipe.sec)
-    if ammo_only then
-        local ammo={}
-        for _,r in ipairs(s.rows) do if IsItem("ammo",r.item.sec) then ammo[#ammo+1]=r end end
-        s.rows=ammo
-    end
+    s.rows=trio_bench_craft_logic.candidates(w._bench_inv,sec,recipe.sec)
     s.list:RemoveAll()
     for i,r in ipairs(s.rows) do
         local item=r.item or r
         local label=ui_item.get_sec_name(item.sec).." | "..state(item).." | #"..item.id.."\\n"..item.source
-        if not disassemble then
-            for _,pin in ipairs((w._bench_pins or {})[n] or {}) do if pin.id==item.id then label="[*] "..label end end
-        end
+        for _,pin in ipairs((w._bench_pins or {})[n] or {}) do if pin.id==item.id then label="[*] "..label end end
         local entry=ui_workshop.list_element(i,label)
         entry:SetWndSize(vector2():set(710,44))
         entry:SetTextColor(GetARGB(255,225,225,216))
@@ -251,12 +225,11 @@ function open(w,n,disassemble,ammo_only)
         entry.text:SetWndSize(vector2():set(700,44)); entry.text:SetWndRect(Frect():set(0,0,700,44))
         s.list:AddExistingItem(entry)
     end
-    s.title:SetText(tr(disassemble and "sources" or "instances")..(sec and ": "..ui_item.get_sec_name(sec) or ""))
-    s.detail:SetText(#s.rows==0 and tr("empty") or tr(disassemble and "select_source" or "select_instance"))
+    s.title:SetText(tr("instances")..(sec and ": "..ui_item.get_sec_name(sec) or ""))
+    s.detail:SetText(#s.rows==0 and tr("empty") or tr("select_instance"))
     if s.choose then s.choose:Enable(false) end
-    if s.breakdown then s.breakdown:Enable(false) end
     s.preview_panel:SetText(w._bench_reselect and spent_hint(w) or tr("current_plan").." "..preview_text(w))
-    s.candidate:SetText(disassemble and "" or tr("candidate_hint"))
+    s.candidate:SetText(tr("candidate_hint"))
     s.panel:Show(true); enable_native(w,false)
 end
 function detail(w)
@@ -264,28 +237,16 @@ function detail(w)
     local selected=s.list:GetSelectedItem()
     local r=selected and s.rows[selected.idx]
     if s.choose then s.choose:Enable(r~=nil and not w._bench_tx) end
-    if s.breakdown then s.breakdown:Enable(r~=nil and r.tool~=nil and not w._bench_tx) end
     if not r then return end
-    if not s.disassemble then
-        local pins={}
-        for n,rows in pairs(w._bench_pins) do pins[n]=rows end
-        local keep=choice(w,r); pins[s.row]=keep
-        for n in pairs(w._bench_reselect or {}) do
-            if n~=s.row then s.candidate:SetText(spent_hint(w));s.detail:SetText(describe(r));return end
-        end
-        local p,reason=trio_bench_craft_logic.plan(w._bench_inv,w._bench_recipe,pins)
-        s.candidate:SetText(tr("candidate_plan").." "..(p and preview_text(w,p) or tr(reason or "changed")))
-        s.detail:SetText(describe(r).."\\n"..tr("select_instance")); return
+    local pins={}
+    for n,rows in pairs(w._bench_pins) do pins[n]=rows end
+    local keep=choice(w,r); pins[s.row]=keep
+    for n in pairs(w._bench_reselect or {}) do
+        if n~=s.row then s.candidate:SetText(spent_hint(w));s.detail:SetText(describe(r));return end
     end
-    local text=describe(r.item).."\\n"..tr("tool")..": "..(r.tool and describe(r.tool) or tr("no_tool")).."\\n"..tr(r.rate and "outputs_per_round" or "outputs")..": "
-    local out={}
-    for _,part in ipairs(r.outputs) do out[#out+1]=ui_item.get_sec_name(part.sec).." x"..part.amount end
-    text=text..table.concat(out,", ")
-    if r.rate then text=text.."\\n"..tr("salvage").." "..string.format("%.0f%%",r.rate*100) end
-    if r.random then text=text.."\\n"..tr("random_outputs") end
-    text=text.."\\n"..tr("native_gates")
-    if dit_mcm and ui_options.get("control/general/disassembly_warning") then text=text.."\\n"..tr("dit_key") end
-    s.detail:SetText(text)
+    local p,reason=trio_bench_craft_logic.plan(w._bench_inv,w._bench_recipe,pins)
+    s.candidate:SetText(tr("candidate_plan").." "..(p and preview_text(w,p) or tr(reason or "changed")))
+    s.detail:SetText(describe(r).."\\n"..tr("select_instance")); return
 end
 function choose(w)
     local s=w._bench_ui
@@ -303,14 +264,100 @@ function choose(w)
     zzzzzzzzzz_trio_bench_craft.refresh(w)
     close(w)
 end
-function breakdown(w)
-    local s=w._bench_ui
-    local selected=s.list:GetSelectedItem()
-    local row=selected and s.rows[selected.idx]
-    if not s.disassemble or not row or not row.tool or w._bench_tx then return end
-    zzzzzzzzzz_trio_bench_craft.disassemble(w,row)
-end
 function reset(w)
     if w._bench_ui then close(w); w._bench_ui.preview:SetText("") end
     w._bench_pins,w._bench_plan,w._bench_recipe,w._bench_reason,w._bench_tx,w._bench_recheck={}
+end
+
+-- The physical workshop owns this page, so no recipe or visible craft tab is
+-- required. Keep the existing page and recipe alive underneath it.
+function refresh_disassembly(w,changed)
+    local s=w._bench_ui
+    if not s or not s.disassembly_open then return end
+    if changed then s.disassembly_changed=true end
+    local inv=trio_bench_craft_logic.scan(w.stashId or w.owner.stashId)
+    local recipe=w._bench_recipe
+    local sec=s.row and recipe and recipe[s.row] and recipe[s.row][1]
+    local rows=trio_bench_craft_logic.salvage(inv,sec)
+    if trio_nearby_equipped then
+        local filtered={}
+        for _,row in ipairs(rows) do
+            if trio_nearby_equipped.filter(w.owner,level.object_by_id(row.item.id)) then filtered[#filtered+1]=row end
+        end
+        rows=filtered
+    end
+    local context
+    if sec then
+        local count=0
+        for _,r in pairs(inv.items) do if r.sec==sec then count=count+(r.rounds or r.uses or 1) end end
+        context={recipe=ui_item.get_sec_name(recipe.sec),material=ui_item.get_sec_name(sec),missing=math.max(0,recipe[s.row][2]*(IsItem("ammo",sec) or 1)-count)}
+    end
+    s.disassembly:open(rows,context)
+end
+function open_disassembly(w,n)
+    local owner=w.owner
+    if owner.trio_standalone or w._bench_tx or owner.trio_tx
+        or (owner.trio_panel and owner.trio_panel.pending)
+        or (owner.dlg_repair and owner.dlg_repair._trio_native_tx)
+        or (owner.dlg_upgrade and owner.dlg_upgrade._trio_native_tx) then return end
+    local s=w._bench_ui
+    if n and not (w._bench_recipe and w._bench_recipe[n]) then return end
+    if not s.disassembly then attach_disassembly(owner) end
+    if not s.disassembly or s.disassembly_open then return end
+    close(w)
+    s.row,s.disassemble,s.open,s.disassembly_open=n,true,true,true
+    s.disassembly_changed=false
+    s.saved_pages={}
+    for _,page in pairs({owner.dlg_state,owner.dlg_repair,owner.dlg_upgrade,owner.dlg_craft,owner.trio_panel,owner.info_ico}) do
+        s.saved_pages[page]=page:IsShown();page:Show(false)
+    end
+    if owner.cap_tab then owner.cap_tab:Show(false) end
+    enable_native(w,false)
+    if owner.trio_disassembly_nav then owner.trio_disassembly_nav:Enable(false) end
+    hide_background(w)
+    refresh_disassembly(w)
+    if trio_nearby_equipped then trio_nearby_equipped.update(owner) end
+end
+function close_disassembly(w,discard)
+    local s=w._bench_ui
+    if not s or not s.disassembly_open then return end
+    s.disassembly:close()
+    s.open,s.disassembly_open,s.disassemble=false,false,false
+    local saved=s.saved_pages or {}
+    for page,shown in pairs(saved) do page:Show(not discard and shown or false) end
+    s.saved_pages=nil
+    if w.owner.cap_tab then w.owner.cap_tab:Show(false) end
+    enable_native(w,true)
+    if w.owner.trio_disassembly_nav then w.owner.trio_disassembly_nav:Enable(true) end
+    hide_background(w)
+    if not discard then
+        if s.disassembly_changed then
+            for _,page in pairs({w.owner.dlg_repair,w.owner.dlg_upgrade}) do
+                if saved[page] then page:Reset() end
+            end
+        end
+        zzzzzzzzzz_trio_bench_craft.refresh(w)
+        if w.owner.trio_active and w.owner.trio_panel then w.owner.trio_panel:refresh(false) end
+    end
+end
+function disassembly_error(w,reason)
+    local s=w._bench_ui
+    if s and s.disassembly_open then
+        s.disassembly:busy(false)
+        s.disassembly:error(reason and tr(reason) or '')
+    end
+end
+function attach_disassembly(owner)
+    if owner.trio_standalone or not owner.dlg_craft then return end
+    local w=owner.dlg_craft;local s=w._bench_ui
+    if s.disassembly then return end
+    s.disassembly=trio_bench_disassembly.create(owner,function(row)
+        zzzzzzzzzz_trio_bench_craft.disassemble(w,row)
+    end,function() if not w._bench_tx and not w._bench_recheck then close_disassembly(w) end end)
+    local xml=CScriptXmlInit();xml:ParseFile('trio_bench_disassembly.xml')
+    owner.trio_disassembly_nav=xml:Init3tButton('nav',owner.dialog)
+    owner:Register(owner.trio_disassembly_nav,'trio_disassembly_nav')
+    owner:AddCallback('trio_disassembly_nav',ui_events.BUTTON_CLICKED,function() open_disassembly(w) end,owner)
+    -- The stock caption at x581 overlaps the new navigation.
+    if owner.cap_tab then owner.cap_tab:Show(false) end
 end

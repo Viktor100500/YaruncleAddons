@@ -102,4 +102,6 @@
   <string id="st_trio_craft_favorite_remove"><text>Убрать из избранного</text></string>
   <string id="st_trio_craft_favorite_unavailable"><text>Избранное недоступно</text></string>
   <string id="st_trio_craft_cancel"><text>Отмена</text></string>
+  <string id="st_trio_craft_salvage_tool"><text>Выбранный инструмент больше недоступен или не подходит.</text></string>
+  <string id="st_trio_craft_breakdown_unfinished"><text>Разборка не выполнена. Проверьте штатное предупреждение.</text></string>
 </string_table>

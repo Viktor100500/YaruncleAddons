@@ -1,6 +1,7 @@
 -- Regression tests of shipped planner + its one Craft hook + active GAMMA Craft.
--- Run: luajit tests/bench_craft.lua [absolute project root]
-local root=assert(arg[1], 'Usage: luajit tests/bench_craft.lua <GAMMA root>')
+-- Run from the repository root: luajit tests/bench_craft.lua <scripts-dir>
+-- scripts-dir contains the deployed native scripts; shipped scripts load from this checkout.
+local scripts=assert(arg[1], 'Usage: luajit tests/bench_craft.lua <scripts-dir>')..'/'
 local work='gamedata/scripts/'
 local function noop() end
 local function env(path)
@@ -59,7 +60,7 @@ function alife_create_item(sec,owner,data) outputs[#outputs+1]={sec=sec,owner=ow
 game={translate_string=function(s) return s end}
 zz_item_artefact={arti_min_eff=20,arti_max_eff=90}
 ui_mcm={get=function() return true end}
-ui_workshop={workshop_toolkits={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'},UIWorkshopCraft={InitControls=noop,On_CC_Mouse1=noop,Reset=noop,ListItems=noop,Update=noop,OnKeyboard=noop,Close=noop},UIWorkshopRepair={},UIWorkshopUpgrade={}}
+ui_workshop={UIWorkshop={InitCallBacks=noop,Update=function(self) self.native_updates=(self.native_updates or 0)+1 end,OnKeyboard=function(self) self.native_keys=(self.native_keys or 0)+1 end,Close=function(self) self.closed=true end},workshop_toolkits={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'},UIWorkshopCraft={InitControls=noop,On_CC_Mouse1=noop,Reset=noop,ListItems=noop,Update=noop,OnKeyboard=noop,Close=noop},UIWorkshopRepair={},UIWorkshopUpgrade={}}
 CreateTimeEvent=noop; random_number=function() return 1 end
 game_statistics={increment_statistic=noop}; game_achievements={has_achievement=function() return false end}
 actor_effects={play_item_fx=noop}; news_manager={send_tip=noop}
@@ -72,15 +73,15 @@ function printf() end
 trio_service_logic=env(work..'trio_service_logic.script')
 trio_bench_craft_logic=env(work..'trio_bench_craft_logic.script')
 trio_bench_craft_ui={paint=noop,close=noop,reset=noop,hide_background=noop}
-local gar=env(root..'/GAMMA/mods/471- Craft From Stashes - tetrider/gamedata/scripts/zz_ui_workshop_keep_crafting_window_open.script')
-craft_use_low_cond=env(root..'/GAMMA/mods/Serious Workshop optimization/gamedata/scripts/craft_use_low_cond.script')
+local gar=env(scripts..'zz_ui_workshop_keep_crafting_window_open.script')
+craft_use_low_cond=env(scripts..'craft_use_low_cond.script')
 craft_use_low_cond.on_game_start()
 -- Use the actual native selection function to cover its locked-recipe early return.
-local src=assert(io.open(root..'/Deck-Friends/game/gamedata/scripts/ui_workshop.script')):read('*a')
+local src=assert(io.open(scripts..'ui_workshop.script')):read('*a')
 local selection=assert(src:match('(function UIWorkshopCraft:On_CC_Mouse1.-)function UIWorkshopCraft:UpdateItem'))
 local native_env={UIWorkshopCraft=ui_workshop.UIWorkshopCraft,SetTip=noop}
 setmetatable(native_env,{__index=_G}); setfenv(assert(loadstring(selection)),native_env)()
-local af=assert(io.open(root..'/GAMMA/mods/205- Old to ammo to new ammo converter (less item bloat) - Great_Day/gamedata/scripts/item_weapon.script'))
+local af=assert(io.open(scripts..'item_weapon.script'))
 local atext=af:read('*a');af:close()
 local agg_env=setmetatable({},{__index=_G})
 setfenv(assert(loadstring(assert(atext:match('(function ammo_aggregation.-)function ammo_aggregation_full')))),agg_env)()
@@ -213,9 +214,13 @@ pass('native ammo_maker disassembles only selected box and applies real tool wea
  function actor:game_vertex_id() return 1 end
  function is_empty(t) return next(t)==nil end
  ui_options={get=function() return false end}
+ -- Engine sound boundary; execute native animation-off calls without audio playback.
+ itms_manager={
+  timeout_snd_on_take=function(ms) assert(type(ms)=='number' and ms>=0) end,
+  play_item_sound=function(o) assert(o and o:section()=='rounds') end}
  function CreateTimeEvent(_,_,_,f,...) return f(...) end
- ammo_maker=env(root..'/GAMMA/mods/145- Ammo Maker - arti/gamedata/scripts/ammo_maker.script'); ammo_maker.on_game_start()
- local dit=env(root..'/GAMMA/mods/393- Disassembly Item Tweaks - Asshall/gamedata/scripts/zzz_dit.script')
+ ammo_maker=env(scripts..'ammo_maker.script'); ammo_maker.on_game_start()
+ local dit=env(scripts..'zzz_dit.script')
  local inv=logic.scan(90)
  -- Refuse automatic source selection: only explicitly pressed disassemble runs.
  local w=setmetatable({_bench_ui={open=true,breakdown={Enable=noop}},owner={stashId=90,Close=noop},
@@ -396,8 +401,8 @@ pass('recipe left/right clicks separate instance choice, disassembly and shared 
  assert(st.open and not st.disassemble and st.row==1 and #st.rows==2 and material==nil)
  assert(not w.list_menu:IsEnabled() and not w.owner.btn_tab_craft:IsEnabled())
  local chooser=st.panel
- assert(chooser==st.views.instances.panel and chooser~=st.views.sources.panel)
- assert(st.choose and not st.breakdown and not st.views.sources.choose and not w.owner.trio_button:IsShown())
+ assert(chooser==st.views.instances.panel and st.views.sources==nil)
+ assert(st.choose and not st.breakdown and not w.owner.trio_button:IsShown())
  assert(not st.menu_back and callbacks.bench_menu_back==nil)
  ui.close(w)
  assert(w.list_menu:IsEnabled() and w.owner.btn_tab_craft:IsEnabled() and not w.owner.trio_button:IsEnabled())
@@ -416,10 +421,16 @@ pass('recipe left/right clicks separate instance choice, disassembly and shared 
  ui.ingredient_menu(w,1)
  trio_bench_craft_ui,DIK_keys,ui_events.WINDOW_KEY_PRESSED,ui_events.WINDOW_KEY_RELEASED=old_ui,old_keys,old_press,old_release
  assert(st.favorite.text:find('favorite_unavailable',1,true) and hides>=4)
+ w.owner.dialog=widget();w.owner.cap_tab=widget();w.owner.Register=noop;w.owner.AddCallback=noop
+ w.owner.dlg_craft=w;w.IsShown=function() return true end;w.Show=noop
+ local old_view,old_hook=trio_bench_disassembly,zzzzzzzzzz_trio_bench_craft
+ trio_bench_disassembly={create=function() return {panel=widget(),open=function(_,rows,context) assert(context.material=='rag') end,close=noop} end}
+ zzzzzzzzzz_trio_bench_craft={refresh=noop}
  callbacks.bench_menu_breakdown()
  assert(st.open and st.disassemble and st.row==1 and material=='rag')
- assert(st.panel==st.views.sources.panel and not chooser.shown and not st.menu.shown and st.breakdown and not st.choose)
+ assert(st.disassembly_open and not chooser.shown and not st.menu.shown and st.disassembly.panel)
  ui.close(w)
+ trio_bench_disassembly,zzzzzzzzzz_trio_bench_craft=old_view,old_hook
  local marked=false;local toggles=0
  trio_favorites={has=function(sec) assert(sec=='rag');return marked end,toggle=function(sec) assert(sec=='rag');marked=not marked;toggles=toggles+1;return marked end}
  ui.ingredient_menu(w,1);assert(st.favorite:IsEnabled() and st.favorite.text:find('favorite_add',1,true))
@@ -446,7 +457,7 @@ pass('highlight candidate preview is distinct and cannot mutate confirmed pins',
  s.rows={inv.items[1]};ui.detail(w);assert(text:find('94%',1,true),text)
 end)
 local real_sections={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'}
-local file=assert(io.open(root..'/GAMMA/mods/471- Craft From Stashes - tetrider/gamedata/scripts/zzzzzz_ui_workshop_nearby_stashes.script'))
+local file=assert(io.open(scripts..'zzzzzz_ui_workshop_nearby_stashes.script'))
 local source=file:read('*a');file:close()
 local update=assert(source:match('(function ui_workshop.UIWorkshopCraft:UpdateItem.-)%-%- Monkey patch UIWorkshopUpgrade'))
 local warning
@@ -699,3 +710,8 @@ pass('list rebuild clears visual hint and colors but does not unlock the same sp
  w:On_CC_Mouse1('list',2);assert(not w._bench_reselect and not w._bench_reason and w.btn_craft.enabled)
 end)
 print('50 craft regression groups passed (including Playtest 1 ingredient gestures/API); actual active GAMMA Craft and ammo_maker/DIT executed. No game/network claim.')
+
+local flow_env=setmetatable({hook=hook,logic=logic,env=env,pass=pass,object=object,noop=noop,
+ world=function() return world end,outputs=function() return outputs end,set_clock=function(n) clock=n end,
+ work=work},{__index=_G,__newindex=_G})
+setfenv(assert(loadfile('tests/bench_disassembly_flow.lua')),flow_env)()
