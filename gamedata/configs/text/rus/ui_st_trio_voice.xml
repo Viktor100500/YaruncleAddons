@@ -14,10 +14,10 @@
         <text>Бой</text>
     </string>
     <string id="trio_voice_cat_joke">
-        <text>Рассказать\nанекдот</text>
+        <text>Анекдот</text>
     </string>
     <string id="trio_voice_cat_story">
-        <text>Рассказать\nисторию</text>
+        <text>История</text>
     </string>
     <string id="trio_voice_cat_cancel">
         <text>Отмена</text>
