@@ -1,0 +1,5 @@
+-- No optional local meshes in the source-only build.
+-- tools/build_heads.py generates the replacement alongside the models.
+heads = {}
+helmets = {}
+suits = {}
