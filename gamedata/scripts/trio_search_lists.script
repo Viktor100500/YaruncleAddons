@@ -19,6 +19,20 @@ function install_scroll(cc)
         end
         return result
     end
+    -- A scroll view created with zero XML height keeps page size 0.
+    -- Native wheel input can then reach max + 1. On a skipped 25 ms
+    -- tick that leaves the entire grid outside the view for one draw.
+    local on_scroll=cc.On_Scroll
+    if on_scroll then
+        cc.On_Scroll=function(self,...)
+            local result=on_scroll(self,...)
+            local limit=self.scroll:GetMaxScrollPos()
+            if self.scroll:GetCurrentScrollPos()>limit then
+                self:Scroll_SetPos(limit)
+            end
+            return result
+        end
+    end
     cc._trio_scroll_installed=true
     return true
 end

@@ -18,8 +18,8 @@ for _,name in ipairs({'Scroll_SetPos','On_Scroll','Scroll_Reinit'}) do
 end
 function clamp(n,a,b)return math.max(a,math.min(n,b))end
 function vector2()return {set=function(self,x,y)self.x,self.y=x,y;return self end}end
-local tick=100
-function get_time()tick=tick+30;return tick end
+local tick,elapsed=100,30
+function get_time()tick=tick+elapsed;return tick end
 local search=setmetatable({}, {__index=_G})
 setfenv(assert(loadfile(base..'/gamedata/scripts/trio_search_lists.script')),search)()
 local function container()
@@ -85,4 +85,33 @@ cc.row_end=24;cc.scroll_pause=true;cc.scroll_pos=5000;cc:On_Scroll()
 assert(cc.scroll_pos==701 and cc.pad.y==701/5)
 local other=container();assert(other.Scroll_SetPos==methods.Scroll_SetPos,'global class changed')
 assert(not search.install_scroll(nil) and not search.install_scroll({}))
+
+-- The bag's XML scroll starts without a height (native page size zero).
+-- The viewport is resized later. A wheel tick can therefore reach max + 1
+-- between two of GAMMA's throttled updates, outside the single grid window.
+local function edge(patched)
+    local bag=container()
+    local sc=bag.scroll
+    sc.max,sc.page=98,0
+    function sc:GetHeight()return 547 end
+    bag.grid_size,bag.grid_line,bag.row_end=41,2,14
+    if patched then search.install_scroll(bag) end
+    bag:Scroll_SetPos(98)
+    bag.scroll_tg=tick
+    elapsed=0
+    sc:SetScrollPos(sc.pos+4)
+    assert(sc.pos==99 and bag.scroll_pos==98)
+    bag:On_Scroll()
+    -- CUIScrollView only draws the grid if its bottom intersects the view.
+    local drawn=sc.max-sc.pos>=0
+    elapsed=30
+    bag:On_Scroll()
+    assert(sc.pos==98 and bag.scroll_pos==98,'following frame must be at the limit')
+    sc:SetScrollPos(sc.pos-4);bag:On_Scroll()
+    assert(sc.pos==55,'wheel up must still move one row')
+    return drawn
+end
+assert(not edge(false),'stock skipped tick should cull the entire bag for one frame')
+assert(edge(true),'continued wheel input must never hide the grid on a skipped tick')
+print('PASS native zero-page boundary, skipped tick, one-frame culling and return up')
 print('PASS scroll: real GAMMA methods, bottom hold 120 frames, upward/idle, force/reinit, geometry, short grid, pause/drag, instance isolation')
