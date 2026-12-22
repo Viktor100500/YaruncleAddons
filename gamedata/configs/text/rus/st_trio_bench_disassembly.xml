@@ -11,7 +11,7 @@
  <string id="st_trio_disassembly_change"><text>Сменить</text></string>
  <string id="st_trio_disassembly_output"><text>Возможный выход</text></string>
  <string id="st_trio_disassembly_breakdown"><text>Разобрать</text></string>
- <string id="st_trio_disassembly_back"><text>Назад</text></string>
+ <string id="st_trio_disassembly_back"><text>К верстаку</text></string>
  <string id="st_trio_disassembly_recipe_back"><text>К рецепту</text></string>
  <string id="st_trio_disassembly_empty"><text>Нет подходящих предметов</text></string>
  <string id="st_trio_disassembly_empty_filter"><text>В этом списке нет подходящих предметов</text></string>

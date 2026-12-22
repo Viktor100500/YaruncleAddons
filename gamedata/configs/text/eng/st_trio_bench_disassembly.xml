@@ -11,7 +11,7 @@
  <string id="st_trio_disassembly_change"><text>Change</text></string>
  <string id="st_trio_disassembly_output"><text>Possible output</text></string>
  <string id="st_trio_disassembly_breakdown"><text>Disassemble</text></string>
- <string id="st_trio_disassembly_back"><text>Back</text></string>
+ <string id="st_trio_disassembly_back"><text>Back to workbench</text></string>
  <string id="st_trio_disassembly_recipe_back"><text>Back to recipe</text></string>
  <string id="st_trio_disassembly_empty"><text>No suitable items</text></string>
  <string id="st_trio_disassembly_empty_filter"><text>No suitable items in this list</text></string>

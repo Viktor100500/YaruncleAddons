@@ -185,7 +185,16 @@ local function commit_disassemble(w)
     local obj,tool=level.object_by_id(tx.target.id),level.object_by_id(tx.tool.id)
     -- Keep DIT's configured warning keys and tool-break safeguards. The active
     -- ammo_maker disassembly_item patch calls breakdown(obj,tool,false).
-    item_parts.func_disassembly(obj,tool)
+    -- DIT dispatches synchronously. Skip only the bench disassembly effects,
+    -- including the animation delay, and restore the installed hooks on errors.
+    local play,animations=actor_effects.play_item_fx,actor_effects.is_animations_on
+    actor_effects.play_item_fx=function(name,...)
+        if name~="disassemble_metal_fast" and name~="disassemble_cloth_fast" then return play(name,...) end
+    end
+    actor_effects.is_animations_on=function() return false end
+    local ok,err=pcall(item_parts.func_disassembly,obj,tool)
+    actor_effects.play_item_fx,actor_effects.is_animations_on=play,animations
+    if not ok then error(err) end
     w._bench_break_target=tx.target
     w._bench_recheck=time_continual()+3400
     return true
@@ -354,6 +363,7 @@ function on_game_start()
             local w=self.dlg_craft;local s=w and w._bench_ui
             if s and s.disassembly_open then
                 w:Update()
+                if s.disassembly_open then s.disassembly:update_search() end
                 trio_bench_craft_ui.hide_background(w)
                 if self.upgr_info then self.upgr_info:Update();self.upgr_info:Show(false) end
                 if trio_nearby_equipped then trio_nearby_equipped.update(self) end
@@ -445,8 +455,9 @@ function on_game_start()
         if not s.open and dik==DIK_keys.MOUSE_2 and action==ui_events.WINDOW_KEY_PRESSED
             and trio_bench_craft_ui.mouse2(self) then return true end
         if s.open then
-            if s.context_open and (dik==DIK_keys.MOUSE_1 or dik==DIK_keys.MOUSE_2)
-                and action==ui_events.WINDOW_KEY_PRESSED and not s.menu:IsCursorOverWindow() then
+            local popup=s.context_open and s.menu or s.panel
+            if (dik==DIK_keys.MOUSE_1 or dik==DIK_keys.MOUSE_2)
+                and action==ui_events.WINDOW_KEY_PRESSED and not popup:IsCursorOverWindow() then
                 s.dismiss_key=dik; trio_bench_craft_ui.close(self,true)
                 return true
             end

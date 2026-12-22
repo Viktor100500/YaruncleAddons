@@ -206,7 +206,10 @@ pass('native ammo_maker disassembles only selected box and applies real tool wea
   disassembly_item=noop}
  function utils_item.degrade(o,n) o.c=o.c-n end
  function IsAmmo(o) return o.rounds~=nil end
- actor_effects.is_animations_on=function() return false end
+ local played=0
+ local function play() played=played+1 end
+ local function enabled() return true end
+ actor_effects.play_item_fx=play; actor_effects.is_animations_on=enabled
  actor_menu={set_item_news=noop}
  function create_ammo(sec,pos,lv,gv,owner,n) outputs[#outputs+1]={sec=sec,n=n} end
  function actor:position() return {} end
@@ -228,6 +231,8 @@ pass('native ammo_maker disassembles only selected box and applies real tool wea
  assert(world[1] and world[2] and world[3].c==1)
  hook.disassemble(w,{item=inv.items[1],tool=inv.items[3]})
  assert(not world[1] and world[2] and world[2].rounds==10)
+ assert(played==0 and actor_effects.play_item_fx==play and actor_effects.is_animations_on==enabled)
+ actor_effects.play_item_fx('disassemble_metal_fast');assert(played==1 and actor_effects.is_animations_on())
  near(world[3].c,.999); assert(#outputs==2 and outputs[1].n==10 and outputs[2].n==10)
 end)
 pass('TAKE waits for server object, inventory and host authority together',function()
@@ -368,7 +373,7 @@ end)
 pass('recipe left/right clicks separate instance choice, disassembly and shared favorites',function()
  local function widget()
   local o={enabled=true}
-  for _,k in ipairs({'SetWndPos','SetWndSize','SetWndRect','ShowSelectedItem','RemoveAll','AddExistingItem','SetTextColor','SetTextComplexMode','SetEllipsis'}) do o[k]=noop end
+  for _,k in ipairs({'SetWndPos','SetWndSize','SetWndRect','Clear','ScrollToBegin','ShowSelectedItem','RemoveAll','AddExistingItem','SetTextColor','SetTextComplexMode','SetEllipsis'}) do o[k]=noop end
   function o:Show(v) self.shown=v end;function o:SetText(v) self.text=v end
   function o:IsCursorOverWindow() return self.hover or false end
   function o:Enable(v) self.enabled=v end; function o:IsEnabled() return self.enabled end
@@ -378,7 +383,8 @@ pass('recipe left/right clicks separate instance choice, disassembly and shared 
   return o
  end
  local xml={ParseFile=noop,InitWindow=noop}
- for _,k in ipairs({'InitTextWnd','Init3tButton','InitStatic','InitListBox'}) do xml[k]=widget end
+ for _,k in ipairs({'InitTextWnd','Init3tButton','InitStatic','InitListBox','InitScrollView'}) do xml[k]=widget end
+ utils_xml={set_icon=noop,get_color_con=function() return 1 end}
  CScriptXmlInit=function() return xml end; CUIScriptWnd=widget
  function vector2() return {set=function() return {} end} end
  Frect=vector2;GetARGB=function() return 1 end
@@ -401,8 +407,8 @@ pass('recipe left/right clicks separate instance choice, disassembly and shared 
  assert(st.open and not st.disassemble and st.row==1 and #st.rows==2 and material==nil)
  assert(not w.list_menu:IsEnabled() and not w.owner.btn_tab_craft:IsEnabled())
  local chooser=st.panel
- assert(chooser==st.views.instances.panel and st.views.sources==nil)
- assert(st.choose and not st.breakdown and not w.owner.trio_button:IsShown())
+ assert(chooser.shown and st.grid and callbacks.bench_instance_2)
+ assert(not st.choose and not st.detail and not st.breakdown and not w.owner.trio_button:IsShown())
  assert(not st.menu_back and callbacks.bench_menu_back==nil)
  ui.close(w)
  assert(w.list_menu:IsEnabled() and w.owner.btn_tab_craft:IsEnabled() and not w.owner.trio_button:IsEnabled())
@@ -440,21 +446,17 @@ pass('recipe left/right clicks separate instance choice, disassembly and shared 
  trio_favorites=nil
  logic.salvage=save
 end)
-pass('highlight candidate preview is distinct and cannot mutate confirmed pins',function()
- object(1,'meat',.94);object(2,'meat',.67)
- local inv=logic.scan(90);local r=recipe('twist',{'meat',1});local p=assert(logic.plan(inv,r))
- local text
+pass('ammo choice depends on required rounds, not number of available boxes',function()
  local ui=env(work..'trio_bench_craft_ui.script')
- local s={row=1,list={GetSelectedItem=function() return {idx=1} end},rows={inv.items[2]},
-  choose={Enable=noop},breakdown={Enable=noop},detail={SetText=noop},candidate={SetText=function(_,s) text=s end}}
- local w={_bench_ui=s,_bench_inv=inv,_bench_recipe=r,_bench_plan=p,_bench_pins={}}
- ui.detail(w)
- assert(text:find('candidate_plan',1,true) and text:find('67%',1,true),text)
- assert(p.cost[1].item.id==1 and next(w._bench_pins)==nil)
- -- Confirming an already selected ID remains explicit; it never toggles off.
- w._bench_pins[1]={inv.items[2]};ui.detail(w)
- assert(text:find('67%',1,true) and not text:find('candidate_unpin',1,true),text)
- s.rows={inv.items[1]};ui.detail(w);assert(text:find('94%',1,true),text)
+ local w={_bench_recipe=recipe('rag',{'rounds',1})}
+ object(1,'rounds',1,0,nil,10); object(2,'rounds',1,0,nil,10)
+ assert(not ui.can_choose(w,1)) -- ten rounds in a box
+ local original=info.rounds.box
+ info.rounds.box=1
+ assert(ui.can_choose(w,1)) -- one required unit, several available
+ w._bench_recipe[1][2]=2
+ assert(not ui.can_choose(w,1))
+ info.rounds.box=original
 end)
 local real_sections={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'}
 local file=assert(io.open(scripts..'zzzzzz_ui_workshop_nearby_stashes.script'))
@@ -465,7 +467,7 @@ local gate_env=setmetatable({ui_workshop={UIWorkshopCraft={}},SetTip=function(in
 setfenv(assert(loadstring(update)),gate_env)()
 local function native_window(custom)
  ui_workshop.workshop_toolkits=real_sections;native_env.workshop_toolkits=real_sections
- utils_obj={play_sound=noop};utils_xml={set_icon=noop};GetARGB=function() return 0 end
+ utils_obj={play_sound=noop};utils_xml={set_icon=noop,get_color_con=function(value,code) assert(value>=0 and value<=100 and code);return 1 end};GetARGB=function() return 0 end
  local function widget()
   return {color=42,Show=noop,SetText=function(s,v) s.text=v end,GetText=function(s) return s.text end,
    SetTextColor=function(s,v) s.color=v end,GetTextColor=function(s) return s.color end,Enable=function(s,v) s.enabled=v end}
@@ -632,9 +634,9 @@ trio_bench_craft_ui.paint=message_ui.paint;trio_bench_craft_ui.spent_hint=messag
 zzzzzzzzzz_trio_bench_craft=hook
 local function post_window(r,pins)
  local w=native_window(r);w.toolkits_workshop[r.tool]=true
- local function text() return {SetText=function(s,v) s.text=v end,Show=noop} end
- w._bench_ui.hit={};w._bench_ui.preview=text();w._bench_ui.preview_panel=text();w._bench_ui.candidate=text();w._bench_ui.detail=text()
- w._bench_ui.panel={Show=noop};w._bench_ui.choose={Enable=noop};w._bench_ui.breakdown={Enable=noop}
+ local function text() return {SetText=function(s,v) s.text=v end,Show=function(s,v) s.shown=v end,SetTextColor=noop} end
+ w._bench_ui.hit={};w._bench_ui.preview=text();w._bench_ui.conditions={text()}
+ w._bench_ui.panel={Show=noop}
  gate_env.IterateStashesInRange=function(f,_,excluded) for _,id in ipairs({90,91}) do if id~=excluded then world[id]:iterate_inventory_box(f) end end end
  w:On_CC_Mouse1('list',1)
  if pins then w._bench_pins=pins;hook.refresh(w) end
@@ -645,20 +647,22 @@ local function post_window(r,pins)
 end
 local function pick(w,row,id)
  w._bench_inv=logic.scan(90);local s=w._bench_ui;s.row=row;s.disassemble=false;s.open=true;s.rows={assert(w._bench_inv.items[id])}
- s.list={GetSelectedItem=function() return {idx=1} end}
- message_ui.open=function() end -- UI-only reconstruction; real choose/refresh/close remain exercised.
- message_ui.choose(w);message_ui.close(w)
+ message_ui.choose(w,1)
 end
 pass('single picker confirms same ID without unpinning and replaces it with 94 percent for actual debit',function()
  object(1,'meat',.94);object(2,'meat',.67)
  local w=post_window(recipe('twist',{'meat',1}))
+ local badge=w._bench_ui.conditions[1]
+ assert(badge.shown and badge.text=='94%')
  pick(w,1,2);pick(w,1,2)
+ assert(badge.shown and badge.text=='67%')
  assert(w._bench_pins[1][1].id==2 and #w._bench_pins[1]==1 and not w._bench_ui.open)
  near(logic.preview(w._bench_plan,'twist').condition,.67)
  pick(w,1,1)
  assert(w._bench_pins[1][1].id==1 and #w._bench_pins[1]==1 and not w._bench_ui.open)
  near(logic.preview(w._bench_plan,'twist').condition,.94)
- w:Craft();assert(not world[1] and world[2] and #debits==1);near(outputs[1].data.cond,.94)
+ assert(badge.shown and badge.text=='94%')
+ w:Craft();assert(not badge.shown);assert(not world[1] and world[2] and #debits==1);near(outputs[1].data.cond,.94)
 end)
 pass('own selected 67 percent debit resets only used pins and survives long real refresh without false donor preview',function()
  object(1,'meat',.94);object(2,'meat',.67);object(3,'meat',.35);object(4,'rag');object(5,'rag')

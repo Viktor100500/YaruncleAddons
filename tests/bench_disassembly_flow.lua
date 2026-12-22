@@ -10,7 +10,7 @@ local function widget()
  return o
 end
 local xml={ParseFile=noop,InitWindow=noop}
-for _,k in ipairs({'InitTextWnd','Init3tButton','InitStatic','InitListBox'}) do xml[k]=widget end
+for _,k in ipairs({'InitTextWnd','Init3tButton','InitStatic','InitListBox','InitScrollView'}) do xml[k]=widget end
 CScriptXmlInit=function() return xml end
 CUIScriptWnd=setmetatable({Update=noop,OnKeyboard=noop},{__call=widget})
 function vector2() return {set=function() return {} end} end
@@ -39,6 +39,7 @@ local function owner()
  trio_bench_disassembly={create=function(_,on_break,on_back)
   local v={panel=widget(),breakdown=widget(),on_break=on_break,on_back=on_back}
   function v:open(rows,context) self.rows=rows;self.context=context;self.pending=false;self.panel:Show(true) end
+  function v:update_search() end
   function v:close() self.panel:Show(false) end
   function v:busy(value) self.pending=value end
   function v:error(text) self.message=text end
@@ -52,8 +53,10 @@ pass('standalone nav opens with no recipe, hides pages/info and returns to same 
  local h,w,v=owner();h.callbacks.trio_disassembly_nav()
  assert(w._bench_ui.disassembly_open and not w:IsShown() and #v.rows==1 and v.context==nil)
  assert(not h.dlg_state:IsShown() and not h.info_ico:IsShown() and not h.cap_tab:IsShown())
+ assert(not h.btn_tab_state:IsShown() and not h.btn_tab_craft:IsShown())
  h:Update();assert(not h.native_updates)
  h:OnKeyboard(1,3);assert(not w._bench_ui.open and h.dlg_state:IsShown() and h.info_ico:IsShown())
+ assert(h.btn_tab_state:IsShown() and h.btn_tab_craft:IsShown())
  h:Update();assert(h.native_updates==1)
  ui.ingredient_menu(w,1) -- no recipe: leaves navigation alone
  assert(h.trio_disassembly_nav:IsShown())

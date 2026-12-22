@@ -8,14 +8,12 @@
  <ingredient_breakdown x="5" y="5" width="270" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">st_trio_craft_disassemble</text></ingredient_breakdown>
  <ingredient_favorite x="5" y="39" width="270" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c" /></ingredient_favorite>
 
- <instances x="0" y="0" width="775" height="559">
-  <background x="0" y="0" width="775" height="559" stretch="1"><texture a="255" r="24" g="26" b="24">ui_inGame2_white_rect</texture></background>
-  <title x="28" y="16" width="710" height="28"><text font="letterica18" r="235" g="220" b="186" /></title>
-  <preview_panel x="28" y="50" width="710" height="28"><text font="letterica16" r="225" g="225" b="216" /></preview_panel>
-  <list x="28" y="92" width="710" height="242" item_height="44" can_select="1"><font font="letterica16" /></list>
-  <candidate x="28" y="352" width="710" height="48"><text complex_mode="1" font="letterica18" r="235" g="220" b="186" /></candidate>
-  <detail x="28" y="414" width="710" height="78"><text complex_mode="1" font="letterica16" r="225" g="225" b="216" /></detail>
-  <choose x="28" y="513" width="168" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">st_trio_craft_choose</text></choose>
-  <back x="566" y="513" width="172" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">st_trio_craft_cancel</text></back>
+ <condition x="2" y="44" width="51" height="18"><text font="letterica16" align="l" vert_align="c"/></condition>
+ <instances x="0" y="0" width="252" height="210">
+  <background x="0" y="0" width="252" height="210" stretch="1"><texture a="250" r="24" g="26" b="24">ui_inGame2_white_rect</texture></background>
+  <grid x="6" y="6" width="240" height="198" vertical_interval="0" />
+  <line x="0" y="0" width="240" height="66" />
+  <tile x="0" y="0" width="58" height="64" stretch="1"><texture>ui_button_ordinary</texture></tile>
+  <icon x="4" y="2" width="50" height="44" stretch="1" />
  </instances>
 </w>

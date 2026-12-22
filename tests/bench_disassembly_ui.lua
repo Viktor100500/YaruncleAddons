@@ -1,10 +1,14 @@
 -- View contract test: uses an explicit native UI double, never touches a save.
 -- Run from repository root: luajit tests/bench_disassembly_ui.lua
+trio_search_lists=setmetatable({},{__index=_G})
+setfenv(assert(loadfile('gamedata/scripts/trio_search_lists.script')),trio_search_lists)()
 local function window()
  local w={shown=true,enabled=true,text='',children={},items={},callbacks={},color=0}
  function w:AttachChild(c) self.children[#self.children+1]=c end
  function w:Show(v) self.shown=v end
+ function w:IsShown() return self.shown end
  function w:Enable(v) self.enabled=v end
+ function w:GetText() return self.text end
  function w:SetText(v) self.text=v end
  function w:SetEllipsis(v) self.ellipsis=v end
  function w:SetTextColor(v) self.color=v end
@@ -48,6 +52,7 @@ function CScriptXmlInit()
   elseif parent then parent:AttachChild(w) end
   return w
  end,
+ InitEditBox=function(_,key,parent) local w=window(); parent:AttachChild(w); return w end,
  InitTextWnd=function(_,key,parent) local w=window(); nodes[key]=w; if parent then parent:AttachChild(w) end; return w end,
  InitListBox=function(_,key,parent) local w=window(); nodes[key]=w; parent:AttachChild(w); return w end,
  InitScrollView=function(_,key,parent) local w=window(); w.scroll=true; nodes[key]=w; parent:AttachChild(w); return w end,
@@ -87,6 +92,14 @@ check(view.panel.shown and #view.visible==4,'standalone includes equipment and a
 check(not view.recipe.shown and not view.missing.shown,'standalone has no recipe labels')
 check(view.back.text=='st_trio_disassembly_back','standalone back')
 check(not view.breakdown.enabled,'explicit selection required')
+view.search:SetText('aMMo');view:update_search()
+check(#view.visible==2 and view.clear.shown,'folded name query')
+click('filter_items');check(view.empty.shown and #view.visible==0,'empty intersection')
+click('filter_ammo');view.list.selected=2;click('list')
+check(view.selected==rows[3] and view.tool_state.text:find('Backpack  90%%'),'choose after category change, tool source separated')
+view.search:SetText('[');view:update_search()
+check(view.empty.shown and not view.selected,'literal query clears previous selection')
+click('clear');click('filter_all');check(#view.visible==4 and not view.clear.shown,'clear query')
 view.list.selected=3; click('list')
 check(view.selected==rows[3] and view.breakdown.enabled,'concrete pack selected')
 check(#view.outputs.items==1 and icons[#icons]=='part','real output icon rendered')

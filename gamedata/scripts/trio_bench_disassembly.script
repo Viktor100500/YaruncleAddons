@@ -45,6 +45,7 @@ local function bind(v,key,control,event,fn)
 end
 function View:controls()
     local enabled=not self.pending
+    self.search:Enable(enabled); self.clear:Enable(enabled)
     self.list:Enable(enabled); self.sources:Enable(enabled); self.back:Enable(enabled)
     for key,button in pairs(self.filters) do
         -- Keep the selected category visible in the native warm text color.
@@ -60,7 +61,7 @@ function View:detail(row)
     self.outputs:Clear()
     local tool=row and row.tool
     self.tool_name:SetText(tool and name(tool.sec) or tr(row and 'no_tool' or 'select'))
-    self.tool_state:SetText(tool and (source(tool)..'\n'..state(tool)) or '')
+    self.tool_state:SetText(tool and (source(tool)..'  '..state(tool)) or '')
     self.tool_icon:Show(tool~=nil)
     if tool then utils_xml.set_icon(tool.sec,false,self.tool_temp,self.tool_icon) end
     if row then
@@ -75,13 +76,21 @@ function View:detail(row)
     end
     self:controls()
 end
+function View:update_search()
+    if self.pending or not self.panel:IsShown() then return end
+    local query=trio_search_lists.fold(self.search:GetText())
+    if self.query~=query then self.query=query; self:rebuild() end
+end
 function View:rebuild()
+    self.placeholder:Show(self.query=='')
+    self.clear:Show(self.query~='')
     self.list:RemoveAll()
     self.visible={}
     for _,row in ipairs(self.rows) do
         local ammo=IsItem('ammo',row.item.sec) and true or false
         if (self.category=='all' or (self.category=='ammo')==ammo)
-            and (self.source_id==nil or row.item.owner==self.source_id) then
+            and (self.source_id==nil or row.item.owner==self.source_id)
+            and trio_search_lists.predicate(name(row.item.sec),self.query) then
             self.visible[#self.visible+1]=row
             self.list:AddExistingItem(TrioDisassemblyRow(self.xml,#self.visible,row))
         end
@@ -92,6 +101,7 @@ function View:rebuild()
     self:detail(nil)
 end
 function View:open(rows,context)
+    if not self.panel:IsShown() then self.search:SetText(''); self.query='' end
     self.rows=rows or {}; self.context=context
     self.pending=false; self.category='all'; self.source_id=nil
     self.recipe:Show(context~=nil and context.recipe~=nil)
@@ -136,7 +146,15 @@ function create(owner,on_break,on_back)
     local xml=CScriptXmlInit(); xml:ParseFile('trio_bench_disassembly.xml'); v.xml=xml
     v.panel=CUIScriptWnd(); xml:InitWindow('panel',0,v.panel)
     owner.dialog:AttachChild(v.panel)
+    xml:InitStatic('header',v.panel):Enable(false)
     xml:InitStatic('background',v.panel)
+    xml:InitStatic('search_background',v.panel):Enable(false)
+    v.search=xml:InitEditBox('search',v.panel)
+    v.placeholder=xml:InitTextWnd('placeholder',v.panel); v.placeholder:Enable(false)
+    v.clear=xml:Init3tButton('clear',v.panel)
+    bind(v,'clear',v.clear,ui_events.BUTTON_CLICKED,function()
+        if not v.pending then v.search:SetText(''); v:update_search() end
+    end)
     xml:InitStatic('tool_well',v.panel)
     for _,key in ipairs({'title','items_heading','tool_heading','output_heading'}) do xml:InitTextWnd(key,v.panel) end
     for _,key in ipairs({'recipe','missing','empty','tool_name','tool_state'}) do v[key]=xml:InitTextWnd(key,v.panel) end
