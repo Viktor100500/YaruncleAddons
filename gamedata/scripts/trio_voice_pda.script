@@ -1,0 +1,122 @@
+-- xrRazom mirrors the pose but disables state_mgr_animation on the client.
+-- Mirror only the prop visible on the host. Never give a client an inventory item.
+local EVENT, PROP = "trio:npc_pda", "trio_pda_left"
+local sent, next_check, pending = {}, {}, {}
+local function hosting()
+    if type(XrrIsHost) == "function" then return XrrIsHost() end
+    return XrrHosting == true
+end
+
+local function visible(npc)
+    local item = npc:object("device_pda")
+    return item and item:attachable_item_enabled()
+end
+
+local function publish(id, section)
+    xrr_script_event.send(EVENT, nil, tostring(id) .. "|" .. (section or ""))
+end
+
+local function update_npc(npc)
+    if not XrrSessionActive or XrrPeerWorldOrphaned or not hosting() then return end
+    local id, now = npc:id(), time_global()
+    if next_check[id] and now < next_check[id] then return end
+    next_check[id] = now + 200
+    if npc:alive() and IsStalker(npc) and not XrrPlayers():IsPlayerDummy(id) and visible(npc) then
+        -- Refresh for peers joining or streaming the NPC in during a long hold.
+        if not sent[id] or now >= sent[id] then
+            publish(id, npc:section())
+            sent[id] = now + 1000
+        end
+    elseif sent[id] then
+        sent[id] = nil
+        publish(id)
+    end
+end
+
+local function detach(npc)
+    if npc and npc:get_attachment(PROP) then npc:remove_attachment(PROP) end
+end
+
+local function offset(ini, key)
+    local a,b,c = ini:r_string("device_pda", key):match("^%s*([^,]+),([^,]+),([^,]+)")
+    return assert(tonumber(a)),assert(tonumber(b)),assert(tonumber(c))
+end
+
+local function attach(npc)
+    if visible(npc) then return detach(npc) end -- native replication wins
+    if npc:get_attachment(PROP) then return end
+    local ini = system_ini()
+    local x,y,z = offset(ini, "attach_position_offset")
+    local h,p,b = offset(ini, "attach_angle_offset")
+    local a = npc:add_attachment(PROP, ini:r_string("device_pda", "visual"))
+    if not a then return end
+    a:set_parent_bone(ini:r_string("device_pda", "attach_bone_name"))
+    a:set_position(x,y,z)
+    a:set_rotation(math.deg(h), math.deg(p), math.deg(b))
+end
+
+local function clear(id)
+    if pending[id] then
+        pending[id] = nil
+        detach(level.object_by_id(id))
+    end
+end
+
+local function receive(args, sender)
+    if sender ~= "host" or not XrrSessionActive or hosting() or XrrPeerWorldOrphaned then return end
+    local id, section = tostring(args):match("^(%d+)|([%w_%-]*)$")
+    id = tonumber(id)
+    if not id or id <= 0 or id >= 65535 then return end
+    if section == "" then return clear(id) end
+    pending[id] = {section=section, expires=time_global()+2500, retry=0}
+end
+
+local function reset()
+    for id in pairs(pending) do clear(id) end
+    sent, next_check = {}, {}
+end
+
+local function tick()
+    if not next(pending) then return end
+    if not XrrSessionActive or XrrPeerWorldOrphaned or hosting() then return reset() end
+    local now = time_global()
+    for id, lease in pairs(pending) do
+        if now >= lease.expires then
+            clear(id)
+        elseif now >= lease.retry then
+            lease.retry = now + 150
+            local npc = level.object_by_id(id)
+            if npc then
+                if not xrr_is_host_owned(id) or npc:section() ~= lease.section
+                    or not IsStalker(npc) or not npc:alive() or XrrPlayers():IsPlayerDummy(id) then
+                    clear(id)
+                else
+                    local ok, reason = pcall(attach,npc)
+                    if not ok then
+                        clear(id)
+                        printf("[trio_pda] attachment unavailable: %s", tostring(reason))
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function destroy(npc)
+    local id = npc:id()
+    next_check[id] = nil
+    if sent[id] and XrrSessionActive and hosting() then publish(id) end
+    sent[id], pending[id] = nil, nil
+end
+
+function on_game_start()
+    if not xrr_script_event or not xrr_script_event.register then return end
+    xrr_script_event.register(EVENT, receive)
+    RegisterScriptCallback("npc_on_update", update_npc)
+    RegisterScriptCallback("npc_on_net_destroy", destroy)
+    RegisterScriptCallback("actor_on_update", tick)
+    RegisterScriptCallback("actor_on_net_destroy", reset)
+    RegisterScriptCallback("on_before_level_changing", reset)
+    RegisterScriptCallback("on_game_load", reset)
+    if type(_G.xrr_register_cleanup) == "function" then _G.xrr_register_cleanup(reset) end
+end
