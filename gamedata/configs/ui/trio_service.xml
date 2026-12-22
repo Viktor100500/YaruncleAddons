@@ -120,7 +120,7 @@
     <well x="541" y="341" width="214" height="190" stretch="1">
       <texture>ui_inGame2_workshop_big_item_menu</texture>
     </well>
-    <heading x="286" y="315" width="469" height="24">
+    <heading x="286" y="315" width="247" height="24">
       <text complex_mode="1" r="175" g="180" b="174" font="letterica18" align="c" vert_align="c">st_trio_service_bonus_heading</text>
     </heading>
     <name x="549" y="345" width="198" height="34">

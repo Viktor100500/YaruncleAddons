@@ -7,7 +7,7 @@ local function sync(w)
     if w._trio_inventory_check then w._trio_inventory_check:SetCheck(inventory(w)) end
 end
 function reset(w)
-    w._trio_equipped,w._trio_inventory=false,false
+    w._trio_equipped,w._trio_inventory=false,w.trio_standalone==true
     sync(w)
 end
 function filter(w,obj)
@@ -48,7 +48,7 @@ function attach(w,parent,x,y)
     xml:ParseFile("trio_nearby.xml")
     w._trio_filters_bg=xml:InitStatic("target_filters_bg",w)
     for _,key in ipairs({"equipped","inventory"}) do
-        -- Root owns the footer so it remains clickable below the stock frame.
+        -- The extended footer stays in the same place across native pages.
         local check=xml:InitCheck(key,w)
         local label=xml:Init3tButton(key.."_label",w)
         w["_trio_"..key.."_check"],w["_trio_"..key.."_label"]=check,label

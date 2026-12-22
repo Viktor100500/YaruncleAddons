@@ -90,6 +90,9 @@ for _,lock in ipairs({'service','repair','upgrade','craft_tx','craft_modal'}) do
 end
 local solo=host(true);solo:Update()
 check(not controls.equipped.shown and not controls.target_filters_bg.shown,'standalone hides filters without active service')
+check(eq.inventory(solo) and not eq.only(solo) and controls.inventory.checked,'inventory service opens with backpack targets only')
+eq.set_inventory(solo,false);eq.reset(solo)
+check(eq.inventory(solo) and not eq.inventory({}),'inventory reentry resets independently of workshop')
 solo.trio_active=true;solo:Update();check(controls.inventory.shown and controls.inventory_label.enabled,'standalone shows meaningful filters')
 solo.trio_tx={};solo:Update();check(not controls.inventory.enabled,'standalone disables filters while pending')
 print('PASS '..checks..' target-filter groups')

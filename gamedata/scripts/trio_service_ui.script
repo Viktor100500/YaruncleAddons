@@ -368,7 +368,7 @@ function TrioServicePanel:render()
     self.drawn = {}
     for _,category in ipairs(categories) do
         local button = self.category_buttons[category]
-        button:Enable(not self.pending)
+        button:Enable(not self.pending and self.category ~= category)
     end
     self.filter_check:Enable(not self.pending)
     self.filter_label:Enable(not self.pending)
@@ -476,12 +476,19 @@ end
 function TrioServicePanel:update_focus()
     local zones = self:zones()
     for i,kind in ipairs(zones) do
-        if self.headings[kind] then self.headings[kind]:SetText((self.keyboard_active and self.focus == i and "> " or "") .. tr(kind=="bonus" and self.v.operation=="melter" and "donor_heading" or (kind .. "_heading"))) end
+        if self.headings[kind] then
+            local caption=tr(kind=="bonus" and self.v.operation=="melter" and "donor_heading" or (kind .. "_heading"))
+            if kind=="target" then
+                if self.owner._trio_equipped then caption=game.translate_string("trio_nearby_equipped")
+                elseif self.owner._trio_inventory then caption=game.translate_string("trio_nearby_inventory") end
+            end
+            self.headings[kind]:SetText((self.keyboard_active and self.focus == i and "> " or "") .. caption)
+        end
     end
     self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr("confirm"))
     self.back_button:TextControl():SetText((self.keyboard_active and self.focus == 5 and "> " or "") .. tr("back"))
     for _,category in ipairs(categories) do
-        local mark = self.category == category and "* " or ""
+        local mark = ""
         if self.keyboard_active and self.focus == 6 and self.category == category then mark = "> " end
         self.category_buttons[category]:TextControl():SetText(mark .. tr("category_" .. category))
         self.category_buttons[category]:TextControl():SetTextColor(self.category == category and GetARGB(255,100,190,220) or GetARGB(255,190,190,190))

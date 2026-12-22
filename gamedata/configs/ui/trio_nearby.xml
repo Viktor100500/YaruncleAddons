@@ -4,13 +4,14 @@
         <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">trio_nearby_entry</text>
         <texture>ui_button_ordinary</texture>
     </furniture_entry>
-    <!-- Common footer below the stock frame (669 high at screen y50).
-         Root-owned screen y724..747 stays inside 768, clear of page footers. -->
-    <target_filters_bg x="216" y="721" width="470" height="29" stretch="1"><texture>ui_inGame2_workshop_upgrade_inv</texture></target_filters_bg>
-    <equipped x="224" y="724" width="35" height="23" stretch="1"><texture>ui_inGame2_checkbox</texture></equipped>
-    <equipped_label x="264" y="724" width="170" height="23"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_equipped</text></equipped_label>
-    <inventory x="464" y="724" width="35" height="23" stretch="1"><texture>ui_inGame2_checkbox</texture></inventory>
-    <inventory_label x="504" y="724" width="170" height="23"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_inventory</text></inventory_label>
+    <!-- Continue the native frame below the page hints using its own bottom edge. -->
+    <target_filters_bg x="124" y="704" width="775" height="54" stretch="1">
+        <texture x="0" y="615" width="969" height="54">ui\items\ui_workshop</texture>
+    </target_filters_bg>
+    <equipped x="305" y="716" width="35" height="23" stretch="1"><texture>ui_inGame2_checkbox</texture></equipped>
+    <equipped_label x="345" y="716" width="170" height="23"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_equipped</text></equipped_label>
+    <inventory x="525" y="716" width="35" height="23" stretch="1"><texture>ui_inGame2_checkbox</texture></inventory>
+    <inventory_label x="565" y="716" width="170" height="23"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_inventory</text></inventory_label>
     <!-- Local to the native left header; the existing 04 search row starts y119. -->
     <sources x="17" y="19" width="235" height="20" stretch="1" list_length="4" always_show_scroll="0">
         <list_font r="215" g="215" b="215" font="letterica16"/>
