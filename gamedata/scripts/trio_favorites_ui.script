@@ -5,38 +5,22 @@ local icons = setmetatable({}, {__mode='k'})
 local xml
 local installed = false
 local function point(x,y) return vector2():set(x,y) end
-local function star(parent)
-    if not xml then xml=CScriptXmlInit();xml:ParseFile('ui_trio_favorites.xml') end
-    local badge=xml:InitStatic('star',parent)
-    local parts={}
-    for i=1,13 do
-        for _,prefix in ipairs({'shadow','row'}) do
-            local w=xml:InitStatic('star:'..prefix..i,badge)
-            local pos=w:GetWndPos()
-            parts[#parts+1]={wnd=w,x=pos.x,y=pos.y,w=w:GetWidth(),h=w:GetHeight()}
-        end
-    end
-    return badge,parts
-end
 local function paint(parent, record)
     local show=trio_favorites.has(record.sec)
     if show then
-        if not record.badge then record.badge,record.parts=star(parent) end
-        local width,height=parent:GetWidth(),parent:GetHeight()
-        -- Keep the upper count/stock labels and the lower condition/symbols free.
-        -- Use actual bounds: 35/40 grids, multi-row items and resized static icons.
-        local top,bottom=math.min(14,height*.4),math.min(12,height*12/35)
-        local size=math.max(0,math.min(13,width-2,height-top-bottom))
-        if record.size~=size then
-            local scale=size/13
-            record.badge:SetWndSize(point(size,size))
-            for _,p in ipairs(record.parts) do
-                p.wnd:SetWndPos(point(p.x*scale,p.y*scale))
-                p.wnd:SetWndSize(point(p.w*scale,p.h*scale))
-            end
-            record.size=size
+        if not record.badge then
+            if not xml then xml=CScriptXmlInit();xml:ParseFile('ui_trio_favorites.xml') end
+            record.badge=xml:InitStatic('star',parent)
         end
-        record.badge:SetWndPos(point(math.min(1,math.max(0,width-size)),top+(height-top-bottom-size)/2))
+        -- Overlay the final cell, not its rotating/hidden picture or an
+        -- attachment layer. Leave stock counts, condition and bottom icons free.
+        local width,height=parent:GetWidth(),parent:GetHeight()
+        local ratio=utils_xml.screen_ratio()
+        local top,bottom=math.min(14,height*.4),math.min(12,height*12/35)
+        if record.static then top,bottom=height*.18,height*.18 end
+        local size=math.max(0,math.min(14,(width-2)/ratio,height-top-bottom))
+        record.badge:SetWndSize(point(size*ratio,size))
+        record.badge:SetWndPos(point(math.min(1,width),top+(height-top-bottom-size)/2))
     end
     if record.badge then record.badge:Show(show) end
 end
@@ -49,13 +33,17 @@ end
 function icon(w,sec)
     if not w then return end
     local r=icons[w]
-    if not r then r={};icons[w]=r end
+    if not r then r={static=true};icons[w]=r end
     r.sec=sec
     paint(w,r)
 end
-function refresh()
-    for ci,r in pairs(cells) do paint(ci.cell,r) end
-    for w,r in pairs(icons) do paint(w,r) end
+function refresh(sec)
+    for ci,r in pairs(cells) do
+        if not sec or r.sec==sec then paint(ci.cell,r) end
+    end
+    for w,r in pairs(icons) do
+        if not sec or r.sec==sec then paint(w,r) end
+    end
 end
 local function clear_parts(self)
     for _,w in pairs(self.itm_ico or {}) do icon(w,nil) end
@@ -63,6 +51,19 @@ end
 function install()
     if installed then return end
     installed=true
+    -- SortingPlus can register its per-bag icon more than once on MCM
+    -- reload. Render this one texture only in the shared overlay below.
+    local layers=rax_icon_layers
+    if layers and layers.add_texture_layer then
+        local add=layers.add_texture_layer
+        layers.add_texture_layer=function(ci,layer,base,sec,spec)
+            if ci.cell and spec.texture==[[ui\sortingplus\icon-favourite]] then
+                layer:Show(false)
+                return
+            end
+            return add(ci,layer,base,sec,spec)
+        end
+    end
     local cls=utils_ui.UICellItem
     local set,update,reset=cls.Set,cls.Update,cls.Reset
     cls.Set=function(self,...)
