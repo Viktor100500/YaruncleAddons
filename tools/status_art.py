@@ -62,7 +62,6 @@ POWER = (
     "....##.........",
     "...#...........",
 )
-GOLD = (130,182,204,255)  # BGRA
 IVORY = (206,223,226,255)
 DARK = (7,9,8,230)
 
@@ -122,15 +121,21 @@ def textures():
         for x, text in zip((44,162),labels):
             panel.label(x,y+6,text)
             panel.track(x-33,y+22,66,5,(39,52,108,255))
-    panel.icon(10,124,BRAIN,GOLD)
+    brain = Plate(15,15)
+    brain.icon(0,0,BRAIN,(255,255,255,255))
     panel.icon(10,158,POWER,IVORY)
     panel.track(34,129.5,162,4,(48,53,51,108))
     panel.track(34,163.5,162,4,(52,58,57,255))
     # The SidHUD radiation toggle owns this entire row, including the icon.
     rad = Plate(188,15)
-    rad.icon(0,0,RAD,GOLD)
+    rad.icon(0,0,RAD,(255,255,255,255))
     rad.track(24,5.5,162,4,(52,58,57,255))
-    return {"gamedata/textures/ui/trio_status_panel.dds": panel.dds(),
+    weapon = Plate(103,30)
+    weapon.fill(0,0,103,30,(98,114,122,95))
+    weapon.fill(1,1,101,28,(21,24,23,128))
+    return {"gamedata/textures/ui/trio_status_weapon.dds": weapon.dds(),
+            "gamedata/textures/ui/trio_status_brain.dds": brain.dds(),
+            "gamedata/textures/ui/trio_status_panel.dds": panel.dds(),
             "gamedata/textures/ui/trio_status_rad.dds": rad.dds()}
 
 

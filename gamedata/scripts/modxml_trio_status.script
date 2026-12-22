@@ -81,8 +81,18 @@ layouts["ui_body_health.xml"] = function(xml, rect, sx, sy)
 end
 
 local function main(xml, rect)
-    local path = "hud_states > progress_bar_psy"
-    if move(xml, path, rect(34,129.5,162,4)) then meter(xml, path) end
+    -- SidHUD hosts a script-visible copy of the psy meter so treatment can
+    -- mask just this panel, without suppressing native temporary indicators.
+    move(xml, "hud_states > progress_bar_psy", {x=9999})
+    for i, name in ipairs({"static_fire_mode","static_cur_ammo"}) do
+        local path = "hud_states > " .. name
+        local box = rect((i-1)*103,-36,103,30)
+        box.stretch = 1
+        if move(xml, path, box) then
+            texture(xml, path, [[ui\trio_status_weapon]])
+            move(xml, path .. " > text", {align="c",vert_align="c",a=230})
+        end
+    end
 end
 layouts["maingame.xml"] = main
 layouts["maingame_16.xml"] = main
@@ -127,7 +137,10 @@ function on_xml_read()
     if fs:exist("$game_config$", [[ui\ui_body_health.xml]])
        and fs:exist("$game_config$", [[ui\ui_sidhud_component.xml]])
        and fs:exist("$game_textures$", [[ui\trio_status_panel.dds]])
-       and fs:exist("$game_textures$", [[ui\trio_status_rad.dds]]) then
+       and fs:exist("$game_textures$", [[ui\trio_status_rad.dds]])
+       and fs:exist("$game_textures$", [[ui\trio_status_weapon.dds]])
+       and fs:exist("$game_textures$", [[ui\trio_status_brain.dds]])
+       and fs:exist("$game_config$", [[ui\trio_status.xml]]) then
         RegisterScriptCallback("on_xml_read", patch)
     end
 end
