@@ -1,4 +1,4 @@
--- NPC clips and host-authoritative furniture reservations over xrRazom use-intent.
+-- Chair occupancy follows live avatars. Beds and packing use host reservations.
 local held, leases, cancelled, observed = {}, {}, {}, {}
 local serial = 0
 local KEY = "trio_furniture_owner"
@@ -29,7 +29,8 @@ function clips(kind)
             idle="loophole_animpoint_sit_normal_visual", idle_sec=61/30,
             exit="lead_0_stand_up_0", exit_sec=71/30,
             -- Native animpoint actions have root Z=0; this idle has Z=-.5.
-            -- The furniture adapter opts in only after proving a seat-top route.
+            -- The furniture adapter opts in for models with an action anchor.
+            chair=true,
             actions={}, action_variants={}
         }
     end
@@ -49,9 +50,30 @@ local function live_bridge(id)
     return type(value)=="string" and value:match("|%d+$") ~= nil
         and previous.changed ~= nil and time_global()-previous.changed < 7000
 end
+local function is_chair(obj)
+    local model = trio_furniture and trio_furniture.models and obj.section and trio_furniture.models[obj:section()]
+    return model and model.kind == "chair"
+end
+local function other_sitter(obj)
+    if not networked() then return false end
+    local players = XrrPlayers()
+    for i=1,players:GetPeerCount() do
+        local id = players:GetPeerLocalIdAt(i)
+        if id and id > 0 and id < 65535 and id ~= db.actor:id()
+            and players:GetPeerHealthAt(i) > 0 and not players:IsPeerWoundedAt(i) then
+            local avatar = level.object_by_id(id)
+            if avatar and trio_furniture.seated_at(obj, avatar) then return true end
+        end
+    end
+    return false
+end
 function occupied(obj)
     if not obj then return false end
     if (XrrIsClient or XrrIsHosted) and not networked() then return false end
+    if is_chair(obj) then
+        local local_seat = held[obj:id()]
+        return (local_seat and local_seat.active) or other_sitter(obj)
+    end
     if held[obj:id()] ~= nil or (not client() and leases[obj:id()] ~= nil) then return true end
     return client() and live_bridge(obj:id()) or false
 end
@@ -110,6 +132,14 @@ local function host_request(id, state, nonce, sender)
 end
 function acquire(obj)
     if not obj then return nil, "missing" end
+    if is_chair(obj) then
+        -- No round-trip for Sit. Neither an unacknowledged intent nor a
+        -- replicated owner left in a save proves a player is on this chair.
+        if other_sitter(obj) then return nil, "occupied" end
+        local token = {id=obj:id(), chair=true}
+        held[token.id] = token
+        return token
+    end
     -- Do not trust an unversioned bridge restored from an old client save.
     -- Sending a fresh request is safe: only the host can grant this nonce.
     if held[obj:id()] or (not client() and leases[obj:id()]) then return nil, "occupied" end

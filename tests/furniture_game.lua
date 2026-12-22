@@ -216,15 +216,9 @@ return { save = "trio09_live", timeout = 210, host = function(t)
     local function action_contact(o, tag)
         local hips = db.actor:bone_position("bip01_pelvis")
         local q = to_local(o,hips)
-        local ray = ray_pick()
-        ray:set_flags(15) -- object + static + shape + obstacle; do not ignore the chair.
-        ray:set_ignore_object(db.actor)
-        ray:set_position(v(hips.x,hips.y+.06,hips.z))
-        ray:set_direction(v(0,-1,0)); ray:set_range(.40)
-        local hit = ray:query() and ray:get_object()
-        local top = hit and hips.y+.06-ray:get_distance()-o:position().y
-        t.check(hit and hit:id()==o:id() and math.abs(top-.553648)<.04,
-            tag.." pelvis supported by exact chair top",tostring(top))
+        -- PT3 frozen chairs can be transparent to ray_pick. Check the actual
+        -- skeleton relative to the selected prop, including the occupied pose.
+        t.check(trio_furniture.seated_at(o,db.actor),tag.." seated on this chair during action")
         t.check(q.x>-.37 and q.x<.04 and math.abs(q.z)<.21 and q.y>.53 and q.y<.82,
             tag.." pelvis remains over seat",xyz(q))
         t.check(trio_pose.kind()=="furniture" and trio_furniture_motion.occupied(o)

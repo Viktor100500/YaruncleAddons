@@ -72,7 +72,7 @@ end
 -- Only direct NPC clips can be supplied by furniture. Snapshot them before starting.
 local function furniture_clips(src)
     if type(src) ~= "table" or not src.idle then return nil end
-    local c = { api = "anim" }
+    local c = { api = "anim", chair = src.chair == true }
     for _, phase in ipairs({"enter_before", "enter", "idle", "exit", "exit_after"}) do
         local name, sec = src[phase], src[phase .. "_sec"]
         if name ~= nil then
@@ -120,7 +120,7 @@ local function read_clips(custom)
 end
 
 -- A reason the pose cannot start now (a translation id), or nil
-local function refusal()
+local function refusal(entering_chair)
     local actor = db.actor
     if not actor or not actor:alive() then return "st_trio_pose_dead" end
     if is_wounded() then return "st_trio_pose_wounded" end
@@ -133,7 +133,7 @@ local function refusal()
         local state = item:get_state()
         if state == weapon_state.fire or state == weapon_state.fire2 then return "st_trio_pose_busy" end
     end
-    if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0 then return "st_trio_pose_moving" end
+    if not entering_chair and bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0 then return "st_trio_pose_moving" end
     return nil
 end
 
@@ -217,7 +217,8 @@ local function begin_orbit(s)
     local scale = console:get_float("mouse_sens") / 50
     local vertical = console:get_float("mouse_sens_vertical") * 0.75
     -- Every entry has the same pitch and radius, irrespective of the prior view.
-    local v = { h = s.view.h,
+    -- A player interacting from behind the backrest should see the action too.
+    local v = { h = s.clips.chair and (math.pi - s.clips.heading - .65) or s.view.h,
                 p = -0.30,
                 body = console:get_integer("show_actor_body"),
                 dx = scale, dy = scale * vertical * (console:get_bool("mouse_invert") and -1 or 1),
@@ -432,7 +433,7 @@ start_pose = function(pose_kind, clips, on_end, saved_view)
     elseif pose_kind ~= "ground" then
         return false
     end
-    local why = refusal()
+    local why = refusal(pose_kind == "furniture" and custom and custom.chair)
     if why then tip(why); return false end
 
     local c, reason = read_clips(custom)
@@ -771,7 +772,10 @@ local function on_update()
     if not in_session() then return stop("disconnect") end
     if actor:get_attached_vehicle() then return stop("vehicle") end
     -- the C++ pose lets go on movement by itself; this keeps the camera and state in step
+    -- Drop movement left over from approaching the chair, then let the next
+    -- movement command interrupt the pose normally.
     if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0
+       and not (s.clips.chair and s.phase == "enter" and now - s.t0 < 250)
        and not (s.seat_turn and not s.seat_turn.job.start) then return stop("move") end
     local now = time_global()
     if s.seat_turn then

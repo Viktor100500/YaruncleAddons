@@ -1,4 +1,4 @@
--- PT1 3.1 iteration 2: actual seat-top rays + real shared controller lifecycle.
+-- PT3-05: model anchors and real shared controller lifecycle, including occluded chairs.
 local function module(name)
  local e=setmetatable({}, {__index=_G})
  setfenv(assert(loadfile('gamedata/scripts/'..name..'.script')),e)()
@@ -39,7 +39,7 @@ function device() return {cam_dir={getH=function()return -camera_h[cam] end,getP
 function XrrIsHosted()return session end
 function XrrIsConnected()return false end
 local sends,local_clip={},nil
-local peers={IsLocalWounded=function()return wounded end,SendPeerAnim=function(_,clip)if throw_send then error('network')end sends[#sends+1]=clip end}
+local peers={GetPeerCount=function()return 0 end,IsLocalWounded=function()return wounded end,SendPeerAnim=function(_,clip)if throw_send then error('network')end sends[#sends+1]=clip end}
 function XrrPlayers()return peers end
 local actor={id=function()return 1 end,alive=function()return not dead end,position=function()return V(pos)end,
  get_attached_vehicle=function()return vehicle and {} end,is_talking=function()return talking end,
@@ -184,16 +184,19 @@ for _,kind in ipairs({'placeable_chair','placeable_stool','child_bench'})do
   check(math.abs((custom and orbit_p or camera_p[cam])-view_p)<.001,'latest user pitch preserved after return')
   for _,e in ipairs(trace)do if e.k=='move' then check(math.abs(e.h-normal_heading)<.001,'reverse body alignment before movement')end end
  end
- trio_pose.action_ids();local nr=rays;for i=1,50 do trio_pose.action_ids() end
- check(rays-nr<=200,'HUD plan cache bounds expensive rays')
- blocked=true;trace={}
- check(trio_pose.play_action('bread'),'cached UI click enters preparation')
- settle();check(near(pos,normal) and trio_pose.phase()=='idle','fresh click rejects obstacle without moving')
- no_announcement('fresh obstacle')
- tick(251);check(#trio_pose.action_ids()==0 and not trio_pose.play_action('bread'),'new obstacle hides and rejects click');blocked=false;tick(251)
+ -- A frozen HF prop may be visible but absent from all floor/seat ray results.
+ local nr=rays
+ blocked=true;support_lost=true;trace={}
+ check(#trio_pose.action_ids()==6 and rays==nr,'no seat rays in HUD availability')
+ check(trio_pose.play_action('bread'),'visible chair accepts action through clutter')
+ settle()
+ check(trio_pose.phase()=='action','clutter does not reject an action after the turn')
+ tick(3400);settle()
+ check(near(pos,normal) and trio_pose.phase()=='idle' and #trio_pose.action_ids()==6,'return to same anchor and choices')
+ blocked=false;support_lost=false
  trace={};reject=true;check(trio_pose.play_action('bread'),'clip rejection preparation');settle();settle();check(near(pos,normal),'clip failure rollback');no_announcement('local clip refusal');reject=false
  throw_send=true;check(trio_pose.play_action('bread'),'send rejection preparation');settle();settle();check(near(pos,normal),'send failure rollback');throw_send=false
- trace={};check(trio_pose.play_action('bread'),'partial position preparation');fail_move=transform_calls+2;settle();settle();check(near(pos,normal),'partial transform rollback');no_announcement('partial transform');fail_move=nil
+ trace={};check(trio_pose.play_action('bread'),'partial position preparation');fail_move=transform_calls+1;settle();settle();check(near(pos,normal),'partial transform rollback');no_announcement('partial transform');fail_move=nil
  check(trio_pose.play_action('bread'),'action before command exit');settle();trio_pose.stop('command');settle();tick(3000)
  check(not trio_pose.is_posed() and not held,'command releases after normal exit')
 end
@@ -201,18 +204,18 @@ end
 end
 rotation=0;camera_mode(false)
 setup('placeable_fchair');check(#trio_pose.action_ids()==0,'unverified armchair hidden');trio_pose.stop('cancel')
-for _,why in ipairs({'wounded','vehicle','external','missing','support','reservation','death','other_actor','camera','air'})do
+for _,why in ipairs({'wounded','vehicle','external','missing','reservation','death','other_actor','camera','air'})do
  setup('placeable_chair');check(trio_pose.play_action('guitar'),'start interrupt '..why);settle()
  local elevated=V(pos)
  if why=='wounded' then wounded=true elseif why=='vehicle' then vehicle=true elseif why=='external' then pos=V(5,2,5)
- elseif why=='missing' then missing=true elseif why=='support' then support_lost=true elseif why=='reservation' then held=false elseif why=='death' then dead=true elseif why=='other_actor' then db.actor=setmetatable({}, {__index=actor}) elseif why=='camera' then cam=1 elseif why=='air' then moving=0x100 end
+ elseif why=='missing' then missing=true elseif why=='reservation' then held=false elseif why=='death' then dead=true elseif why=='other_actor' then db.actor=setmetatable({}, {__index=actor}) elseif why=='camera' then cam=1 elseif why=='air' then moving=0x100 end
  tick();settle();tick(3000)
  check(not trio_pose.is_posed() and not held,'interrupt cleanup '..why)
  if why=='camera' then check(cam==1,'foreign camera retained') end
  if why=='external' then check(pos.x==5 and pos.y==2,'external relocation preserved')
  elseif why=='wounded' or why=='vehicle' or why=='death' or why=='missing' or why=='other_actor' or why=='air' then check(near(pos,elevated),'unsafe actor never relocated '..why) end
 end
-check(releases==29,'one release per seat lifecycle')
+check(releases==28,'one release per seat lifecycle')
 -- Cancellation during preparation never starts a prop/clip/network action.
 for _,use_custom in ipairs({false,true})do
  camera_mode(use_custom);setup('placeable_chair');local normal=V(pos);local body=heading
@@ -254,4 +257,4 @@ for _,e in ipairs(trace)do
  check(e.k~='move','camera takeover never rolls back without a turn')
 end
 check(stopped and finished,'real action takeover stops local and peer resources')
-print('furniture_actions PASS: '..count..' targeted assertions; real measured AABB rays, strict clips, click revalidation, normal return, failures and ten interruptions')
+print('furniture_actions PASS: '..count..' targeted assertions; strict clips, obstructed action, normal return, failures and interruptions')

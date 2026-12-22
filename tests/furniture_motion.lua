@@ -15,7 +15,8 @@ local now=0; local vars={}; local handlers={}; local callbacks={}
 time_global=function() return now end
 XrrIsHosted=function() return true end; XrrIsClient=function() return false end; XrrIsHost=function() return true end
 local pos={distance_to=function() return 1 end}
-obj.section=function() return "placeable_chair" end
+-- Only beds still require an exclusive host grant. Chair cases use furniture_pt3.lua.
+obj.section=function() return "placeable_bed_1" end
 obj.position=function() return pos end
 local actor={id=function() return 1 end,alive=function() return true end,position=function() return pos end}
 db={actor=actor}; level={object_by_id=function() return obj end}

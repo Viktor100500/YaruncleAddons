@@ -26,7 +26,7 @@ function ray_pick()
  }
 end
 local placement=assert(prepare(obj,'chair'))
-assert(across==0 and vertical==8 and placement.id==42)
+assert(across==0 and vertical==0 and placement.id==42)
 level={object_by_id=function()return obj end,actor_moving_state=function()return 0 end}
 local moved,headed
 local spawn=db.actor.position()
@@ -34,7 +34,7 @@ function db.actor:position() return moved or spawn end
 function db.actor:set_actor_position(p) moved=p end
 function db.actor:set_actor_direction(p) headed=p end
 assert(place(placement) and moved==placement.target and headed==placement.yaw)
-assert(across==0 and vertical==16,'no corridor checks while entering a chair')
+assert(across==0 and vertical==0,'neither support nor corridor rays gate Sit')
 assert(not leave(placement) and moved==placement.target and across==1,'exit still checks obstacles')
 obstacle=false
 assert(leave(placement) and moved==placement.origin and headed==placement.heading)
@@ -94,26 +94,22 @@ called=false; callbacks.trio_furniture_pose(); assert(not called)
 print('PASS: reused menu other -> chair -> other -> bed, hover reset')
 floor_ok=false
 assert(not supported({x=0,y=0,z=0},obj))
-local unsupported,why=prepare(obj,'chair')
-assert(not unsupported and why=='support')
-floor_ok=true
-local checked=assert(prepare(obj,'chair'))
-floor_ok=false
-assert(not place(checked) and not moved,'lost support after a grant refuses placement')
-floor_ok=true
 local original_position=db.actor.position
-db.actor.position=function()return {x=0,y=2,z=1}end
-local high,why=prepare(obj,'chair')
-assert(not high and why=='height')
+local initial_probes=vertical+across
+db.actor.position=function()return {x=-3.8,y=.91,z=1}end
+local rear=assert(prepare(obj,'chair'))
+assert(place(rear) and moved==rear.target and vertical+across==initial_probes)
+assert(not leave(rear),'unsupported exit must not place the player over a drop')
 db.actor.position=original_position
-print('PASS: unsupported footprint and another-storey approach refused')
+floor_ok=true
+moved=nil
+print('PASS: automatic chair placement from behind, across height and missing floor samples')
 obj.angle=function()return {x=math.pi/2,y=0,z=0}end
 local rotated=assert(prepare(obj,'chair'))
 assert(math.abs(rotated.yaw)<1e-9)
 obj.angle=function()return {x=0,y=0,z=0}end
 db.actor.position=function()return {x=-1,y=0,z=0}end
-local rear,reason=prepare(obj,'chair')
-assert(not rear and reason=='backrest')
+assert(prepare(obj,'chair'),'backrest does not block Sit')
 db.actor.position=original_position
 placement=assert(prepare(obj,'chair'))
 assert(place(placement))
@@ -125,24 +121,18 @@ assert(place(placement))
 used_ignore='unset'
 obj.angle=function()return {x=.2,y=0,z=0}end
 assert(leave(placement) and used_ignore==nil)
-print('PASS: rotated chair yaw, backrest rejection, destroyed/moved prop never ignored on exit')
+print('PASS: rotated chair yaw, rear approach, destroyed/moved prop never ignored on exit')
 
 obj.angle=function() return {x=0,y=0,z=0} end
 moved=nil
 local shifted=assert(prepare(obj,'chair'))
-local original_move=db.actor.set_actor_position
-function db.actor:set_actor_position(p)
- if p==shifted.target then moved={x=p.x+.4,y=p.y,z=p.z} else moved=p end
-end
-assert(not place(shifted) and moved==shifted.origin and not shifted.placed)
-db.actor.set_actor_position=original_move
-local stale=assert(prepare(obj,'chair'))
 moved={x=2,y=0,z=0}
-assert(not place(stale) and moved.x==2)
+assert(place(shifted) and moved==shifted.target and shifted.origin.x==2)
 moved=nil
 obj.is_frozen=false
-assert(not prepare(obj,'chair'))
-print('PASS: engine displacement rollback, stale approach and unfrozen prop')
+assert(prepare(obj,'chair'))
+obj.is_frozen=true
+print('PASS: approach is captured at placement, no frozen or approach gate')
 
 -- The sleeping bag's chosen head end is the light open lining. A half-turn
 -- must mirror the actor root offset without probing a body-sized corridor.

@@ -11,11 +11,11 @@ local function refuse(id)
     return false
 end
 
-local function ready()
+local function ready(chair)
     local a = db.actor
     return a and a:alive() and (XrrIsHosted() or XrrIsConnected())
         and not XrrPlayers():IsLocalWounded() and not a:get_attached_vehicle()
-        and not a:is_talking() and bit.band(level.actor_moving_state(), MOVE_OR_AIR) == 0
+        and not a:is_talking() and (chair or bit.band(level.actor_moving_state(), MOVE_OR_AIR) == 0)
         and not trio_pose.is_posed()
 end
 
@@ -45,7 +45,13 @@ end
 function request(obj, kind)
     -- A standalone copy of stage 07 accepts and ignores extra start arguments.
     -- Do not reserve, move or accidentally play its ground pose without the shared API.
-    if not trio_pose.kind or not trio_pose.ground_idle or current or not ready() then
+    local chair = kind == "chair"
+    if chair and current and current.placement.chair then
+        -- HF may dispatch again before the next actor update.
+        return current.placement.id == obj:id()
+    end
+    if not trio_pose.kind or not trio_pose.ground_idle or current or not ready(chair) then
+        if chair then return false end
         return refuse("st_trio_furniture_busy")
     end
     local clips = trio_furniture_motion.clips(kind)
@@ -55,15 +61,15 @@ function request(obj, kind)
         printf("[trio_furniture] refused %s: %s", tostring(kind), tostring(why))
         return refuse("st_trio_furniture_blocked")
     end
-    local token = trio_furniture_motion.acquire(obj)
+    local token, reason = trio_furniture_motion.acquire(obj)
+    if not token and chair and reason ~= "occupied" then return false end
     if not token then return refuse("st_trio_furniture_busy") end
     current = { token = token, placement = p, clips = clips, deadline = time_global() + WAIT_MS }
     -- The radial menu closes after its callback. Even the host enters on the next update.
     return true
 end
 
--- Furniture action whitelist is additionally constrained by a live reservation
--- and a fresh, collision-free temporary root on the same seat.
+-- Only the current seated actor can start an action on this prop.
 local function action_ready(s)
  return s and s.active and not s.lost and not s.action
   and trio_furniture_motion.is_held(s.token)==true and trio_furniture.valid(s.placement)
@@ -73,29 +79,19 @@ function action_yaw()
 end
 function action_available()
  local s=current
- if not action_ready(s) then return false end
- local now=time_global()
- -- HUD asks every frame; cache the expensive swept plan briefly. The support
- -- patch remains live, and action_place always builds a complete fresh plan.
- if not s.plan_at or now-s.plan_at>=250 then
-  s.plan_at=now; s.plan=trio_furniture.action_plan(s.placement)
- end
- return s.plan~=nil and trio_furniture.action_valid(s.placement,s.plan) or false
+ return action_ready(s) and trio_furniture.action_yaw(s.placement)~=nil or false
 end
 function begin_action()
  local s=current
  if not action_ready(s) then return false end
- -- Reuse the HUD geometry; action_place revalidates the full route at click
- -- time, including new obstacles. Avoid planning that same route twice.
- local a=s.plan or trio_furniture.action_plan(s.placement)
+ local a=trio_furniture.action_plan(s.placement)
  if not a then return false end
  s.action=a
  local ok,placed=pcall(trio_furniture.action_place,s.placement,a)
  if not ok or not placed then
-  -- A rejected fresh route never owned a transform. Only a partial move
-  -- with action_target needs the controller's ordered reverse/rollback.
+  -- Keep a partial move for the controller's ordered rollback.
   if not s.placement.action_target then
-   s.action=nil; s.plan=nil; s.plan_at=nil
+   s.action=nil
   end
   return false
  end
@@ -104,7 +100,7 @@ end
 function end_action(reason)
  local s=current
  if not s or not s.action then return true end
- local a=s.action; s.action=nil; s.plan_at=nil
+ local a=s.action; s.action=nil
  if reason=='death' or reason=='destroy' or reason=='level' or reason=='load'
   or reason=='disconnect' or reason=='wounded' or reason=='vehicle' or reason=='alignment'
   or not trio_furniture.action_leave(s.placement,a) then
@@ -131,16 +127,29 @@ local function advance(s)
                 s.placed = false -- an external relocation supersedes our return point
             end
             trio_pose.stop("command")
+        elseif s.placement.chair and trio_pose.phase() ~= "exit" then
+            -- Physics can settle an action root through a non-colliding seat.
+            -- Keep the actor on the selected anchor, without changing the orbit.
+            local target = s.placement.action_target or s.placement.target
+            if db.actor:position():distance_to(target) > .012 then
+                db.actor:set_actor_position(target, true, false)
+            end
         end
         return
     end
-    if not valid or not ready() then return finish(s, "cancel") end
-    if held == false or time_global() >= s.deadline then
+    if not valid or not ready(s.placement.chair) then return finish(s, "cancel") end
+    if s.placement.chair then
+        if not held then return finish(s, "cancel") end
+        if trio_furniture_motion.occupied(s.placement.object) then
+            finish(s, "cancel")
+            return refuse("st_trio_furniture_busy")
+        end
+    elseif held == false or time_global() >= s.deadline then
         finish(s, "cancel")
         return refuse("st_trio_furniture_busy")
     end
     if held == nil then return end
-    -- Recheck identity, approach and support after waiting for the host.
+    -- The native menu has closed. Use this chair's anchor immediately.
     if not trio_furniture.place(s.placement) then
         finish(s, "cancel")
         return refuse("st_trio_furniture_blocked")
@@ -153,6 +162,7 @@ local function advance(s)
         for _,id in ipairs(s.clips.actions) do s.clips.action_variants[id]="seat_top" end
     end
     s.active = trio_pose.start("furniture", s.clips, function(reason) finish(s, reason) end)
+    if s.placement.chair then s.token.active = s.active end
     if not s.active then finish(s, "refused") end
 end
 
