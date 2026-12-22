@@ -16,11 +16,12 @@ supply a complete loose/unpacked configs/ base and optionally meshes/.
 
 ```sh
 python3 tools/build_local.py --mo2 "$MO2" --profile "$PROFILE" \
-  --base "$BASE_GAMEDATA" --extracted "$EXTRACTED_ACTORS" \
-  --extracted "$EXTRACTED_MESHES" --work "$NEW_PRIVATE_OUTPUT" --version 0.2.0-rc.5 --lua-runner luajit
+  --base "$BASE_GAMEDATA" --extracted-configs "$EXTRACTED_CONFIGS" \
+  --extracted "$EXTRACTED_ACTORS" \
+  --extracted "$EXTRACTED_MESHES" --work "$NEW_PRIVATE_OUTPUT" --version 0.2.0-rc.5 --expected-heads 37 --lua-runner luajit
 ```
 
-Each extracted root contains meshes/actors/... . Stock Anomaly archives are
+EXTRACTED_CONFIGS contains configs/; each extracted mesh root contains meshes/actors/... . Stock Anomaly archives are
 Anomaly/db/meshes/meshes_actors.db0 and meshes.db0. Instead of --extracted, use
 `--db "$ANOMALY/db/meshes" --converter "$ANOMALY/tools/converter.exe"`
 with `--wine "$WINE" --winepath "$WINEPATH"` on Mac/Deck. Use the same Wine
@@ -44,8 +45,9 @@ The inventory is built afresh from every actor_visual assignment in the active
 overlaid config files (including base/inherited sections), never the old 155-model
 catalog. Paths are normalized and resolved case insensitively on Deck/Linux;
 ambiguous case names fail. Each requested outfit and all reviewed donors must resolve.
-The Deck reference is 201 unique bodies with 25 head choices each (201 OGF files,
-not 5025); 189 were active, 12 came from archives. These source counts can vary
+The earlier Deck reference had 201 unique bodies with 25 head choices each;
+the current reviewed build has 37 choices (201 OGF files, not one file per pair).
+The reference used 189 active bodies and 12 archive bodies. These source counts can vary
 with the installation. `actor_visuals.txt` records the exact sorted inventory;
 use `--expected-list` with a reviewed Deck list for strict composition equality.
 The default requires 201 bodies; the current reviewed donor map determines the head count.
@@ -57,7 +59,7 @@ produce an explicit count mismatch; investigate the input rather than hiding it.
 `sources.json` records every resolved source and hash, missing files, counts and
 completion. Missing sources, failed remapping, an unexpected count or mismatched
 catalog abort before ZIP publication. A fresh --work prevents stale files masking
-failures. Output is dist/0.2.0-local/YaruncleAddons-0.2.0-local.zip, with files.sha256
+failures. Output for the current version is dist/0.2.0-rc.5-local/YaruncleAddons-0.2.0-rc.5-local.zip, with files.sha256
 and SHA256SUMS beside it. package.py validates model child counts and ZIP CRCs.
 Repeat builds with identical committed code and inputs produce identical ZIPs.
 Install this complete ZIP above the addon source mod on both peers. Do not install
@@ -77,14 +79,15 @@ bytes and invisible.dds, and passed CRC checks (323,276,338 bytes). The earlier
 loose-only 48-model result was caused by missing configs.db0, now unpacked first.
 No game or MO2 launch was used; visual and network acceptance remain manual.
 
-The actual build command used these variables (keep their values private):
+For a fresh extraction with the current 37-head map, use these variables
+(keep their values private); the cached-extraction example above was used for rc.5:
 
 ```sh
 python3 tools/build_local.py --mo2 "$MO2" --profile "YA 0.2.0 test" \
   --base "$ANOMALY/gamedata" --db "$ANOMALY/db/meshes" \
   --converter "$PRIVATE/converter.exe" --wine "$PRIVATE/wine-private" \
   --winepath "$PRIVATE/winepath-private" --work "$NEW_PRIVATE_OUTPUT" \
-  --version 0.2.0-rc.5 --lua-runner luajit
+  --version 0.2.0-rc.5 --expected-heads 37 --lua-runner luajit
 ```
 
 For CrossOver, copy converter.exe outside the installed bottle. Use a separate
@@ -148,7 +151,29 @@ M50 always uses a full player face under the mask to preserve the back of the he
 Manual visual acceptance must check fit over f07 for steel, exo, ACH-7, GP-10,
 M50, PPM-88 and both fabric adaptations, with posture changes and a remote peer.
 
-The first all-equipment Mac build reached its finite deadline (exit 124) before
-a complete rc.5 archive was verified. The previous 201-by-25 archive remains
-unchanged. Source/unit checks and donor previews do not establish complete ZIP
-or gameplay acceptance. Rerun the documented strict build in a fresh work folder.
+The complete all-equipment Mac build on 2026-12-22 generated a private rc.5-local
+ZIP with 201 OGF files and 37 heads (21 faces, 16 helmet variants for 21 sections).
+The fresh inventory has 161 outfit sections, 155 playable body visuals and 3381
+allowed outfit/helmet pairs, with no unavailable sections or blocked pairs.
+The real-catalog Lua check passed 2,665,491 assertions, including all 3381 pairs,
+40,572 open-face cases and 6,762 removal operations. An independent check of the
+actual ZIP also passed 71,001 directed same-body transitions over all 3381 pairs,
+with 34,370,219 assertions for local, legs and safe-avatar API stubs, open faces
+and removal. No game was launched.
+
+The private ZIP is 581,003,493 bytes; SHA256:
+`f8289bf99cd85978c732158325e8c1a809d588433b2af2ff1127c8b62d206ff7`.
+All 201 source models resolve (189 active, 12 archive); the previous accepted
+archive and interrupted work directory remain unchanged.
+
+Automated checks validate the catalog, source identity, preserved body vertices,
+weights/materials, skeleton/IK metadata, archive bytes and CRC. Some source body
+vertices contain NaN values; preservation checks compare packed vertex bytes
+rather than floating-point equality. Preservation does not certify source quality.
+
+Visual review remains open: the dolg face source lacks the back of the head;
+f07 intersects steel, GP-10, PPM-88, ACH-7 and exo helmet geometry. These confirmed
+geometry findings are not repaired by catalog/runtime validation. Army2/3/4 shapes
+may be bandana ends; without textures they are not confirmed defects. Fabric
+variants are adaptations and other donor analogues retain their documented limits.
+Gameplay, posture/animation and remote-peer appearance still require acceptance.
