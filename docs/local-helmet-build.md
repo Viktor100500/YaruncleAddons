@@ -18,7 +18,7 @@ supply a complete loose/unpacked configs/ base and optionally meshes/.
 python3 tools/build_local.py --mo2 "$MO2" --profile "$PROFILE" \
   --base "$BASE_GAMEDATA" --extracted-configs "$EXTRACTED_CONFIGS" \
   --extracted "$EXTRACTED_ACTORS" \
-  --extracted "$EXTRACTED_MESHES" --work "$NEW_PRIVATE_OUTPUT" --version 0.2.0-rc.5 --expected-heads 37 --lua-runner luajit
+  --extracted "$EXTRACTED_MESHES" --work "$NEW_PRIVATE_OUTPUT" --version 0.2.0-rc.6 --expected-heads 37 --lua-runner luajit
 ```
 
 EXTRACTED_CONFIGS contains configs/; each extracted mesh root contains meshes/actors/... . Stock Anomaly archives are
@@ -59,7 +59,7 @@ produce an explicit count mismatch; investigate the input rather than hiding it.
 `sources.json` records every resolved source and hash, missing files, counts and
 completion. Missing sources, failed remapping, an unexpected count or mismatched
 catalog abort before ZIP publication. A fresh --work prevents stale files masking
-failures. Output for the current version is dist/0.2.0-rc.5-local/YaruncleAddons-0.2.0-rc.5-local.zip, with files.sha256
+failures. Output for the current version is dist/0.2.0-rc.6-local/YaruncleAddons-0.2.0-rc.6-local.zip, with files.sha256
 and SHA256SUMS beside it. package.py validates model child counts and ZIP CRCs.
 Repeat builds with identical committed code and inputs produce identical ZIPs.
 Install this complete ZIP above the addon source mod on both peers. Do not install
@@ -80,14 +80,14 @@ loose-only 48-model result was caused by missing configs.db0, now unpacked first
 No game or MO2 launch was used; visual and network acceptance remain manual.
 
 For a fresh extraction with the current 37-head map, use these variables
-(keep their values private); the cached-extraction example above was used for rc.5:
+(keep their values private); the cached-extraction example supports the current RC6 build:
 
 ```sh
 python3 tools/build_local.py --mo2 "$MO2" --profile "YA 0.2.0 test" \
   --base "$ANOMALY/gamedata" --db "$ANOMALY/db/meshes" \
   --converter "$PRIVATE/converter.exe" --wine "$PRIVATE/wine-private" \
   --winepath "$PRIVATE/winepath-private" --work "$NEW_PRIVATE_OUTPUT" \
-  --version 0.2.0-rc.5 --expected-heads 37 --lua-runner luajit
+  --version 0.2.0-rc.6 --expected-heads 37 --lua-runner luajit
 ```
 
 For CrossOver, copy converter.exe outside the installed bottle. Use a separate
@@ -133,8 +133,8 @@ part visibility, helmet removal, outfit removal and blocked combinations. Shader
 API stubs are not engine/animation/network acceptance. Existing tests/head.lua
 retain the protocol and avatar ownership regression checks.
 
-Use a separate version such as 0.2.0-rc.5: output is
-dist/0.2.0-rc.5-local/YaruncleAddons-0.2.0-rc.5-local.zip, a private test artifact.
+Use a separate version such as 0.2.0-rc.6: output is
+dist/0.2.0-rc.6-local/YaruncleAddons-0.2.0-rc.6-local.zip, a private test artifact.
 Do not overwrite a prior accepted archive or publish game resources.
 
 The source inventory may contain more actor_visual assignments than the playable
@@ -171,7 +171,7 @@ weights/materials, skeleton/IK metadata, archive bytes and CRC. Some source body
 vertices contain NaN values; preservation checks compare packed vertex bytes
 rather than floating-point equality. Preservation does not certify source quality.
 
-RC5 visual review remains open: the dolg face source lacks the back of the head;
+Historical RC5 visual findings: the dolg face source lacks the back of the head;
 f07 intersects steel, GP-10, PPM-88, ACH-7 and exo helmet geometry. These confirmed
 geometry findings are not repaired by catalog/runtime validation. Army2/3/4 shapes
 may be bandana ends; without textures they are not confirmed defects. Fabric
@@ -193,14 +193,31 @@ fixture; optionally supply --dolg-donor PATH to verify the private 2_24.ogf sour
 without embedding resources. The test checks the rear seam, packed original
 vertices, finite UVs/weights and OGF serialization.
 
-RC6 source-only status: complete RC6 ZIP verification is pending separately.
-RC5 remains the latest complete verified archive. Single-sided local previews
-show the repaired rear head without the former visible mouth/teeth; the original
-front face is preserved. Angular fabric folds and a thin crown edge remain.
-This does not establish smoothness, animated clearance or in-game appearance.
+The complete RC6 Mac ZIP was generated from source commit
+`b6ed4ca0090978c9217ce4eafe23fa6a44c6e080` on 2026-12-22. RC6 is the latest
+complete verified private archive; the RC5 archive and its results above remain
+preserved as history. RC6 contains 201 OGF models, 37 heads and 103 rest poses,
+using 189 active and 12 archive body sources. Its inventory retains 161 outfits,
+21 helmet sections, 155 playable visuals and 46 discovery-only models.
 
-The RC6 real-donor head extraction matches the RC5 catalog (37 heads, 21 helmet
-sections). Using that extraction and the unchanged RC5 suit layout and real
-inventory, tests/head_catalog.lua passes all 3381 logical pairs, 40,572 open-face
-cases and 6,762 removals (2,665,491 assertions). This is a source/runtime logic
-check with API stubs, not validation of newly generated RC6 OGF or ZIP files.
+The RC6 real-catalog Lua check passed all 3381 allowed pairs, 40,572 open-face
+cases and 6,762 removals (2,665,491 assertions; no blocked/unavailable pairs).
+Independent validation of the actual RC6 ZIP passed 71,001 directed same-body
+transitions including self-transitions and 34,370,219 assertions for local,
+legs and safe-avatar API stubs. No game was launched.
+
+The private RC6 ZIP is 581,222,543 bytes; SHA256:
+`3604abbae663c6978ff0ed1786172f4502ea39ad8a70d57f414ba11c63d75211`.
+Postchecks passed exact inventory and source identity, preserved body packed
+vertices/weights/triangles and skeleton/IK metadata, ZIP bytes and CRC. Dolg
+reconstruction matched expected packed float32 geometry in all 201 models;
+the other 55 soldier_b head parts matched the reviewed clearance reference with
+zero maximum error. Runtime scripts/configs retain the RC5 behavior.
+
+Single-sided local previews show the repaired rear head without the former
+visible mouth/teeth; the original front face is preserved. Angular fabric folds
+and a thin crown edge remain. The geometry checks do not establish smoothness,
+animated clearance or in-game appearance. Army2/3/4 shapes and documented donor
+analogue limitations still require visual review. Gameplay, posture/animation
+and remote-peer appearance remain manual acceptance steps. Only source, tests
+and instructions are published; the generated ZIP stays private.
