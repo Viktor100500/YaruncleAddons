@@ -1,5 +1,5 @@
 -- Focused checks, real handlers from the MO2 winners, inventory is a deterministic stub.
--- Run from the installation root: luajit <mod>/tests/bolts.lua <mod>.
+-- Run from the installation root: luajit <mod>/tests/bolts.lua <mod> [gamedata/scripts].
 -- Pass --base to omit YaruncleAddons and expose the stale cell.
 local base = arg[1] and arg[1] ~= "--base" and arg[1] or "YaruncleAddons"
 local providers = {
@@ -8,8 +8,11 @@ local providers = {
     grok_dnpcav_base_move_monkey_patch = "G.A.M.M.A. DNPCAV Crash Fix",
     stash_capacities = "245- Hideout Furniture - Aoldri",
     ish_fast_transfer = "G.A.M.M.A. Fast Transfer fix",
+    xrr_callbacks = "xrRazom Co-op",
+    xrr_net_client = "xrRazom Co-op",
 }
 local function path(name)
+    if arg[2] then return arg[2].."/"..name..".script" end
     return "GAMMA/mods/"..assert(providers[name]).."/gamedata/scripts/"..name..".script"
 end
 
@@ -77,6 +80,7 @@ local actor,box,corpse=make(0,"actor"),make(1,"inventory_box"),make(2,"npc")
 actor.ruck={}
 box.box=true
 db={actor=actor,storage={}}
+function actor:item_in_slot(slot) return slot==6 and objs[self.slot] or nil end
 local function transfer(self,item,to)
     local k=item:id()
     requests[k]=(requests[k] or 0)+1
@@ -103,7 +107,8 @@ UIInventory={Print=noop, On_Item_Update=noop, Picker_Toggle=noop, IsShown=functi
 UICellItem={}
 UICellContainer={ID="npc_bag",On_Hover=noop}
 methods("ui_inventory","UIInventory","CheckItem GetPartner ValidOwner Item_On_Mode Picker_Ownership Cond_Move Cond_Childs Action_Move On_Item_Exchange On_CC_Mouse1_DB")
-methods("ui_inventory","UIInventory","IsInvOwner ParseInventory LMode_ResetInventories")
+methods("ui_inventory","UIInventory","IsInvOwner ParseInventory LMode_ResetInventories LMode_RefreshInventories UpdateSlots On_Item_Update")
+function time_global() return 1000 end
 methods("utils_ui","UICellContainer","On_Mouse1_DB GetCell_ID GetObj")
 methods("utils_ui","UICellItem","HasChild")
 local cc=UICellContainer
@@ -128,7 +133,7 @@ ini_sys={section_for_each=noop}
 module("stash_capacities")
 local fast=module("ish_fast_transfer")
 -- Use the actual xrRazom pending gate rather than a second implementation.
-local f=assert(io.open("GAMMA/mods/xrRazom Co-op/gamedata/scripts/xrr_callbacks.script"))
+local f=assert(io.open(path("xrr_callbacks")))
 local xrr=f:read("*a"):gsub("\r",""); f:close()
 local gate=assert(xrr:match("local function on_item_before_move%b().-\nend%f[%W]"))
 local env=setmetatable({}, {__index=_G})
@@ -258,4 +263,84 @@ for _,remote in ipairs({false,true}) do
         end
     end
 end
+-- The peer can receive ITEM_MOVE after the request's UI refresh was consumed.
+-- Reproduce an early container refresh before the live inventory events.
+local xf=assert(io.open(path("xrr_net_client")))
+local client=xf:read("*a"):gsub("\r","");xf:close()
+local refresh=assert(client:match("local function get_active_partner_ui%b().-\nend%f[%W]")).."\n"..
+    assert(client:match("function on_container_ui_refresh%b().-\nend%f[%W]"))
+assert(loadstring(refresh))()
+local function add(bag,obj) bag.indx_id[obj:id()]=1 end
+local function remove(bag,id) bag.indx_id[id]=nil end
+cc.AddItem,cc.RemoveItem_byID=add,remove
+gui.CC.actor_bag={indx_id={},AddItem=add,RemoveItem_byID=remove}
+gui.CC.actor_equ={
+    AddItemManual=function(bag,obj) bag.shown=obj:id() end,
+    RemoveItemManual=function(bag) bag.shown=nil end,
+}
+gui.slot_cell={[6]={6}}
+gui.blocker_helm,gui.blocker_bkpk={Show=noop},{Show=noop}
+local function paint()
+    if not gui.update_info then return end
+    gui.update_info=false
+    gui:UpdateSlots()
+    gui:LMode_RefreshInventories()
+end
+for _,remote in ipairs({true,false}) do
+  for _,src in ipairs({box,corpse}) do
+    for _,gesture in ipairs({"double click","Shift"}) do
+      for count=1,2 do
+        peer,deferred=remote,true
+        actor.slot,actor.ruck=nil,{}
+        -- For a stack the first item goes to the free slot, the last to the ruck.
+        local first=serial;serial=serial+count
+        for id=first,serial-1 do make(id,"bolt",src) end
+        for k=first,serial-1 do
+            local before=actor.slot and 1 or 0
+            view(src,k,k+1<serial and k+1 or nil)
+            gui.update_info=true;paint()
+            local function dispatch()
+                if gesture=="Shift" then hover() else cc:On_Mouse1_DB(1) end
+            end
+            -- A Shift gesture collects the full visible stack in one batch.
+            if not moves[k] then dispatch() end
+            paint()
+            if remote then on_container_ui_refresh(src:id()) end
+            assert(cc.indx_id[k] and not actor.ruck[k] and actor.slot~=k)
+            dispatch()
+            assert(requests[k]==1 and moves[k] and moves[k].to==actor)
+            settle(k,true)
+            paint()
+            local shown=gui.CC.actor_equ.shown
+            local ruck=gui.CC.actor_bag.indx_id[k]~=nil
+            assert((shown==k)~=ruck,"late confirmation must update slot 6 and ruck")
+            assert(not cc.indx_id[k] and requests[k]==1 and objs[k]:parent()==actor,
+                "confirmed ID must leave the source exactly once")
+            assert(before==0 and shown==k or before==1 and ruck)
+        end
+        local left=0
+        for id=first,serial-1 do if objs[id]:parent()==src then left=left+1 end end
+        assert(left==0 and actor.slot==first and (count==1 or actor.ruck[first+1]))
+        print("late",remote and "peer" or "host",src:section(),gesture,count,"source=0","actor="..count)
+      end
+    end
+  end
+end
+-- The peer can have a new server parent while the live cell still points at
+-- the source. An early re-click must not issue another TAKE in this window.
+peer,deferred,actor.slot,actor.ruck=true,true,nil,{}
+local last=make(serial,"bolt",box)
+view(box,serial)
+cc:On_Mouse1_DB(1)
+paint()
+in_flight[serial]=nil
+function alife_object(id) if id==serial then return {parent_id=actor:id()} end end
+SendScriptCallback("actor_on_update")
+cc:On_Mouse1_DB(1)
+assert(requests[serial]==1 and last:parent()==box)
+-- A live parent change without an actor take callback also needs a redraw.
+last.owner,actor.slot=actor,serial
+SendScriptCallback("actor_on_update")
+paint()
+assert(gui.CC.actor_equ.shown==serial and not cc.indx_id[serial])
 print("PASS")

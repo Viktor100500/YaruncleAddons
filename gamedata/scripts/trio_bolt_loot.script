@@ -6,8 +6,30 @@ local held_source, held_index
 -- until a real ownership outcome; hiding the dialog is not an acknowledgement.
 local dispatched = {}
 
+local function is_bolt(section)
+    return section == "bolt" or section == "bolt_bullet"
+end
+
+local function refresh_loot(source)
+    local inv = ui_inventory.GUI
+    if inv and inv.mode == "loot" and inv:IsShown() and not inv._trio_nearby
+        and (not source or inv.npc_id == source) then
+        -- Queue the ordinary full refresh (equipment, ruck AND source). The
+        -- engine's container-only refresh can precede the local BUY event.
+        inv:On_Item_Update()
+    end
+end
+
 local function clear_dispatch(item)
     if item then dispatched[item:id()] = nil end
+end
+
+local function taken(item)
+    if not item or not is_bolt(item:section()) then return end
+    clear_dispatch(item)
+    -- A local actor take is authoritative even if the intent has already
+    -- been cleared or the UI closed and reopened while waiting.
+    refresh_loot()
 end
 
 local function awaiting_local_move(item)
@@ -15,7 +37,20 @@ local function awaiting_local_move(item)
     local move = dispatched[id]
     if not move then return false end
     local owner = item:parent()
-    if move.section ~= item:section() or not owner or owner:id() ~= move.source then
+    if move.section ~= item:section() or not owner then
+        dispatched[id] = nil
+        return false
+    end
+    if owner:id() ~= move.source then
+        dispatched[id] = nil
+        refresh_loot(move.source)
+        return false
+    end
+    if move.peer and not XrrWorld():IsItemIntentPending(id) then
+        -- ITEM_MOVE clears the intent before the live parent catches up.
+        -- With no changed server parent a refusal permits a fresh gesture.
+        local se = alife_object and alife_object(id)
+        if se and se.parent_id ~= move.source then return true end
         dispatched[id] = nil
         return false
     end
@@ -24,13 +59,11 @@ end
 
 local function after_move(source, item, mode, bag)
     if mode ~= "loot" or bag ~= EDDListType.iDeadBodyBag
-        or not item or not (item:section() == "bolt" or item:section() == "bolt_bullet") then return end
-    -- A peer already has an authoritative in-flight gate. Its refusal clears
-    -- that gate with the item still at the source, so do not add a local veto.
-    if XrrIsConnected and XrrIsConnected() then return end
+        or not item or not is_bolt(item:section()) then return end
     local owner = item:parent()
     if owner and owner:id() == source then
-        dispatched[item:id()] = {source = source, section = item:section()}
+        dispatched[item:id()] = {source = source, section = item:section(),
+            peer = XrrIsConnected and XrrIsConnected()}
     end
 end
 
@@ -39,10 +72,6 @@ local function reconcile()
         local item = level.object_by_id(id)
         if not item then dispatched[id] = nil else awaiting_local_move(item) end
     end
-end
-
-local function is_bolt(section)
-    return section == "bolt" or section == "bolt_bullet"
 end
 
 local function released()
@@ -120,7 +149,8 @@ function on_game_start()
     RegisterScriptCallback("ActorMenu_on_item_before_move", check_owner)
     RegisterScriptCallback("ActorMenu_on_item_after_move", after_move)
     RegisterScriptCallback("actor_on_update", reconcile)
-    RegisterScriptCallback("actor_on_item_take", clear_dispatch)
+    RegisterScriptCallback("actor_on_item_take", taken)
+    if xrr_register_cleanup then xrr_register_cleanup(function() dispatched = {}; released() end) end
     RegisterScriptCallback("game_object_on_net_destroy", clear_dispatch)
     RegisterScriptCallback("GUI_on_hide", function(name)
         if name == "UIInventory" then released() end
