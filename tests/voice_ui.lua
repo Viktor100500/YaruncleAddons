@@ -187,6 +187,12 @@ local M = load_script("trio_voice_mcm")
 local P = load_script("trio_pose_mcm")
 
 -- Худший порядок: наш on_game_start раньше Voiced Actor, затем штатные регистрации
+local squads,other=0,0
+G.key_bindings={kCUSTOM18=18}
+G.dik_to_bind=function(k) return k==102 and 18 or 1 end
+G.axr_companions={start_CW=function() squads=squads+1 end,
+    on_key_release=function(k) if k==102 then squads=squads+1 else other=other+1 end end}
+G.RegisterScriptCallback("on_key_release",G.axr_companions.on_key_release)
 W.on_game_start()
 G.RegisterScriptCallback("on_key_press", interactive_comments_on_button)
 G.RegisterScriptCallback("on_key_press", random_shouts)
@@ -246,6 +252,21 @@ press(44); press(25)
 check("Z (Haru) не перехвачена", W.GUI == nil and haru_z_opens == 1)
 check("P (random shouts) не перехвачена, обработчик цел", p_calls == 1 and W.GUI == nil)
 
+reset()
+for _,kind in ipairs({"press","hold","release"}) do
+    local f={ret_value=true}
+    fire("on_before_key_"..kind,24,0,false,f)
+    check("O blocks detector "..kind,not f.ret_value)
+end
+fire("on_key_release",24)
+fire("on_key_release",102)
+fire("on_key_release",99)
+check("O alone opens squad once, stock shortcuts retained",squads==1 and other==1 and not W.GUI)
+G._GUIs.Piano=true
+local pass={ret_value=true}
+fire("on_before_key_press",24,0,false,pass)
+fire("on_before_key_release",24,0,false,pass)
+check("O passes to piano",pass.ret_value and squads==1)
 -- Свой C независимо от сохранённого O в VA Refined; его данные не меняются.
 reset(); mcm_vals["varefined/varefined_main/comments_shouts_key"] = 24
 G.varefined_mcm = { get_config = function() return 24 end }
