@@ -59,7 +59,7 @@ produce an explicit count mismatch; investigate the input rather than hiding it.
 `sources.json` records every resolved source and hash, missing files, counts and
 completion. Missing sources, failed remapping, an unexpected count or mismatched
 catalog abort before ZIP publication. A fresh --work prevents stale files masking
-failures. Output for the current version is dist/0.2.0-rc.6-local/YaruncleAddons-0.2.0-rc.6-local.zip, with files.sha256
+failures. Output for the current version is dist/0.2.0-rc.7-local/YaruncleAddons-0.2.0-rc.7-local.zip, with files.sha256
 and SHA256SUMS beside it. package.py validates model child counts and ZIP CRCs.
 Repeat builds with identical committed code and inputs produce identical ZIPs.
 Install this complete ZIP above the addon source mod on both peers. Do not install
@@ -80,7 +80,7 @@ loose-only 48-model result was caused by missing configs.db0, now unpacked first
 No game or MO2 launch was used; visual and network acceptance remain manual.
 
 For a fresh extraction with the current 37-head map, use these variables
-(keep their values private); the cached-extraction example supports the current RC6 build:
+(keep their values private); the cached-extraction example supports the current RC7 build:
 
 ```sh
 python3 tools/build_local.py --mo2 "$MO2" --profile "YA 0.2.0 test" \
@@ -133,8 +133,8 @@ part visibility, helmet removal, outfit removal and blocked combinations. Shader
 API stubs are not engine/animation/network acceptance. Existing tests/head.lua
 retain the protocol and avatar ownership regression checks.
 
-Use a separate version such as 0.2.0-rc.6: output is
-dist/0.2.0-rc.6-local/YaruncleAddons-0.2.0-rc.6-local.zip, a private test artifact.
+Use a separate version such as 0.2.0-rc.7: output is
+dist/0.2.0-rc.7-local/YaruncleAddons-0.2.0-rc.7-local.zip, a private test artifact.
 Do not overwrite a prior accepted archive or publish game resources.
 
 The source inventory may contain more actor_visual assignments than the playable
@@ -194,7 +194,7 @@ without embedding resources. The test checks the rear seam, packed original
 vertices, finite UVs/weights and OGF serialization.
 
 The complete RC6 Mac ZIP was generated from source commit
-`b6ed4ca0090978c9217ce4eafe23fa6a44c6e080` on 2026-12-22. RC6 is the latest
+`b6ed4ca0090978c9217ce4eafe23fa6a44c6e080` on 2026-12-22. RC6 is a historical
 complete verified private archive; the RC5 archive and its results above remain
 preserved as history. RC6 contains 201 OGF models, 37 heads and 103 rest poses,
 using 189 active and 12 archive body sources. Its inventory retains 161 outfits,
@@ -252,5 +252,28 @@ remain manual acceptance steps. Run python3 tests/helmet_geometry.py and,
 optionally, --gp5-donor PATH with the private compatible canister source.
 Use a fresh --work, --version 0.2.0-rc.7, --expected-models 201 and
 --expected-heads 37. Preserve the historical RC5 and RC6 archives.
-The current RC7 source changes do not establish a completed ZIP until the
-real-catalog packaging run succeeds; earlier RC6 counters remain historical.
+Earlier RC5 and RC6 counters remain historical.
+
+
+The complete RC7 Mac ZIP was generated on 2026-12-22 from source commit
+`73d6261dc2790502b4f05623ab49bed0181370a3`. It contains 201 OGF models,
+37 heads, 103 rest poses, 161 outfits and 21 helmet sections. Real-catalog Lua
+passed 2,714,684 assertions: 3381 allowed pairs, 40,572 open-face cases and
+6,762 removals, with no blocked or unavailable pairs. The final actual-ZIP audit
+passed all 3381 playable pairs and 4221 model/helmet pairs, 6030 static collar
+projection samples, original packed body/skeleton preservation, donor UV/weights,
+archive manifest/SHA/CRC and the exact runtime/catalog semantic comparison.
+The accepted runtime fixture covers 71,001 directed transitions and 38,337,044
+assertions; the final ZIP matches its tested runtime and semantic catalog exactly.
+
+The lower SSP-99 visor receives a closed internal cloth insert (170 vertices,
+336 triangles), retaining the existing continuous cloth and three tapered rows.
+It samples one opaque fabric atlas position, UV (0.52, 0.65), so its texture is
+plain rather than a reconstructed detailed surface. Static reviewed images and
+geometry checks do not prove animated clearance, texture/alpha behavior in the
+engine, every camera angle, gameplay or remote-peer appearance. No game was
+launched. Only source, tests and instructions are published; this ZIP is private.
+
+The final private RC7 ZIP is 584,851,610 bytes; SHA256:
+`c26f5c88e5132ff13fabca02b7b958178c2c94d1986fd39e7746eb6cb86c393c`.
+The earlier pre-visor RC7 ZIP and historical RC5/RC6 artifacts remain preserved.
