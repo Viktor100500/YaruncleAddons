@@ -22,6 +22,7 @@ local descriptions={long=raw..features,short='A short sleeping bag.'}
 descriptions.st_craft_used_for='%c[d_orange] \149 %c[pda_white]Used for crafting:%c[ui_gray_2]'
 game={translate_string=function(k)return ({st_trio_tooltip_ellipsis='...',st_trio_tooltip_toggle='Expand / hide - PgDn'})[k] or descriptions[k] or k end}
 ini_sys={r_string_ex=function(_,sec,k)
+ assert(sec,'ini lookup without a section')
  if k=='description' then return sec end
  if k=='kind' and sec=='quest' then return 'i_quest' end
  if k=='parent_section' and sec=='scope' then return 'short' end
@@ -74,11 +75,22 @@ utils_ui={UICellContainer=ccclass,UIInfoItem={
  end,
  Update=function(s,obj,sec)
   if not sec then s:Reset();s:Show(false);return end
+  if s.switching then
+   -- Native Pass resets the previous ID; an outer extension can already
+   -- re-show the dialog before the next update populates the new fields.
+   s:Reset();s:Show(false);s:Show(true);return
+  end
   if s.section~=sec then s.desc:SetText(game.translate_string(sec)) end
   s.section=sec;s:Show(true)
  end,
  Reset=function(s)s.section=nil end,
- Show=function(s,v)s.dialog:Show(v)end,IsShown=function(s)return s.dialog:IsShown()end}}
+ Show=function(s,v)
+  if not v then
+   s.stats_dialog:Show(false)
+   if s.ammo then s.ammo:Show(false) end
+  end
+  s.dialog:Show(v)
+ end,IsShown=function(s)return s.dialog:IsShown()end}}
 DIK_keys={DIK_NEXT=209,DIK_PRIOR=201};ui_events={WINDOW_KEY_PRESSED=1,WINDOW_KEY_RELEASED=0,WINDOW_KEY_HOLD=2}
 GetCursorPosition=function()return {x=1010,y=750}end
 local sheet={AddText=function(_,xml,path,offset,text)return text,offset end}
@@ -185,4 +197,11 @@ guninfo:SyncRecipesText(false,'recipes','st_craft_used_for')
 check(guninfo.recipes_txt.text=='Used for crafting:' and guninfo.recipes_txt.x==x0,'same left alignment, no crafting bullet')
 guninfo:SyncRecipesText(false,'recipes',other)
 check(guninfo.recipes_txt.text==other,'unlocks and other bullets untouched')
+guninfo.switching=true
+guninfo:Update(nil,'short')
+check(not guninfo:IsShown() and not gs.key and not gs.overflow,'transition has no stale card and no INI read')
+guninfo.switching=false
+guninfo:Update(nil,'short')
+check(guninfo:IsShown() and guninfo.section=='short' and guninfo.desc.text==descriptions.short,
+ 'next native update loads the new description after the transient reset')
 print('PASS tooltip '..n..' focused checks')

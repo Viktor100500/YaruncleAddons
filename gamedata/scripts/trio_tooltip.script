@@ -243,6 +243,9 @@ function install()
         if s then restore(s) end
         update(self,obj,sec,flags)
         if not s or not self:IsShown() then return end
+        -- A later Pass can re-show the dialog in the same frame that the
+        -- base handler reset it. Wait for the new native text and section.
+        if not self.section or self.section=='' then self:Show(false);return end
         local key=self.id and ('id:'..tostring(self.id)) or ('sec:'..tostring(self.section))
         capture(self,s)
         s.fulltext=craft_text(s.fulltext)
