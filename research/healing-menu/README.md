@@ -8,13 +8,9 @@
 
 ## Чего здесь нет
 
-Репозиторий публичный, поэтому пока не залиты:
-
-- `gamedata/textures/ui/trio_health/*.dds` (3 листа: окно, элементы, фигуры);
-- `research/healing-menu/prototype/as/` (картинки, из которых листы строит `tools/health/textures.py`);
-- собранный HTML-прототип, превью и три референса фигуры.
-
-Без листов меню в игре не нарисуется, а `tools/package.py` откажется собирать архив.
+Листы меню лежат в `gamedata/textures/ui/trio_health/`. Не залиты картинки, из которых
+их строит `tools/health/textures.py` (`research/healing-menu/prototype/as/`), собранный
+HTML-прототип, превью и референсы фигуры.
 
 ## Проверки
 
