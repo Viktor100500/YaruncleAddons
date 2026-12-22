@@ -18,7 +18,7 @@ supply a complete loose/unpacked configs/ base and optionally meshes/.
 python3 tools/build_local.py --mo2 "$MO2" --profile "$PROFILE" \
   --base "$BASE_GAMEDATA" --extracted-configs "$EXTRACTED_CONFIGS" \
   --extracted "$EXTRACTED_ACTORS" \
-  --extracted "$EXTRACTED_MESHES" --work "$NEW_PRIVATE_OUTPUT" --version 0.2.0-rc.6 --expected-heads 37 --lua-runner luajit
+  --extracted "$EXTRACTED_MESHES" --work "$NEW_PRIVATE_OUTPUT" --version 0.2.0-rc.7 --expected-heads 37 --lua-runner luajit
 ```
 
 EXTRACTED_CONFIGS contains configs/; each extracted mesh root contains meshes/actors/... . Stock Anomaly archives are
@@ -87,7 +87,7 @@ python3 tools/build_local.py --mo2 "$MO2" --profile "YA 0.2.0 test" \
   --base "$ANOMALY/gamedata" --db "$ANOMALY/db/meshes" \
   --converter "$PRIVATE/converter.exe" --wine "$PRIVATE/wine-private" \
   --winepath "$PRIVATE/winepath-private" --work "$NEW_PRIVATE_OUTPUT" \
-  --version 0.2.0-rc.6 --expected-heads 37 --lua-runner luajit
+  --version 0.2.0-rc.7 --expected-heads 37 --lua-runner luajit
 ```
 
 For CrossOver, copy converter.exe outside the installed bottle. Use a separate
@@ -186,7 +186,7 @@ The seam test permits new open edges only below the lower-neck cutoff (-0.075
 in donor head coordinates). The new surface uses the existing fabric atlas and
 head weights. This is a generated reconstruction, not a new donor.
 
-For a repeat local build use a fresh --work directory, --version 0.2.0-rc.6,
+For a repeat local build use a fresh --work directory, --version 0.2.0-rc.7,
 --expected-models 201 --expected-heads 37 and the configured --lua-runner.
 Keep rc.5-local intact. Run python3 tests/helmet_geometry.py for the clearance
 fixture; optionally supply --dolg-donor PATH to verify the private 2_24.ogf source
@@ -221,3 +221,34 @@ animated clearance or in-game appearance. Army2/3/4 shapes and documented donor
 analogue limitations still require visual review. Gameplay, posture/animation
 and remote-peer appearance remain manual acceptance steps. Only source, tests
 and instructions are published; the generated ZIP stays private.
+
+
+RC7 preserves a reviewed native skin/cloth head (including trenchcoat hoods and
+masks) when no helmet is equipped, even with an explicit MCM face selection.
+The wire key is unchanged. Hard helmets and sealed assemblies retain the chosen
+face policy; unknown helmets and externally owned visuals still fail closed.
+Helmet/outfit removal and actor/legs shader resets are covered by API stubs.
+
+Each generated body receives a separate opaque, closed cloth collar bound to
+neck/head bones. The catalog marks collar=true; original skin-neck parts are
+hidden with either a face or this collar. Older catalogs without that flag keep
+the RC6 closed-helmet behavior. Original retained body vertices are not moved.
+The steel donor's verified disconnected neck fragment is removed independently
+of its helmet and straps. Collar topology, outward winding, skin weights and
+radial opacity are checked without game resources by tests/helmet_neck.py.
+
+RC7 reduces the ecologist SSP-99 assembly about its cranial centre and raises
+PPM-88 and M50 in donor head coordinates. GP5 receives a native canister from a
+compatible GP5 donor with reviewed topology, alignment and head binding. The
+required donor is actors/stalker_neutral/stalker_neutral2c_gp5_w_filter,
+material gasmask01 (175 vertices, 228 triangles). It must resolve from the
+active profile or supplied source roots; missing input aborts with the donor
+path instead of publishing an empty valve. The SSP-99 cloth lower rim is
+clipped evenly after fitting with interpolated UVs and skin weights. These
+are generated adaptations; fit, textures, posture and remote-peer appearance
+remain manual acceptance steps. Run python3 tests/helmet_geometry.py and,
+optionally, --gp5-donor PATH with the private compatible canister source.
+Use a fresh --work, --version 0.2.0-rc.7, --expected-models 201 and
+--expected-heads 37. Preserve the historical RC5 and RC6 archives.
+The current RC7 source changes do not establish a completed ZIP until the
+real-catalog packaging run succeeds; earlier RC6 counters remain historical.

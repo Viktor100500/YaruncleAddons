@@ -43,11 +43,16 @@ local chosen=faces[1];ui_mcm={get=function() return chosen end}
 local outfits={};for _,o in ipairs(inventory.outfits) do outfits[o.section]=o end
 local function verify(a,o,value)
  local suit=assert(trio_head_data.suits[norm(o.actor_visual)],o.actor_visual)
+ if suit.native and not helmetids[value] and not value:find(':',1,true) then
+  check(a.visual==norm(o.actor_visual),'native original '..o.section)
+  check(next(a.hidden)==nil,'native shaders reset '..o.section)
+  return
+ end
  check(a.visual==suit.model,'generated body '..o.section..' '..value)
  local first,face=value:match('^([%w]+):([%w]+)$');first=first or value
  if not helmetids[first] then face=first end
  local expected={};for i=0,suit.body-1 do expected[i]=true end
- if face then for _,i in ipairs(suit.neck) do expected[i]=nil end end
+ if face or suit.collar then for _,i in ipairs(suit.neck) do expected[i]=nil end end
  local at=suit.body
  for _,h in ipairs(trio_head_data.heads) do
   if h.id==first or h.id==face then for i=at,at+h.parts-1 do expected[i]=true end end
@@ -75,6 +80,14 @@ for _,pair in ipairs(inventory.pairs) do
  elseif not pair.allowed then
   local a=character(o,pair.helmet);M.apply(a,o.section,id or '-');check(a.visual==norm(o.actor_visual),'blocked outfit unchanged');blocked=blocked+1
  end
+end
+-- All playable sections are checked at login without an equipped helmet as well.
+for _,o in ipairs(inventory.outfits) do
+ local a=character(o,nil);db={actor=a};chosen=faces[1]
+ local key=M.key(a);M.apply(a,o.section,key);verify(a,o,key)
+ local suit=trio_head_data.suits[norm(o.actor_visual)]
+ if o.section:find("trenchcoat",1,true) then check(suit.native==true,"native trenchcoat "..o.section) end
+ M.apply(a,nil,'-');check(a.visual=='actors\\default','native/login outfit removal '..o.section)
 end
 -- Every generated body remains covered even if no playable section uses it.
 local expected_pairs,expected_open,expected_unavailable,expected_blocked=0,0,0,0

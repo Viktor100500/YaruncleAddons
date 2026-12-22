@@ -102,11 +102,11 @@ local function visible_parts(suit,value)
     elseif is_helmet(first) and entry.face then
         return nil -- An open helmet must have exactly one valid face.
     end
-    -- A face brings its own neck, so the body's neck skin goes.
+    -- A face or generated collar replaces the body's original skin neck.
     local face_id=second or (not is_helmet(first) and first) or nil
     local shown={}
     for i=0,suit.body-1 do shown[i]=true end
-    if face_id then
+    if face_id or suit.collar then
         for _,i in ipairs(suit.neck) do shown[i]=nil end
     end
     local at=suit.body
@@ -149,11 +149,20 @@ function apply(obj,section,value)
             original=path(ini:r_string(s,"visual"))
         end
     end
-    local shown=suit and visible_parts(suit,value)
+    local native=suit and suit.native==true and known_face(value)
+    local shown=suit and not native and visible_parts(suit,value)
     if not shown then
-        if previous and current==previous.model then obj:set_visual_name(original or previous.original)
+        if previous and current==previous.model then
+            local target=original or previous.original
+            if current~=target then obj:set_visual_name(target) end
         elseif suit and current==suit.model then obj:set_visual_name(original) end
-        applied[obj]=nil
+        -- Keep a native binding so removing the entire outfit can restore the
+        -- configured actor visual. Never acquire a visual owned by another mod.
+        if native and (current==original or current==suit.model or (previous and current==previous.model)) then
+            applied[obj]={model=original,original=original}
+        else
+            applied[obj]=nil
+        end
         return
     end
     if current~=suit.model then

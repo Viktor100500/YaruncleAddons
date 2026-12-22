@@ -92,6 +92,12 @@ ui_mcm = { get = function() return "f07" end }
 actor.slots[12] = item("helm_battle")
 M.update()
 check(actor:shown() == "0,1,4,5", "closed helmet with the neck skin, no face")
+trio_head_data.suits["actors\\a\\suit"].collar=true
+M.update()
+check(actor:shown() == "0,4,5", "generated collar hides old neck for closed helmet")
+trio_head_data.suits["actors\\a\\suit"].collar=nil
+M.update()
+check(actor:shown() == "0,1,4,5", "RC6 catalog without collar retains closed-helmet neck")
 actor.slots[12] = item("helm_hardhat")
 M.update()
 check(actor:shown() == "0,2,6", "open helmet over the chosen face")
@@ -110,6 +116,42 @@ check(actor.visual == "actors\\other\\mask" and actor.swaps == 0, "a model set b
 local exo = character("exo_outfit")
 M.apply(exo, "exo_outfit", "f07")
 check(exo.visual == "actors\\a\\suit", "built-in helmet suits are not touched")
+
+-- Native soft heads keep the complete original donor, including hood and mask.
+ltx.actor={visual="actors\\default"}
+ltx.cloak={actor_visual="actors\\cloak"}
+trio_head_data.suits["actors\\cloak"]={model="trio_head\\cloak",body=2,neck={1},native=true}
+local cloak=character("cloak")
+cloak.visual="actors\\cloak"
+db.actor=cloak
+M.update()
+check(cloak.visual=="actors\\cloak" and cloak.swaps==0,"native hood stays intact at login")
+check(M.key(cloak)=="f07","native face wire protocol unchanged")
+cloak.slots[12]=item("helm_battle");M.update()
+check(cloak.visual=="trio_head\\cloak","native outfit accepts helmet")
+cloak.slots[12]=nil;M.update()
+check(cloak.visual=="actors\\cloak","removing helmet restores full native hood")
+M.update();check(cloak.swaps==2,"native polling avoids reload")
+cloak.slots[7]=nil;M.update()
+check(cloak.visual=="actors\\default","native binding restores actor on outfit removal")
+cloak.visual="actors\\cloak";cloak.slots[7]=item("cloak");M.update()
+cloak.slots[7]=item("novice_outfit");M.update()
+check(cloak.visual=="trio_head\\a__suit" and cloak:shown()=="0,2","native to integrated outfit keeps selected face")
+cloak.slots[7]=item("cloak");M.update()
+check(cloak.visual=="actors\\cloak","integrated to native restores donor")
+cloak.visual="actors\\foreign";M.update()
+check(cloak.visual=="actors\\foreign","native does not overwrite external model")
+-- Visible part transitions reset hidden shaders in actor and first-person legs.
+local legs={};function actor:get_legs_shaders() local t={} for i=1,7 do t[i]={texture=legs[i] and HIDDEN or "leg"} end return t end
+function actor:set_legs_shader(i) legs[i]=true end
+function actor:reset_legs_shader(i) legs[i]=nil end
+db.actor=actor;actor.visual="actors\\a\\suit"
+M.apply(actor,"novice_outfit","f07")
+check(legs[2] and not legs[3],"face hides body neck in legs")
+M.apply(actor,"novice_outfit","sphere")
+check(not legs[2] and legs[3] and not legs[5],"helmet resets visible leg shaders")
+M.apply(actor,"novice_outfit","steel:f07")
+check(legs[2] and not legs[3] and not legs[7],"open helmet resets face and legs")
 
 -- Co-op: variables are shared through a fake xrRazom with a host, "me" and two friends.
 clsid={xrr_avatar=101}

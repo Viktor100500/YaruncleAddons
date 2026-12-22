@@ -16,6 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import splice_ogf as ogf  # noqa: E402
 from helmet_clearance import fit_helmet  # noqa: E402
 from helmet_nape import fix_dolg  # noqa: E402
+from helmet_neck import neck_part, clean_helmet, finish_helmet  # noqa: E402
+from helmet_native import native_head  # noqa: E402
+from helmet_filter import attach_gp5_filter, check_gp5_filter  # noqa: E402
 
 MO2 = os.path.expanduser('~/Library/Application Support/CrossOver/Bottles/STALKER/drive_c/Games/GAMMA')
 
@@ -152,7 +155,13 @@ def head_parts(source, open_faced):
             assert set(allowed) == {p.texture.lower().replace('/', '\\') for p in parts}, 'missing donor material: ' + ident
         if ident == 'm50' or (face_present and ident not in MASKED_HEADS):
             open_faced.add(ident)
+        if ident == 'gp5':
+            attach_gp5_filter(source, model, parts)
+        clean_helmet(ident, model, parts)
         fit_helmet(ident, model, parts)
+        finish_helmet(ident, model, parts)
+        if ident == 'gp5':
+            check_gp5_filter(model, parts)
         result.append((ident, parts, model))
     return result
 
@@ -167,6 +176,7 @@ def build(source, visual, heads, cache):
             if is_face(part):  # shown under helmets only, a face brings its own neck
                 neck.append(len(parts))
             parts.append(part)
+    parts.append(neck_part(body))
     body_count = len(parts)
     body_chunks = dict(body.chunks)
     key = (body_chunks[ogf.BONES], body_chunks[ogf.IKDATA])  # names/order and rest pose
@@ -251,7 +261,7 @@ def main():
         with open(os.path.join(meshes, model_name(visual) + '.ogf'), 'wb') as handle:
             handle.write(data)
         total += len(data)
-        suits[visual] = {'model': 'trio_head\\' + model_name(visual), 'body': body_count, 'neck': neck}
+        suits[visual] = {'model': 'trio_head\\' + model_name(visual), 'body': body_count, 'neck': neck, 'native': native_head(ogf.Model(source.find(visual))), 'collar': True}
     order = [{'id': ident, 'parts': len(parts), 'face': ident in open_faced} for ident, parts, _ in heads]
     helmets = {section: ident for ident, (_, sections) in HELMETS.items() for section in sections}
     scripts = os.path.join(args.out, 'scripts')

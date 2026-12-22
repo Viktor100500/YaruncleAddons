@@ -80,18 +80,37 @@ def check_clearance():
             self.texture=texture
             self.vertices=[[.1,.2,.3, 1.,0.,0., 0.,1.,0., 0.,0.,1., .4,.5,3]]
         def position(self,v):return v[:3]
-    cases=[('steel','steel',.1072,.3636),('ach7','helmet_ach',.1028,.3),('exo','armor_military',.106,.3),('exo','glass',.1,.318),('ppm88','mask',.1,.32925),('gp10','mask',.1,.3624)]
+    cases=[('steel','steel',.1072,.3636),('ach7','helmet_ach',.1028,.3),('exo','armor_military',.106,.3),('exo','glass',.1,.318),('ppm88','mask',.124,.32925),('gp10','mask',.1,.3624),('m50','mask',.124,.3),('ssp99','shell',.098,.272)]
     for ident,material,x,z in cases:
         part=Part(material);original=copy.deepcopy(part)
         fit_helmet(ident,Model(),[part])
         assert abs(part.vertices[0][0]-x)<1e-7 and abs(part.vertices[0][2]-z)<1e-7
-        assert part.vertices[0][1]==.2 and part.vertices[0][-3:]==original.vertices[0][-3:]
+        assert abs(part.vertices[0][1]-(.18 if ident=='ssp99' else .2))<1e-7 and part.vertices[0][-3:]==original.vertices[0][-3:]
         assert part.triangles==original.triangles
     untouched=Part('face');original=copy.deepcopy(untouched.vertices)
     fit_helmet('f07',Model(),[untouched]);assert untouched.vertices==original
-    print('PASS five helmet clearance transforms, topology/UV/skinning and unrelated donor preservation')
+    print('PASS eight helmet clearance transforms, topology/UV/skinning and unrelated donor preservation')
+
+def check_gp5(path):
+    from helmet_filter import attach_gp5_filter, check_gp5_filter, GP5_FILTER
+    class Source:
+        def find(self,visual):return str(path)
+    model=ogf.Model(str(path));parts=[]
+    original=next(p for p in model.parts if p.texture.lower()==GP5_FILTER)
+    attach_gp5_filter(Source(),model,parts)
+    part=check_gp5_filter(model,parts)
+    assert [v[-3:-1] if part.links==1 else v[-2:] for v in part.vertices]==[v[-3:-1] if original.links==1 else v[-2:] for v in original.vertices]
+    assert list(map(tuple,part.triangles))==list(map(tuple,original.triangles))
+    assert list(map(tuple,ogf.Part(part.build()).triangles))==list(map(tuple,part.triangles))
+    for bad in ([], [part,part]):
+        try:check_gp5_filter(model,bad)
+        except AssertionError:pass
+        else:raise AssertionError('missing/duplicate filter accepted')
+    print('PASS native GP5 canister 175 vertices/228 triangles, source UV/topology, head weights, bounds and OGF roundtrip')
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--dolg-donor',type=Path);args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--dolg-donor',type=Path);parser.add_argument('--gp5-donor',type=Path);args=parser.parse_args()
     check_clearance()
     if args.dolg_donor:check_dolg(args.dolg_donor)
+
+    if args.gp5_donor:check_gp5(args.gp5_donor)
