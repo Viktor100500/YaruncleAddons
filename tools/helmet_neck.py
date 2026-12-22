@@ -212,6 +212,7 @@ def finish_helmet(ident, model, parts):
                                   (previous[b],current[a],current[b])])
             previous=current
         part.vertices=vertices;part.triangles=triangles;part.keep(lambda t:True)
+        seal_ssp99_visor(model, part)
 
 
 def validate_ssp99_rim(model, part):
@@ -234,3 +235,35 @@ def validate_ssp99_rim(model, part):
     return {'seam_edges':len(seam),'bottom_vertices':len(bottom),
             'seam_height':.055,'bottom_height':-.110,'bottom_radii':[.072,.065],
             'bottom_center_z':-.008,'seam_closed':True,'fabric_courses':3}
+
+
+def seal_ssp99_visor(model, part):
+    # Closed cloth insert behind the visor lower rim; existing seam untouched.
+    head=model.bones.index("bip01_head")
+    base=len(part.vertices); points=[]; faces=[]; n=24
+    points.append([.070,0,.040])
+    for j in range(1,8):
+        a=math.pi*j/8
+        for k in range(n):
+            b=2*math.pi*k/n
+            points.append([-.019+.089*math.cos(a),.106*math.sin(a)*math.sin(b),.040+.048*math.sin(a)*math.cos(b)])
+    points.append([-.108,0,.040]); bottom=len(points)-1
+    for k in range(n):
+        q=(k+1)%n; faces.append((0,1+k,1+q))
+        for j in range(6):
+            a=1+j*n+k;b=1+j*n+q;c=a+n;d=b+n
+            faces.extend([(a,c,b),(b,c,d)])
+        faces.append((bottom,1+6*n+q,1+6*n+k))
+    # Correct outward winding in head-local x/y/z coordinates.
+    volume=sum(sum(points[a][k]*[points[b][1]*points[c][2]-points[b][2]*points[c][1],points[b][2]*points[c][0]-points[b][0]*points[c][2],points[b][0]*points[c][1]-points[b][1]*points[c][0]][k] for k in range(3)) for a,b,c in faces)
+    if volume<0:faces=[(a,c,b) for a,b,c in faces]
+    for q in points:
+        v=list(part.vertices[0]);v[:4]=[head]*4;v[4:7]=ogf.apply(model.pose["bip01_head"],q);v[16:19]=[1.,0.,0.];v[-2:]=[.52,.65]
+        normal=[(q[0]+.019)/.089**2,q[1]/.106**2,(q[2]-.040)/.048**2];length=math.sqrt(sum(x*x for x in normal));normal=[x/length for x in normal]
+        tangent=[0.,normal[2],-normal[1]];length=math.sqrt(sum(x*x for x in tangent));tangent=[x/length for x in tangent] if length>1e-8 else [0.,1.,0.]
+        binormal=[normal[1]*tangent[2]-normal[2]*tangent[1],normal[2]*tangent[0]-normal[0]*tangent[2],normal[0]*tangent[1]-normal[1]*tangent[0]]
+        rotation=(model.pose["bip01_head"][0],[0,0,0])
+        v[7:10]=ogf.apply(rotation,normal);v[10:13]=ogf.apply(rotation,tangent);v[13:16]=ogf.apply(rotation,binormal)
+        part.vertices.append(v)
+    part.triangles.extend(tuple(base+i for i in t) for t in faces)
+    return points,faces
