@@ -10,6 +10,32 @@ local function is_bolt(section)
     return section == "bolt" or section == "bolt_bullet"
 end
 
+-- xrRazom sends the NPC's real supply bolt to the peer while the NPC is
+-- alive. BoltBeGone then destroys that ID on the host at death, but the
+-- peer skips death loot cleanup. Preserve the original item before TAKE.
+local function keep_host_bolt()
+    local gone = rawget(_G, "ish_bolt_b_gone")
+    if not (gone and gone.my_keep_item and gone.og_keep_item) then return end
+    local weapons = rawget(_G, "keep_guns_on_bodies")
+    local function keep(npc, item)
+        if item and is_bolt(item:section()) and XrrIsHosted and XrrIsHosted()
+            and npc and IsStalker(npc) and not npc:alive() then
+            local owner = item:parent()
+            if owner and owner:id() == npc:id() then
+                return gone.og_keep_item(npc, item)
+            end
+        end
+        return gone.my_keep_item(npc, item)
+    end
+    -- Replace only the known link. Leave the weapon hook and the base
+    -- death rules in place, including on installations without either mod.
+    if weapons and weapons.old_keep_item == gone.my_keep_item then
+        weapons.old_keep_item = keep
+    elseif death_manager.keep_item == gone.my_keep_item then
+        death_manager.keep_item = keep
+    end
+end
+
 local function refresh_loot(source)
     local inv = ui_inventory.GUI
     if inv and inv.mode == "loot" and inv:IsShown() and not inv._trio_nearby
@@ -119,6 +145,7 @@ local function take_stack(inv, cell)
 end
 
 function on_game_start()
+    keep_host_bolt()
     local fast = ish_fast_transfer
     local original = fast.Ishy_On_Hover
     local function hover(cc, idx)

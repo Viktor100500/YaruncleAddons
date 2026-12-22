@@ -8,6 +8,8 @@ local providers = {
     grok_dnpcav_base_move_monkey_patch = "G.A.M.M.A. DNPCAV Crash Fix",
     stash_capacities = "245- Hideout Furniture - Aoldri",
     ish_fast_transfer = "G.A.M.M.A. Fast Transfer fix",
+    ish_bolt_b_gone = "124- Nitpickers Modpack - Ishmaeel",
+    keep_guns_on_bodies = "134- Weapons Drop on bodies - Jabbers",
     xrr_callbacks = "xrRazom Co-op",
     xrr_net_client = "xrRazom Co-op",
 }
@@ -132,6 +134,14 @@ module("grok_dnpcav_base_move_monkey_patch")
 ini_sys={section_for_each=noop}
 module("stash_capacities")
 local fast=module("ish_fast_transfer")
+-- PT3: the host sees an unsaved supply bolt at death. BoltBeGone runs
+-- underneath Weapons Drop on Bodies, before the first loot gesture.
+local hosted,kept,removed,gun_moves=false,0,0,0
+function XrrIsHosted() return hosted end
+function IsBolt(o) return o:section()=="bolt" or o:section()=="bolt_bullet" end
+death_manager={keep_item=function()kept=kept+1 end}
+module("ish_bolt_b_gone")
+module("keep_guns_on_bodies")
 -- Use the actual xrRazom pending gate rather than a second implementation.
 local f=assert(io.open(path("xrr_callbacks")))
 local xrr=f:read("*a"):gsub("\r",""); f:close()
@@ -144,6 +154,35 @@ print("addon="..(fix and base or "BASE"))
 fast.on_game_start()
 if fix then fix.on_game_start() end
 SendScriptCallback("actor_on_first_update")
+
+do
+    local npc=make(3,"npc")
+    local supply=make(4,"bolt",npc)
+    local gun=make(5,"wpn_pm",npc)
+    function npc:active_item() return gun end
+    function npc:transfer_item(item,to)
+        assert(to==npc and item==gun);gun_moves=gun_moves+1
+    end
+    function supply:destroy_object() removed=removed+1 end
+    local active=death_manager.keep_item
+    assert(active==keep_guns_on_bodies.keep_item_hook)
+    hosted=true
+    active(npc,supply)
+    assert(kept==1 and removed==(fix and 0 or 1),"host lost an existing NPC bolt before TAKE")
+    assert(supply:parent()==npc)
+    local before=removed
+    active(npc,gun)
+    assert(gun_moves==1 and kept==2,"native death and weapon handlers must still run")
+    supply.owner=box
+    active(npc,supply)
+    assert(removed==before+1 and kept==3,"unrelated owner must follow the original hook")
+    supply.owner=npc
+    hosted=false
+    active(npc,supply)
+    assert(removed==before+2 and kept==4,"offline cleanup must be unchanged")
+    objs[3],objs[4],objs[5]=nil,nil,nil
+    print("PASS death chain: same hosted supply ID, native weapon handling, wrong owner and offline cleanup")
+end
 
 local function view(src,k,child)
     gui.npc_id,gui.npc_is_box=src:id(),src.box
