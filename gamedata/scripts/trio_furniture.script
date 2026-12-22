@@ -107,17 +107,7 @@ function binding(obj)
  if bind_hf_base and bind_hf_base.get_wrapper then return bind_hf_base.get_wrapper(obj:id()) end
  return obj
 end
--- The torso overhangs the actor capsule. Test its resting area as well as
--- the way in, especially the head and feet at the two ends of a mattress.
-local function room(p, heading, model, obj, check)
- local chair = model.kind == "chair"
- local dx, dz = math.sin(model.yaw), math.cos(model.yaw)
- -- Across a bed is (cos(yaw), -sin(yaw)), perpendicular to its facing.
- local a = transform(p,heading,{x=chair and -.30*dx or -.92*dz, y=model.offset.y, z=chair and -.30*dz or .92*dx})
- local b = transform(p,heading,{x=chair and  .61*dx or  .75*dz, y=model.offset.y, z=chair and  .61*dz or -.75*dx})
- return check(a,b,obj)
-end
-function prepare(obj,kind,check)
+function prepare(obj,kind)
  local m=obj and models[obj:section()]
  if not m or m.kind~=kind or not db or not db.actor then return nil,"model" end
  local wrapper = binding(obj)
@@ -135,17 +125,14 @@ function prepare(obj,kind,check)
  if m.backrest and forward < -0.05 then return nil,"backrest" end
  if math.abs(origin.y-target.y)>(kind == "bed" and 0.85 or 0.35) then return nil,"height" end
  if distance(origin,target)>2 or distance(origin,p)>2 then return nil,"distance" end
- if not check and (not supported(target,obj) or not supported(origin,obj)) then return nil,"support" end
- -- Ignore only the selected prop; all other dynamic and static geometry remains queried.
- check=check or clear
- if not check(origin,target,obj) or not check(target,origin,obj) or not room(p,r.x,m,obj,check) then
-  return nil,"obstacle"
- end
+ -- Nearby props may overlap the old entry corridor or mattress envelope.
+ -- Only support is required here. The return path is checked when leaving.
+ if not supported(target,obj) or not supported(origin,obj) then return nil,"support" end
  return {
   id = obj:id(), section = obj:section(), object = obj, wrapper = wrapper,
   position = vec(p), angle = vec(r), target = vec(target),
   actor = db.actor, origin = vec(origin), heading = -device().cam_dir:getH(), pitch = -device().cam_dir:getP(),
-  yaw = m.yaw - r.x, check = check
+  yaw = m.yaw - r.x
  }
 end
 function valid(p)
@@ -168,11 +155,7 @@ function place(p)
  if not valid(p) or not db or not db.actor then return false end
  local origin = db.actor:position()
  if distance(origin,p.origin) > 0.08 then return false end
- if p.check == clear and (not supported(p.target,p.object) or not supported(p.origin,p.object)) then
-  return false
- end
- if not p.check(origin,p.target,p.object) or not p.check(p.target,p.origin,p.object)
-  or not room(p.position,p.angle.x,models[p.section],p.object,p.check) then return false end
+ if not supported(p.target,p.object) or not supported(p.origin,p.object) then return false end
  db.actor:set_actor_position(p.target)
  p.placed = true
  -- ForceTransform may resolve an overlap by moving the actor elsewhere.
@@ -196,8 +179,8 @@ function leave(p)
    and distance(object:angle(), p.angle) < 0.02
  end
  local ignore = same and object or nil
- if p.check == clear and not supported(p.origin, ignore) then return false end
- if not p.check(db.actor:position(), p.origin, ignore) then return false end
+ if not supported(p.origin, ignore) then return false end
+ if not clear(db.actor:position(), p.origin, ignore) then return false end
  db.actor:set_actor_position(p.origin)
  db.actor:set_actor_direction(p.heading, p.pitch)
  p.placed = false

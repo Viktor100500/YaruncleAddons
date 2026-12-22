@@ -140,7 +140,7 @@ local function advance(s)
         return refuse("st_trio_furniture_busy")
     end
     if held == nil then return end
-    -- place rechecks the route in case the world changed while waiting for the host.
+    -- Recheck identity, approach and support after waiting for the host.
     if not trio_furniture.place(s.placement) then
         finish(s, "cancel")
         return refuse("st_trio_furniture_blocked")
