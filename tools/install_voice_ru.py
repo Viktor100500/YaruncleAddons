@@ -8,6 +8,7 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import tempfile
+import zipfile
 
 
 def safe_relative(value, prefix):
@@ -82,14 +83,33 @@ def install(unpacked, destination, manifest, verify_only=False):
     return len(jobs)
 
 
+def make_mod_zip(unpacked, archive, manifest):
+    """Make a private MO2 import from a clean verified staging directory."""
+    with tempfile.TemporaryDirectory() as directory:
+        stage = Path(directory)
+        count = install(unpacked, stage, manifest)
+        with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_STORED) as output:
+            for src in sorted(stage.rglob("*.ogg")):
+                output.write(src, src.relative_to(stage).as_posix())
+    return count
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--unpacked", type=Path, required=True, help="Own converter output containing sounds/")
-    p.add_argument("--destination", type=Path, required=True, help="Separate local MO2 mod directory")
+    target = p.add_mutually_exclusive_group(required=True)
+    target.add_argument("--mo2-zip", type=Path, help="Create a new private MO2 voice pack from verified originals")
+    target.add_argument("--destination", type=Path, help="Separate local MO2 mod directory")
     p.add_argument("--manifest", type=Path, default=Path(__file__).with_name("voice_ru_sources.json"))
     p.add_argument("--verify-only", action="store_true")
     a = p.parse_args()
     try:
+        if a.mo2_zip:
+            if a.verify_only:
+                p.error("--verify-only requires --destination")
+            n = make_mod_zip(a.unpacked, a.mo2_zip, a.manifest)
+            print(f"Packed {n} verified originals. Install and enable this local ZIP in MO2 on this machine.")
+            return
         n = install(a.unpacked, a.destination, a.manifest, a.verify_only)
     except (ValueError, OSError, KeyError) as exc:
         p.exit(1, "Original voices unavailable: " + str(exc) + "\n")

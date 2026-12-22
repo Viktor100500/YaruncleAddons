@@ -139,4 +139,5 @@
     <string id="trio_voice_comm_military">
         <text>Military</text>
     </string>
+    <string id="trio_voice_ru_install"><text>Enable Yaruncle-Russian-Originals in this MO2 profile and restart the game.</text></string>
 </string_table>

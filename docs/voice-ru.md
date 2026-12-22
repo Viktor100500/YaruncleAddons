@@ -7,7 +7,11 @@
    `"C:\Tools\converter.exe" -unpack -xdb -dir "C:\Temp\voice-originals" "C:\Games\Anomaly\db\sounds\sounds_voices.db0"`
 
    Флаги соответствуют справке converter: `-unpack` — распаковка списка архивов, `-xdb` — формат DB/XDB, `-dir` — отдельный выходной каталог. Должен получиться `C:\Temp\voice-originals\sounds\characters_voice\human\killer_1` (и `killer_3`). Если используется Wine/CrossOver, запустите ту же команду через уже настроенный для converter launcher с Windows-путями; игра при этом не запускается. Не меняйте рабочую установку и исходный DB.
-2. Создайте отдельный локальный мод, например `Yaruncle Russian Originals`, командой:
+2. Для установки через MO2 на каждом компьютере соберите локальный архив из собственной распаковки и включите его в том же профиле, где активен YaruncleAddons. Команда создаёт отдельный ZIP, даже если основная сборка содержит только gamedata. Не публикуйте ZIP.
+
+   `python3 tools/install_voice_ru.py --unpacked /path/to/own-unpacked --mo2-zip Yaruncle-Russian-Originals.zip`
+
+   Либо создайте отдельный локальный мод, например `Yaruncle Russian Originals`, командой:
 
    `python3 tools/install_voice_ru.py --unpacked /path/to/own-unpacked --destination /path/to/MO2/mods/Yaruncle-Russian-Originals`
 

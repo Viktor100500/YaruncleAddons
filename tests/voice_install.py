@@ -40,6 +40,15 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.run_install(True), 1)
         self.assertEqual((self.destination / "gamedata/sounds" / self.target).read_bytes(), (self.source / self.rel).read_bytes())
 
+    def test_mo2_import(self):
+        archive = self.root / "originals.zip"
+        self.assertEqual(module.make_mod_zip(self.source, archive, self.manifest), 1)
+        with module.zipfile.ZipFile(archive) as z:
+            self.assertEqual(z.namelist(), ["gamedata/sounds/" + self.target])
+            self.assertEqual(z.read(z.namelist()[0]), (self.source / self.rel).read_bytes())
+        with self.assertRaises(FileExistsError):
+            module.make_mod_zip(self.source, archive, self.manifest)
+
     def test_wrong_archive_never_writes(self):
         (self.source / self.rel).write_bytes(b"English-replacement")
         with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):

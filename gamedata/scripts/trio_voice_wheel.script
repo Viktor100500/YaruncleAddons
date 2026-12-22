@@ -325,6 +325,11 @@ function open_wheel()
 
     local w = TrioVoiceWheel(XML_NAME)
     local voice = current_voice()
+    if (voice == "killer_1_original_ru" or voice == "killer_3_original_ru")
+        and trio_voice.category_status then
+        local _, reason = trio_voice.category_status(voice, "fight")
+        if reason == "missing_files" then show_hint("trio_voice_ru_install") end
+    end
     for _, s in ipairs(build_sectors(voice)) do
         w:AddOption(TrioVoiceWheelOption(w.xml, w, s.category, s.enabled))
     end
