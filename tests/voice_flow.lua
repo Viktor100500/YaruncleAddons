@@ -36,7 +36,7 @@ local function machine(netid, is_host)
     G.printf = function() end
     G.time_global = function() return clock end
     G.DIK_keys = { DIK_C = 46, DIK_O = 24, DIK_P = 25, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
-    G.ui_events = { WINDOW_KEY_PRESSED = 1 }
+    G.ui_events = { WINDOW_KEY_PRESSED = 1, WINDOW_KEY_RELEASED = 2 }
     G.device = function() return { width = 1280, height = 800 } end
     G.GetARGB = function() return 0 end
     G.vector2 = function() local v = { x = 0, y = 0 }; function v:set(x, y) self.x, self.y = x, y; return self end; return v end
@@ -199,6 +199,29 @@ local function flush()
         if ev.from == "100" then client.deliver(ev) else host.deliver(ev) end
     end
     return #evs
+end
+
+-- The gameplay input path can run before or after the dialog.
+for _,seated in ipairs({false,true}) do
+    local sim = machine("400", true)
+    sim.actor.seated = seated
+    sim.mcm["trio_voice/voice"] = "stalker_2"
+    sim.press(46)
+    local w,ammo=sim.W.GUI,10
+    w.hovered_idx=1
+    local function mouse(kind)
+        local flags={ret_value=true}
+        sim.fire("on_before_key_"..kind,100,0,false,flags)
+        if flags.ret_value then ammo=ammo-1 end
+    end
+    if seated then mouse("press") end
+    check("wheel consumes LMB",w:OnKeyboard(100,1))
+    if not seated then mouse("press") end
+    mouse("hold");mouse("release")
+    check("one line, no rounds spent through release",ammo==10 and #sim.starts==1 and not sim.W.GUI)
+    mouse("press")
+    check("independent shot works",ammo==9)
+    wire={}
 end
 
 -- 1. Открыть и отменить круг, затем Z.

@@ -39,6 +39,7 @@ local REASON_STR = {
 
 GUI = nil               -- текущий круг (nil, когда закрыт)
 local last_press = 0
+local owns_click = false
 local classes_ready = false
 local old_dropped = false
 
@@ -167,6 +168,40 @@ local function scaled(xml, kind, path, parent)
     return el
 end
 
+-- Haru returns the base window's false even after a selection. Own the
+-- complete mouse gesture in either delivery order (dialog or engine first).
+local function press_mouse(w)
+    if owns_click or w.closed or w ~= GUI then return end
+    owns_click = true
+    if w.hovered_idx and w.options[w.hovered_idx] then
+        w:OnButtonClick(w.hovered_idx)
+    end
+end
+
+local function before_press(key, bind, disabled, flags)
+    if key ~= DIK_keys.MOUSE_1 or not (GUI or owns_click) then return end
+    if GUI and not disabled and flags.ret_value ~= false then press_mouse(GUI) end
+    flags.ret_value = false
+end
+
+local function before_hold(key, bind, disabled, flags)
+    if key == DIK_keys.MOUSE_1 and owns_click then flags.ret_value = false end
+end
+
+local function before_release(key, bind, disabled, flags)
+    if key == DIK_keys.MOUSE_1 and owns_click then
+        flags.ret_value = false
+        owns_click = false
+    end
+end
+
+local function mouse_update()
+    -- A second dialog can swallow the release after our dialog closes.
+    if owns_click and key_state and key_state(DIK_keys.MOUSE_1) == 0 then
+        owns_click = false
+    end
+end
+
 local function ensure_classes()
     if classes_ready then return true end
     if not (haru_arm and haru_arm.WheelOption and haru_arm.UIAdvancedRadialMenu) then
@@ -184,6 +219,18 @@ local function ensure_classes()
         if not can_stay_open() then
             self:Close()
         end
+    end
+
+    function TrioVoiceWheel:OnKeyboard(dik, action)
+        if dik ~= DIK_keys.MOUSE_1 then
+            return haru_arm.UIAdvancedRadialMenu.OnKeyboard(self, dik, action)
+        end
+        if action == ui_events.WINDOW_KEY_PRESSED then
+            press_mouse(self)
+        elseif action == ui_events.WINDOW_KEY_RELEASED then
+            owns_click = false
+        end
+        return true
     end
 
     function TrioVoiceWheel:OnKeyboardCallback(dik, keyboard_action)
@@ -327,10 +374,15 @@ local function on_gui_show(name)
 end
 
 local function on_close_event()
+    owns_click = false
     close_wheel()
 end
 
 function on_game_start()
+    RegisterScriptCallback("on_before_key_press", before_press)
+    RegisterScriptCallback("on_before_key_hold", before_hold)
+    RegisterScriptCallback("on_before_key_release", before_release)
+    RegisterScriptCallback("actor_on_update", mouse_update)
     RegisterScriptCallback("on_key_press", on_key_press)
     RegisterScriptCallback("actor_on_first_update", drop_old_handler)
     RegisterScriptCallback("GUI_on_show", on_gui_show)
