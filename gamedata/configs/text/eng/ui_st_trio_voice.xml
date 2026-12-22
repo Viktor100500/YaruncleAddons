@@ -5,7 +5,7 @@
         <text>Voice</text>
     </string>
     <string id="ui_mcm_trio_voice_voice_desc">
-        <text>Voice for the voice wheel. Auto selects by faction. Gas mask variants are selected manually, independently of equipment. Russian originals require separately installed recordings.</text>
+        <text>Auto selects a voice by faction. Enable the separate originals pack for Russian mercenaries.</text>
     </string>
     <string id="trio_voice_voice_auto">
         <text>Auto (by faction)</text>
@@ -140,4 +140,6 @@
         <text>Military</text>
     </string>
     <string id="trio_voice_ru_install"><text>Enable Yaruncle-Russian-Originals in this MO2 profile and restart the game.</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet"><text>Use helmet audio</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet_desc"><text>With a helmet, use a muffled recording if available. Without a helmet or with this setting off, use the normal voice.</text></string>
 </string_table>

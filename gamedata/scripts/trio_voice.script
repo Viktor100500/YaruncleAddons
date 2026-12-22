@@ -148,10 +148,38 @@ function resolve_voice(id)
     return auto_voice()
 end
 
+-- Only audited pairs. Numeric suffixes alone also match unrelated EN replacements.
+local masks = {
+    stalker_1="stalker_3", stalker_2="stalker_4", bandit_1="bandit_3", bandit_2="bandit_4",
+    dolg_1="dolg_3", csky_1="csky_3", ecolog_1="ecolog_3", freedom_1="freedom_3",
+    military_1="military_3", greh_1="greh_3", killer_1_original_ru="killer_3_original_ru",
+}
+local ordinary = {}
+for base, mask in pairs(masks) do ordinary[mask] = base end
+
+local function helmet_on()
+    if ui_mcm and ui_mcm.get then
+        local ok, enabled = pcall(ui_mcm.get, "trio_pose/voice_helmet")
+        if ok and (enabled == false or enabled == 0) then return false end
+    end
+    local actor = db and db.actor
+    return actor and actor.item_in_slot and actor:item_in_slot(12)
+end
+
+-- Only the sender resolves equipment. The receiver plays the exact wire key.
+local function playback_voice(id, category)
+    local vid = resolve_voice(id)
+    local base = ordinary[vid] or vid
+    local mask = masks[base]
+    if mask and category ~= "story" and helmet_on()
+        and voice_has(load_catalog().voices[mask], category) then return mask end
+    return base
+end
+
 -- A missing category or missing local installation never selects another voice.
 function category_status(id, category)
     if not cat_set[category] then return false, "bad_arg", 0 end
-    local cat, vid = load_catalog(), resolve_voice(id)
+    local cat, vid = load_catalog(), playback_voice(id, category)
     local v = vid and cat.voices[vid]
     if not v then return false, "no_voice", 0 end
     local n = #candidates(v, category)
@@ -328,11 +356,10 @@ function play(category, id)
     if is_busy() then return false, "busy" end
 
     local cat = load_catalog()
-    local vid = resolve_voice(id)
-    local v = vid and cat.voices[vid]
-    if not v then return false, "no_line" end
-
     for _ = 1, 4 do
+        local vid = playback_voice(id, category)
+        local v = vid and cat.voices[vid]
+        if not v then return false, "no_line" end
         local list = candidates(v, category)
         local memo = vid .. "/" .. category
         local choice = pick(list, memo)

@@ -321,13 +321,16 @@ local c = M.get_content()
 check("MCM: список = Авто + голоса", #c == 3 and c[1][1] == "auto" and c[2][1] == "stalker_1" and c[3][1] == "dolg_2")
 check("MCM: подпись группировка + номер", c[3][2] == "trio_voice_comm_dolg 2" or c[3][2]:match("2$") ~= nil)
 local saves_before = mcm_saves
+local helmet_option
 local opt = P.on_mcm_load()
 local voice, keybind, voice_key
 for _, o in ipairs(opt.gr) do
     if o.id == "voice" then voice = o end
     if o.id == "keybind" then keybind = o end
     if o.id == "voice_key" then voice_key = o end
+    if o.id == "voice_helmet" then helmet_option = o end
 end
+check("PT2-30 check defaults on",helmet_option and helmet_option.type=="check" and helmet_option.def==true)
 check("MCM: одна страница YaruncleAddons с внутренним id trio_pose",
     opt.id == "trio_pose" and opt.text == nil and opt.sh == true and M.on_mcm_load == nil)
 check("MCM: список голоса с прежними вариантами и def auto",

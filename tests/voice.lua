@@ -499,5 +499,30 @@ reset_world();local originalFS=E.getFS;E.getFS=function()error("FS unavailable")
 check("unavailable filesystem does not claim a playable category",not V.has_category("stalker_1","fight"))
 E.getFS=originalFS;V.reload_catalog()
 
+-- PT2-30: the persisted ID is untouched; resolution follows equipment per utterance.
+local helmet,enabled=false,nil
+E.ui_mcm={get=function(k) assert(k=="trio_pose/voice_helmet");return enabled end}
+E.db.actor.item_in_slot=function(_,slot) assert(slot==12);if helmet then return {} end end
+local function verify_pair(id,expected)
+    reset_world()
+    local played=V.play("fight",id)
+    check("helmet selection "..id.." -> "..expected,played and sent[1].args:find("|"..expected.."|",1,true))
+end
+verify_pair("stalker_3","stalker_1")
+helmet=true
+verify_pair("stalker_1","stalker_3")
+verify_pair("auto","stalker_3")
+verify_pair("killer_1","killer_1")
+verify_pair("killer_1_original_ru","killer_3_original_ru")
+enabled=false
+verify_pair("killer_3_original_ru","killer_1_original_ru")
+enabled=true
+reset_world()
+for _,entry in ipairs(E.trio_voice_manifest.ENTRIES.stalker_3.fight) do missing[entry.parts[1]]=true end
+V.reload_catalog()
+check("missing masked category uses same ordinary voice",V.has_category("stalker_1","fight") and V.play("fight","stalker_1") and sent[1].args:find("|stalker_1|",1,true))
+helmet=false
+verify_pair("bandit_4","bandit_2")
+
 print(("%d проверок, провалено %d"):format(total, failures))
 os.exit(failures == 0 and 0 or 1)

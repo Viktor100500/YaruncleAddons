@@ -5,7 +5,7 @@
         <text>Голос</text>
     </string>
     <string id="ui_mcm_trio_voice_voice_desc">
-        <text>Голос для круга реплик. Авто выбирает по группировке. Вариант в противогазе выбирается вручную и не зависит от экипировки. Русскому оригиналу нужны отдельно установленные записи.</text>
+        <text>Авто выбирает голос по группировке. Для русского наёмника включите отдельный пакет оригиналов.</text>
     </string>
     <string id="trio_voice_voice_auto">
         <text>Авто (по группировке)</text>
@@ -140,4 +140,6 @@
         <text>Военный</text>
     </string>
     <string id="trio_voice_ru_install"><text>Включите Yaruncle-Russian-Originals в этом профиле MO2 и перезапустите игру.</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet"><text>Учитывать шлем</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet_desc"><text>В шлеме звучит приглушённая запись, если она есть. Без шлема или при отключённой настройке звучит обычный голос.</text></string>
 </string_table>

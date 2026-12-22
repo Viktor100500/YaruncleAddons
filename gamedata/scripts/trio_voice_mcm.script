@@ -24,7 +24,7 @@ local function voices()
     return {}
 end
 
--- Ручные варианты маски и оригинала: только подпись, экипировка не участвует.
+-- Сохранённый вариант не меняем. Оборудование учитывается при воспроизведении.
 function voice_label(v)
     local label = v.label_key and tr(v.label_key)
     if not label or label == v.label_key then
