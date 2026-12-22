@@ -15,11 +15,13 @@ m.game={translate_string=function(s) return s end}
 local alive,sitting,worldhud=true,true,true
 m.db={actor={alive=function() return alive end,is_talking=function() return false end}}
 m.main_hud_shown=function() return worldhud end
-m._GUIs={};m.DIK_keys={MOUSE_1=100,DIK_O=24,DIK_Z=44}
-local played={}
+m._GUIs={};m.DIK_keys={MOUSE_1=100,DIK_C=46,DIK_O=24,DIK_Z=44}
+m.key_bindings={kWPN_FIRE=16}
+local played,running={},nil
 local ids={'vodka','sausage','bread','energy','guitar','smoke','pda'}
 m.trio_pose={ground_idle=function() return sitting end,actions_ready=function() return sitting and #ids>0 end,action_ids=function() return ids end,
-play_action=function(id) played[#played+1]=id;sitting=false;return true end}
+current_action_id=function()return running end,
+play_action=function(id) played[#played+1]=id;running=id;sitting=false;return true end}
 local function wnd()
  local w={}; for _,k in ipairs{'SetWndRect','SetWndSize','SetTextureRect','SetStretchTexture','InitTexture','SetText'} do w[k]=function() end end
  w.SetWndSize=function(self,p) self.w,self.h=p.x,p.y end
@@ -42,7 +44,7 @@ local function event(fn,key,disabled)
  local flags={ret_value=true};m[fn](key,0,disabled or false,flags);return flags.ret_value
 end
 m.update();check('automatic passive HUD',draws==1 and m.HUD and not m.selecting())
-for _,key in ipairs{24,44,1,101,207} do
+for _,key in ipairs{46,24,44,1,101,207} do
  check('unrelated press '..key,event('on_before_key_press',key))
  check('unrelated hold '..key,event('on_before_key_hold',key))
  check('unrelated release '..key,event('on_before_key_release',key))
@@ -62,13 +64,13 @@ end
 point(b.x+b.w/2,b.y+b.h/2)
 check('relative delta drives hover',m.hovered()=='sausage')
 check('release swallowed',not event('on_before_key_release',100))
-check('one action and panel gone',#played==1 and played[1]=='sausage' and not m.HUD and draws==0)
+check('one action and one persistent panel',#played==1 and played[1]=='sausage' and m.HUD and draws==1)
 check('repeat release has no action',event('on_before_key_release',100) and #played==1)
-sitting=true;m.update();event('on_before_key_press',100);m._GUIs.O=true;m.on_gui_show()
+running=nil;sitting=true;m.update();event('on_before_key_press',100);m._GUIs.C=true;m.on_gui_show()
 check('other GUI immediately cancels',not m.HUD and not m.selecting())
 flags={};m.on_before_mouse_move(20,10,false,flags);check('menu receives mouse',not flags.ret_value)
 check('cancelled held LMB release swallowed',not event('on_before_key_release',100))
-m._GUIs={};m.update();check('HUD returns after O without voice stop',m.HUD~=nil)
+m._GUIs={};m.update();check('HUD returns after C without voice stop',m.HUD~=nil)
 event('on_before_key_press',100);point(0,0);event('on_before_key_release',100)
 check('release outside cancels',#played==1)
 event('on_before_key_press',100);sitting=false;m.update()
@@ -158,8 +160,8 @@ check('declared furniture action uses existing passive HUD',m.HUD and #m.HUD.but
 event('on_before_key_press',100)
 local button=m.HUD.buttons[1];point(button.x+button.w/2,button.y+button.h/2)
 local before=#played;event('on_before_key_release',100)
-check('furniture HUD dispatches through shared controller once',#played==before+1 and played[#played]=='bread' and not m.HUD)
-sitting=true;ids={};m.update()
+check('furniture HUD dispatches once and stays visible',#played==before+1 and played[#played]=='bread' and m.HUD and draws==1)
+running=nil;sitting=true;ids={};m.update()
 check('unsupported furniture has no empty panel or mouse capture',not m.HUD and event('on_before_key_press',100))
 -- Playtest 1 mode panels: use the shipped catalog, not a duplicate list.
 local catalog={};setmetatable(catalog,{__index=_G})
@@ -235,10 +237,10 @@ end
 current='sit_2_idle_0';ids={'bread'};m.update()
 local before_actions=#played
 choose('bread');check('ordinary action id still dispatched once',#played==before_actions+1 and played[#played]=='bread')
-sitting=true;m.update();event('on_before_key_press',100);point(find('category:rest').x+10,find('category:rest').y+10)
+running=nil;sitting=true;m.update();event('on_before_key_press',100);point(find('category:rest').x+10,find('category:rest').y+10)
 local before_select=#selected
-m._GUIs.O=true;m.on_gui_show();event('on_before_key_release',100)
-check('O cancels mode gesture without pose command',not m.HUD and #selected==before_select)
+m._GUIs.C=true;m.on_gui_show();event('on_before_key_release',100)
+check('C cancels mode gesture without pose command',not m.HUD and #selected==before_select)
 m._GUIs={};m.update();event('on_before_key_press',100);event('on_before_key_release',100)
 check('plain click never dispatches mode command',#selected==before_select)
 -- Mid-gesture external pose changes cancel stale button dispatch.
@@ -250,4 +252,48 @@ sitting=false;m.trio_pose.actions_ready=function() return true end;m.update()
 check('furniture exposes actions only',not m.HUD.mode and #m.HUD.buttons==1)
 m.trio_pose.actions_ready=function() return false end;m.update()
 check('unsupported furniture stays hidden',not m.HUD)
+
+-- Real level_input uses one ret_value for each press, hold and release.
+-- A blocked press cannot turn into a click on the next idle or a world shot.
+local posed=true
+m.trio_pose.is_posed=function()return posed end
+m.trio_pose.actions_ready=function()return sitting and #ids>0 end
+local function trigger(fn,dik)
+ local flags={ret_value=true};m['on_before_key_'..fn](dik,16,false,flags)
+ return flags.ret_value
+end
+local function can_fire()
+ local flags={ret_value=true};m.on_before_fire(flags);return flags.ret_value
+end
+for _,pose in ipairs({'idle_0_idle_2','sit_2_idle_0','chair'}) do
+ current=pose~='chair' and pose or nil
+ ids=pose=='idle_0_idle_2' and {'smoke'} or pose=='chair' and {'vodka','sausage','bread','energy','guitar','smoke'} or all_ids
+ sitting=true;m.update()
+ local panel=m.HUD
+ for _,id in ipairs(ids) do
+  local before=#played;choose(id)
+  check('visible and active '..pose..' '..id, running==id and m.HUD==panel and draws==1
+     and panel.active_id==id and not m.selecting() and not can_fire())
+  for _,k in ipairs({46,24,207}) do check('non-fire key remains available',event('on_before_key_press',k)) end
+  check('alternate fire swallowed',not trigger('press',101) and not trigger('hold',101) and not trigger('release',101))
+  check('active LMB never re-arms selection',not trigger('press',100) and not m.selecting())
+  running=nil;sitting=true;m.update()
+  check('no delayed action '..id,not trigger('hold',100) and not trigger('release',100) and #played==before+1
+      and m.HUD==panel and not m.HUD.active_id and draws==1)
+ end
+end
+running='guitar';sitting=false;m.update();m._GUIs.C=true;m.on_gui_show()
+check('C owns modal clicks without a world shot',not m.HUD and trigger('press',100) and trigger('release',100) and not can_fire())
+m._GUIs={};m.update()
+check('active panel restored once after C',m.HUD and m.HUD.active_id=='guitar' and draws==1)
+running=nil;m.update()
+check('entry/exit with no panel still consumes fire',not m.HUD and not trigger('press',101))
+posed=false;m.update()
+check('hold through exit stays suppressed',not can_fire() and not trigger('hold',101) and not trigger('press',101))
+check('next press is ordinary fire',not trigger('release',101) and can_fire() and trigger('press',101))
+local down=1;m.key_state=function()return down end
+posed=true;trigger('press',101);posed=false;down=0;m.update()
+check('focus loss cannot latch trigger',can_fire() and trigger('press',101))
+posed=true;trigger('press',101);m.on_destroy();posed=false
+check('no held trigger across actor teardown',can_fire())
 print('PASS '..total..' HUD checks')

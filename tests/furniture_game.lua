@@ -400,14 +400,14 @@ return { save = "trio09_live", timeout = 210, host = function(t)
             if kind=="chair" then
                 if not walk then
                     local voice = trio_voice_wheel
-                    local key = voice.get_comments_key()
+                    local key = DIK_keys.DIK_C
                     t.main(function() level.press_action(key) end)
                     t.main(function() level.release_action(key) end)
                     local w = voice.GUI
-                    if not w then t.fail(tag.." O voice wheel unavailable while seated") end
+                    if not w then t.fail(tag.." C voice wheel unavailable while seated") end
                     t.main(function() w:OnKeyboardCallback(DIK_keys.MOUSE_2,ui_events.WINDOW_KEY_PRESSED) end)
                     t.check(not voice.GUI and trio_pose.phase()=="idle" and trio_furniture_motion.occupied(o),
-                        tag.." O voice wheel cancel preserves furniture")
+                        tag.." C voice wheel cancel preserves furniture")
                     -- Five natural returns; guitar is interrupted by explicit exit.
                     for _, action in ipairs({"vodka","sausage","bread","energy","smoke"}) do
                         chair_action(o,action,tag,true)

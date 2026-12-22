@@ -1,19 +1,23 @@
 -- YaruncleAddons: passive pose/action HUD. No modal dialog or keyboard binds.
 -- Hold LMB, move onto an action, release to choose. Outside a button cancels.
--- Only a gesture begun while the HUD is available owns input until release.
+-- Fire ownership outlives the panel and, if held, the pose itself.
 local XML = 'trio_actions_panel.xml'
 local ICONS = { vodka='vodka', sausage='kolbasa', smoke='cigarettes',
     guitar='guitar_a', bread='bread', energy='energy_drink', pda='device_pda_1' }
 HUD = nil
 local choosing = false
-local owns_lmb = false
+local claimed = {}
 local signature = ''
 local cursor_x,cursor_y = 512,384
 local cached_id, cached_pose
 local families = {"sit", "sit_knee", "sit_ass", "rest"}
 
+local function active_action()
+    return trio_pose and trio_pose.current_action_id and trio_pose.current_action_id()
+end
+
 local function current_pose()
-    local id = trio_pose and trio_pose.ground_idle and trio_pose.ground_idle()
+    local id = trio_pose and (active_action() or trio_pose.ground_idle and trio_pose.ground_idle())
         and trio_pose.current_pose_id and trio_pose.current_pose_id() or nil
     if id ~= cached_id then
         cached_id = id
@@ -37,10 +41,10 @@ function geometry(count, width, height)
     return { x=(1024-w)/2, y=746-h, w=w, h=h, ratio=ratio, cols=cols, buttons_x=buttons_x }
 end
 
-local function other_ui()
+local function modal()
     if type(_GUIs)=='table' and next(_GUIs) then return true end
     if level and type(level.is_input_captured)=='function' and level.is_input_captured() then return true end
-    return db.actor:is_talking() or not main_hud_shown()
+    return db.actor:is_talking()
 end
 
 function selecting() return choosing end
@@ -49,7 +53,8 @@ function cursor_position() return cursor_x,cursor_y end
 
 function available()
     return db and db.actor and db.actor:alive() and trio_pose and
-        (current_pose() or (trio_pose.actions_ready and trio_pose.actions_ready())) and not other_ui()
+        (active_action() or current_pose() or (trio_pose.actions_ready and trio_pose.actions_ready()))
+        and not modal() and main_hud_shown()
 end
 
 local function clear()
@@ -59,7 +64,7 @@ local function clear()
         get_hud():RemoveDialogToRender(HUD.root)
         HUD = nil
     end
-    -- Keep owns_lmb until release: cancellation must not leak a held fire bind.
+    -- A cancelled gesture still owns its release.
 end
 
 local function icon_for(icon, id, ratio)
@@ -194,8 +199,9 @@ end
 
 local function repaint()
     if not HUD then return end
-    local id = hovered()
-    if HUD.hover_id~=id then
+    local active = active_action()
+    local id = active or hovered()
+    if HUD.hover_id~=id or HUD.active_id~=active then
         for _,b in ipairs(HUD.buttons) do
             b.wnd:InitTexture(b.id==id and 'ui_inGame2_big_inventory_button_h' or 'ui_inGame2_big_inventory_button_e')
         end
@@ -204,16 +210,25 @@ local function repaint()
             if b.id==id then hint = (b.kind=='pose' or b.kind=='category')
                 and 'st_trio_actions_pose_hint' or ('st_trio_actions_tip_'..id); break end
         end
-        HUD.hint:SetText(tr(hint))
-        HUD.hover_id=id
+        HUD.hint:SetText(tr(active and ('st_trio_actions_'..active) or hint))
+        HUD.hover_id,HUD.active_id=id,active
     end
     HUD.cursor:Show(choosing)
     if choosing then HUD.cursor:SetWndPos(v(cursor_x,cursor_y)) end
 end
 
 function update()
+    -- A modal window or lost focus can consume a physical release. Synthetic
+    -- engine events have no physical state and end via their release callback.
+    for key, physical in pairs(claimed) do
+        if physical and key_state(key)==0 then
+            claimed[key]=nil
+            if key==DIK_keys.MOUSE_1 then choosing=false end
+        end
+    end
     if not available() then clear(); return end
-    local ids = trio_pose.action_ids()
+    local ids = trio_pose.action_ids(true)
+    if active_action() then choosing=false end
     local pose = current_pose()
     if #ids==0 and not pose then clear(); return end
     local sig = table.concat(ids,'|')..':'..(pose and pose.id or '')..':'..device().width..':'..device().height
@@ -225,28 +240,46 @@ function update()
     repaint()
 end
 
+local function posed()
+    return trio_pose and trio_pose.is_posed and trio_pose.is_posed()
+end
+
+local function fire_bind(bind)
+    return key_bindings and bind==key_bindings.kWPN_FIRE
+end
+
+-- The level dispatches key callbacks before modal dialogs. Leave dialog
+-- clicks alone; the actor's separate fire callback is the last line of defence.
 function on_before_key_press(key, bind, disabled, flags)
-    if key~=DIK_keys.MOUSE_1 then return end
-    if owns_lmb then flags.ret_value=false; return end
-    if disabled or not available() then return end
+    if claimed[key]~=nil then flags.ret_value=false; return end
+    local left = key==DIK_keys.MOUSE_1
+    if not left and not fire_bind(bind) then return end
+    if disabled or not (db and db.actor) or modal() then return end
+    local panel = left and available()
+    if not panel and not (posed() and fire_bind(bind)) then return end
+    local start = panel and not active_action() and flags.ret_value~=false
+    flags.ret_value=false
+    claimed[key]=key_state and key_state(key)~=0 or false
+    if not start then return end
     update()
-    if not HUD or flags.ret_value==false then return end
-    owns_lmb,choosing = true,true
+    if not HUD then return end
+    choosing = true
     -- Start on the hint, never on a button: an ordinary click cannot select.
     cursor_x,cursor_y = 512,HUD.geometry.y+12
-    flags.ret_value = false
     repaint()
 end
 
 function on_before_key_hold(key, bind, disabled, flags)
-    if key==DIK_keys.MOUSE_1 and owns_lmb then flags.ret_value=false end
+    if claimed[key]~=nil or (fire_bind(bind) and posed() and not modal()) then flags.ret_value=false end
 end
 
 function on_before_key_release(key, bind, disabled, flags)
-    if key~=DIK_keys.MOUSE_1 or not owns_lmb then return end
+    if claimed[key]==nil then return end
+    claimed[key]=nil
     flags.ret_value = false
-    local id = not disabled and available() and hovered()
-    owns_lmb,choosing = false,false
+    if key~=DIK_keys.MOUSE_1 then return end
+    local id = not disabled and not active_action() and available() and hovered()
+    choosing = false
     if id then
         for _,b in ipairs(HUD.buttons) do
             if b.id==id then
@@ -270,14 +303,19 @@ function on_before_mouse_move(dx,dy,disabled,flags)
     repaint()
 end
 
+function on_before_fire(flags)
+    if posed() or next(claimed) then flags.ret_value=false end
+end
+
 function on_gui_show() clear() end
-function on_destroy() clear(); owns_lmb=false; cached_id,cached_pose=nil,nil end
+function on_destroy() clear(); claimed={}; cached_id,cached_pose=nil,nil end
 
 function on_game_start()
     RegisterScriptCallback('actor_on_update',update)
     RegisterScriptCallback('on_before_key_press',on_before_key_press)
     RegisterScriptCallback('on_before_key_hold',on_before_key_hold)
     RegisterScriptCallback('on_before_key_release',on_before_key_release)
+    RegisterScriptCallback('actor_on_weapon_before_fire',on_before_fire)
     RegisterScriptCallback('on_before_mouse_move',on_before_mouse_move)
     RegisterScriptCallback('GUI_on_show',on_gui_show)
     RegisterScriptCallback('actor_on_net_destroy',on_destroy)

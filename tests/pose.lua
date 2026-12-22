@@ -121,6 +121,8 @@ if arg and arg[1] == "mode" then
     check("action starts before pose change",play_action("guitar") and phase()=="action")
     check("action cleanup and standing switch",select_pose("idle_0_idle_2") and ground_idle() and S.action_stops==1 and S.interrupted and S.local_clip=="idle_0_idle_2")
     check("standing compatible variant",play_action("smoke") and S.variant=="standing")
+    check("standing smoke remains visible without stacking",current_action_id()=="smoke"
+        and table.concat(action_ids(true),",")=="smoke" and not play_action("smoke"))
     check("standing change ends action",select_pose("drunk_idle_0") and ground_idle() and #action_ids()==0 and S.action_stops==2)
     S.reject_clip="sit_0_idle_0"
     check("failed local switch keeps old pose",not select_pose("sit_0_idle_0") and current_pose_id()=="drunk_idle_0" and ground_idle() and S.local_clip=="drunk_idle_0")
@@ -446,12 +448,17 @@ seated.actions[1]="guitar";seated.action_variants.smoke="wrong"
 check("furniture whitelist snapshotted",table.concat(action_ids(),",")=="smoke,vodka" and not ground_idle())
 check("furniture rejects direct incompatible action",not play_action("guitar"))
 check("furniture starts matching variant",play_action("smoke") and S.variant=="seat_top" and phase()=="action_prepare")
+check("chair HUD survives the turn without starting another action", current_action_id()=="smoke"
+    and table.concat(action_ids(true),",")=="smoke,vodka" and not actions_ready() and not play_action("vodka"))
 tap(207)
 S.now=S.now+1;cb.actor_on_update()
 check("End during action preserves controller",kind()=="furniture" and phase()=="action" and furniture_ends==0)
-check("action hides further actions and free switching",#action_ids()==0 and not play_action("vodka") and not select_pose("first"))
+check("active action keeps the panel but rejects further commands",#action_ids()==0
+    and table.concat(action_ids(true),",")=="smoke,vodka" and current_action_id()=="smoke"
+    and not play_action("vodka") and not select_pose("first"))
 S.now=S.now+101;cb.actor_on_update();S.now=S.now+1;cb.actor_on_update()
 check("action returns to furniture idle without release",kind()=="furniture" and phase()=="idle" and not ground_idle() and furniture_ends==0)
+check("chair panel ready again on return",current_action_id()==nil and actions_ready() and #action_ids(true)==2)
 check("idle furniture still rejects free pose switching",not select_pose("first"))
 play_action("vodka");stop("command")
 S.now=S.now+1;cb.actor_on_update() -- reverse preparation is confirmed on a later update
@@ -599,6 +606,17 @@ check("refused peer stage clears resources and current phase",ground_idle() and 
 trio_actions_sync.begin=sequence_send
 play_action("guitar");stop("move")
 check("sequence movement cancellation clears camera and resources",not is_posed() and sequence_stops==5 and S.action_interrupted)
+
+-- Do not take ownership of a burst begun in the world before the pose.
+reset()
+weapon_state={fire=5,fire2=6}
+IsWeapon=function()return true end
+actor.active_item=function()return {get_state=function()return S.weapon_state end} end
+for _,state in ipairs({5,6,0}) do
+    S.weapon_state=state
+    check("existing trigger state "..state,select_pose("sequence")==(state==0))
+end
+stop("cancel")
 
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
 os.exit(fails == 0 and 0 or 1)

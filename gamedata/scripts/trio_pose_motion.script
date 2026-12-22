@@ -33,7 +33,7 @@ local ENTER_SEC, IDLE_SEC, EXIT_SEC = 2.37, 10.03, 2.37
 
 local TICK_SLACK_MS = 100
 
--- local playback state: nil, or { phase, t0 (ms) }
+-- local playback state: nil, or { phase, name, t0 (ms) }
 local loc = nil
 
 local function now_ms()
@@ -98,7 +98,11 @@ end
 local function play(name)
     local actor = db and db.actor
     if not actor then return false, "no actor" end
-    local ok, err = pcall(function() actor:play_cycle(name, true) end)
+    -- These NPC cycles own every partition. Fading previous partitions can
+    -- mix a weapon torso into the next action while its legs have switched.
+    -- Blend only a repeat of the very same loop.
+    local mix = loc ~= nil and loc.name == name
+    local ok, err = pcall(function() actor:play_cycle(name, mix) end)
     if not ok then return false, tostring(err) end
     return true
 end
@@ -112,7 +116,7 @@ function play_local(c, phase)
     if not name then return false, "no clip for " .. tostring(phase) end
     local ok, err = play(name)
     if not ok then return false, err end
-    loc = { phase = phase, t0 = now_ms() }
+    loc = { phase = phase, name = name, t0 = now_ms() }
     return true
 end
 

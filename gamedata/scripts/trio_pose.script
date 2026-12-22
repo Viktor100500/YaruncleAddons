@@ -127,6 +127,12 @@ local function refusal()
     if not in_session() then return "st_trio_pose_no_session" end
     if actor:get_attached_vehicle() then return "st_trio_pose_vehicle" end
     if actor:is_talking() then return "st_trio_pose_busy" end
+    -- A burst started outside the pose still needs its original trigger-up.
+    local item = actor.active_item and actor:active_item()
+    if item and weapon_state and IsWeapon(item) then
+        local state = item:get_state()
+        if state == weapon_state.fire or state == weapon_state.fire2 then return "st_trio_pose_busy" end
+    end
     if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0 then return "st_trio_pose_moving" end
     return nil
 end
@@ -585,10 +591,19 @@ local function action_idle()
     return st ~= nil and st.phase == "idle"
 end
 
-function action_ids()
-    if not action_idle() then return {} end
+function current_action_id()
+    if not st then return end
+    local action = st.action or (st.seat_turn and st.seat_turn.job.start)
+    return action and action.id
+end
+
+-- While an action owns the seat, its original choices stay on screen.
+-- Only idle can offer a new command, and it always rechecks availability.
+function action_ids(for_display)
+    local showing = for_display and current_action_id()
+    if not showing and not action_idle() then return {} end
     local allowed = st.clips.actions
-    if st.kind=="furniture" and not (trio_furniture_pose
+    if not showing and st.kind=="furniture" and not (trio_furniture_pose
         and trio_furniture_pose.action_available()) then return {} end
     local result = {}
     for _, id in ipairs(trio_actions_motion.list()) do
