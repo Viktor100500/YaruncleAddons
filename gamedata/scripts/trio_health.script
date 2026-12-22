@@ -107,9 +107,14 @@ function debug_snapshot()
  return {open=GUI~=nil,epoch=epoch,selected=selected(),body=db and db.actor and trio_health_model.snapshot(),
   busy=applying,locked_until=locked_until,key=key()}
 end
+-- MT-TEST forwards the opening key to the new dialog in the same frame.
+-- Both input paths must share the same debounce, including after closing.
+function toggle_ready()
+ return time_global()-last_press>=250
+end
 local function on_key_press(dik)
  if dik~=key() or key_conflict(dik) then return end
- if time_global()-last_press<250 then return end
+ if not toggle_ready() then return end
  last_press=time_global()
  if GUI then close() else open() end
 end

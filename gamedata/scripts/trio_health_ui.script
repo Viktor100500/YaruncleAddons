@@ -185,7 +185,13 @@ function TrioHealthWindow:Update()
  self.hint:Update()
 end
 function TrioHealthWindow:OnKeyboard(dik,action)
- if action==ui_events.WINDOW_KEY_PRESSED and (dik==DIK_keys.DIK_ESCAPE or dik==trio_health.key()) then self:Close();return true end
+ if action==ui_events.WINDOW_KEY_PRESSED then
+  if dik==DIK_keys.DIK_ESCAPE then self:Close();return true end
+  if dik==trio_health.key() then
+   if trio_health.toggle_ready() then self:Close() end
+   return true
+  end
+ end
  return CUIScriptWnd.OnKeyboard(self,dik,action)
 end
 

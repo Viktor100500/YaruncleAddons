@@ -236,6 +236,36 @@ check(not h.debug_snapshot().open,'same-frame global key cannot reopen after dia
 now=now+300;events.on_key_press(66)
 check(h.debug_snapshot().open,'later configured key opens dialog')
 check(rawequal(h.GUI,win) and _GUIs.TrioHealth.path=='trio_health' and _GUIs.TrioHealth.instance=='GUI','native registry resolves the sole live GUI instance')
+-- MT-TEST dispatches the same press to the newly opened dialog before its first Update.
+local function delivered_twice(k)
+ local opened=h.GUI
+ check(opened:OnKeyboard(k,ui_events.WINDOW_KEY_PRESSED),'opening press is consumed by the dialog')
+ check(rawequal(opened,h.GUI) and opened:IsShown() and flags.captured and _GUIs.TrioHealth,
+  'forwarded opening press keeps the same dialog and capture')
+ opened:Update()
+ check(rawequal(opened,h.GUI) and opened:IsShown(),'dialog survives its first rendered update')
+end
+delivered_twice(66)
+now=now+145;events.on_key_press(66);delivered_twice(66)
+now=now+155
+win:OnKeyboard(66,ui_events.WINDOW_KEY_PRESSED)
+events.on_key_press(66)
+check(not h.GUI and not flags.captured and not _GUIs.TrioHealth,'dialog-first second press closes once without reopening')
+now=now+300;events.on_key_press(66);delivered_twice(66)
+now=now+300
+local closing=win
+events.on_key_press(66);closing:OnKeyboard(66,ui_events.WINDOW_KEY_PRESSED)
+check(not h.GUI and not flags.captured,'global-first second press closes once')
+local prior_bind=dik_to_bind
+binding=65
+dik_to_bind=function(k) if k==65 then return 'unbound' end return prior_bind(k) end
+now=now+300;events.on_key_press(66)
+check(not h.GUI,'F8 does not open after reassignment')
+events.on_key_press(binding);delivered_twice(binding)
+win:OnKeyboard(DIK_keys.DIK_ESCAPE,ui_events.WINDOW_KEY_PRESSED)
+check(not h.GUI and not flags.captured and eaten==old_eaten,'Esc closes immediately even in the opening frame without use')
+binding=66;dik_to_bind=prior_bind
+now=now+300;events.on_key_press(66)
 local old=win
 old:Close()
 local closed_epoch=h.debug_snapshot().epoch
