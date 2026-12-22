@@ -35,8 +35,22 @@ local function hint(id)
     local f = utils_catspaw_common and utils_catspaw_common.get_stash_hint
     return f and f(id) or nil
 end
+-- The inventory box owns the name, even when the object in front of the
+-- player is only its access point. Keep PDA hints independent of renaming.
+name_key = "trio_nearby_name"
+function shared_name(id)
+    local record = se_load_var and se_load_var(id,nil,name_key)
+    if type(record) == "string" then
+        local revision,text = record:match("^(%d+):(.*)$")
+        if revision then return text ~= "" and text or nil,tonumber(revision) end
+    end
+    return nil,0
+end
 local function label(box,anchor,state)
-    local name = hint(anchor:id()) or hint(box:id())
+    local name = shared_name(box:id())
+    if name then return name,true end
+    name = hint(anchor:id())
+    if not name or name == "" then name = hint(box:id()) end
     if name and name ~= "" then return name end
     local sec = state.player_created_stashes and state.player_created_stashes[box:id()]
     if type(sec) ~= "string" then
@@ -49,6 +63,40 @@ local function label(box,anchor,state)
         if name and name~="" and name~=anchor:section() then return name end
     end
     return game.translate_string("trio_nearby_source")
+end
+
+local function workshop_link(anchor,box)
+    local kit=anchor and field(anchor:section(),"item_section")
+    return anchor and box and box:section()=="workshop_stash" and not anchor:parent()
+        and field(kit,"placeable_type")=="workshop" and field(kit,"placeable_section")==anchor:section()
+end
+
+-- Physical interaction only. GetStashesInRange is relative to db.actor (the
+-- host on a server), so validate the requester's own access at the anchor.
+function rename_target(id,actor)
+    if type(id)~="number" or id<=0 or id>=65535 or id%1~=0 or not actor or not actor:alive() then return end
+    local anchor=online(id)
+    if not anchor or anchor:parent() or distance_between_safe(actor,anchor)>5 then return end
+    local state=alife_storage_manager.get_state()
+    local placed=state.player_created_stashes and state.player_created_stashes[id]
+    local linked=state.workshop_stashes and state.workshop_stashes[id]
+    local data=hf_obj_manager and hf_obj_manager.get_data(id)
+    if data and data.is_world_obj then return end
+    local box
+    if linked then
+        box=online(linked)
+        if not workshop_link(anchor,box) then return end
+    elseif anomalous_stash and (anomalous_stash.anom_stashes or {})[id] then
+        box=online(anomalous_stash.hidden_stash)
+        if anchor:section()~="anom_inv_stash" or not access(anchor)
+            or not box or box:section()~="hidden_anom_stash" then return end
+    elseif placed and anchor:section()~="workshop_stash" and anchor:section()~="hidden_anom_stash" then
+        box=anchor
+    end
+    if not access(box) then return end
+    local name,revision=shared_name(box:id())
+    return {anchor=id,box=box:id(),section=anchor:section(),revision=revision,
+        custom=name,label=name or label(box,anchor,state)}
 end
 
 local function discover(stashId)
@@ -80,9 +128,7 @@ local function discover(stashId)
     for anchor_id,id in pairs(state.workshop_stashes or {}) do
         local anchor=requested[id] and online(anchor_id)
         local box=anchor and online(id)
-        local kit=anchor and field(anchor:section(),"item_section")
-        if box and box:section()=="workshop_stash" and not anchor:parent()
-            and field(kit,"placeable_type")=="workshop" and field(kit,"placeable_section")==anchor:section() then
+        if workshop_link(anchor,box) then
             candidate(id,anchor_id)
         end
     end
@@ -117,7 +163,7 @@ local function source_for(snap,state,anchors,id,id_only)
     local source={id=id,section=box:section(),items={},item_ids={},weight=0,
         limit=capacity(box:section()),distance=anchors[id].distance,access_id=anchor:id()}
     if not id_only then source.box=box end
-    source.label=label(box,anchor,state)
+    source.label,source.named=label(box,anchor,state)
     snap.sources[#snap.sources+1]=source
     snap.by_id[id]=source
     return source,box
@@ -137,10 +183,11 @@ local function finish_labels(snap)
     local names={}
     for _,s in ipairs(snap.sources) do names[s.label]=(names[s.label] or 0)+1 end
     for _,s in ipairs(snap.sources) do
-        if names[s.label]>1 then
+        if names[s.label]>1 and not s.named then
             local unit=game.translate_string("st_m")
             if unit=="st_m" or unit=="" then unit="m" end
-            s.label=string.format("%s \183 %.1f %s \183 #%d",s.label,s.distance,unit,s.id)
+            s.qualifier=string.format(" \183 %.1f %s \183 #%d",s.distance,unit,s.id)
+            s.label=s.label..s.qualifier
         end
     end
     return snap

@@ -113,4 +113,30 @@ local eng_translate=game.translate_string
 game.translate_string=function(key) return key=='st_kg' and string.char(234,227) or eng_translate(key) end
 local rus=ui.source_label(a)
 assert(rus:find('24,5 / 60',1,true) and not rus:find('60,0',1,true))
+local med=string.char(204,229,228,232,246,232,237,224)
+local ammo=string.char(207,224,242,240,238,237,251)
+local six={sources={},by_id={},owner_by_id={}}
+for id=41,46 do
+    local src={id=id,weight=169.8,limit=170,label="Storage #"..id}
+    if id==42 or id==46 then src.named=true;src.label=id==42 and med or ammo end
+    six.by_id[id]=src
+    six.owner_by_id[1000+id]=id
+    table.insert(six.sources,1,src)
+end
+ui.refresh(inv,six,42,false)
+assert(s.combo.idx==5 and s.combo.text==med.." "..dot.." 169,8 / 170 "..string.char(234,227))
+assert(s.combo.items[2].id==46 and s.combo.items[2].text:find(ammo,1,true)==1)
+s.combo.current=s.combo.items[2].id;inv.callbacks.trio_nearby_sources()
+assert(selected[#selected]==46)
+table.sort(six.sources,function(x,y) return x.id<y.id end)
+ui.refresh(inv,six,46,false)
+assert(s.combo.idx==6 and s.combo.text==ui.source_hint(inv,1046))
+six.by_id[46].label=ammo..string.rep(string.char(216),50).." 12"
+function s.measure:AdjustWidthToText() self.width=#self.text*7 end
+ui.refresh(inv,six,46,false)
+assert(#s.combo.text*7<=205 and s.combo.text:find("...",1,true) and s.combo.text:find("12 "..dot.." 169,8 / 170",1,true))
+assert(not s.combo.text:find("#",1,true) and s.selected==46)
+local qualifier=" "..dot.." 3.0 m "..dot.." #11188"
+local fallback=ui.source_label({label=string.rep("W",35)..qualifier,qualifier=qualifier,weight=5.4,limit=170})
+assert(fallback:find(qualifier.." "..dot.." 5,4 / 170",1,true))
 print('nearby_ui PASS: native selection IDs, state, hints, refusal expiry, snapshots, 04 preservation')

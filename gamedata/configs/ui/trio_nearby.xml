@@ -26,4 +26,29 @@
     <empty x="10" y="55" width="326" height="48">
         <text font="letterica16" color="ui_3" align="c" complex_mode="1">trio_nearby_empty</text>
     </empty>
+    <rename x="337" y="313" width="350" height="142" stretch="1">
+        <texture>ui_inGame2_message_box</texture>
+        <title x="15" y="9" width="320" height="23">
+            <text font="letterica18" align="c" vert_align="c">trio_nearby_rename</text>
+        </title>
+        <input x="15" y="39" width="320" height="28" max_symb_count="64" stretch="1">
+            <text font="letterica16" x="5" align="l" vert_align="c"/>
+            <texture>ui_inGame2_edit_box_2</texture>
+        </input>
+        <status x="12" y="70" width="326" height="21">
+            <text font="letterica16" align="c" vert_align="c" r="235" g="200" b="148"/>
+        </status>
+        <save x="15" y="98" width="104" height="29" stretch="1">
+            <text font="letterica16" align="c" vert_align="c">trio_nearby_save</text>
+            <texture>ui_button_ordinary</texture>
+        </save>
+        <reset x="123" y="98" width="104" height="29" stretch="1">
+            <text font="letterica16" align="c" vert_align="c">trio_nearby_reset</text>
+            <texture>ui_button_ordinary</texture>
+        </reset>
+        <cancel x="231" y="98" width="104" height="29" stretch="1">
+            <text font="letterica16" align="c" vert_align="c">trio_nearby_cancel</text>
+            <texture>ui_button_ordinary</texture>
+        </cancel>
+    </rename>
 </w>

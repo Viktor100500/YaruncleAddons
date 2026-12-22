@@ -1,0 +1,234 @@
+-- Rename at the physical storage. The workshop selector remains display-only.
+local function tr(key) return game.translate_string("trio_nearby_"..key) end
+local dialog,wheel
+local rename_id="trio_storage_rename"
+
+class "UITrioStorageName" (CUIScriptWnd)
+
+function UITrioStorageName:__init() super()
+    self:SetWndRect(Frect():set(0,0,1024,768))
+    self:SetAutoDelete(true)
+    local xml=CScriptXmlInit()
+    xml:ParseFile("trio_nearby.xml")
+    local panel=xml:InitStatic("rename",self)
+    xml:InitTextWnd("rename:title",panel)
+    self.input=xml:InitEditBox("rename:input",panel)
+    self:Register(self.input,"name")
+    self.status=xml:InitTextWnd("rename:status",panel)
+    for _,id in ipairs({"save","reset","cancel"}) do
+        local button=xml:Init3tButton("rename:"..id,panel)
+        self[id]=button
+        self:Register(button,id)
+        self:AddCallback(id,ui_events.BUTTON_CLICKED,function()
+            if id=="cancel" then self:Close() else self:Apply(id=="reset") end
+        end,self)
+    end
+end
+function UITrioStorageName:__finalize() end
+
+function UITrioStorageName:Close()
+    self.target,self.pending=nil,nil
+    self.input:CaptureFocus(false)
+    self:HideDialog()
+    Unregister_UI("UITrioStorageName")
+end
+
+function UITrioStorageName:Message(key)
+    self.status:SetText(key and tr(key) or "")
+    local edit=not key or key=="invalid" or key=="name_timeout"
+    self.input:Enable(edit)
+    self.save:Enable(edit)
+    self.reset:Enable(edit and self.target.custom~=nil)
+end
+
+function UITrioStorageName:Apply(reset)
+    if not self.target or self.pending~=nil then return end
+    local result,text=trio_nearby_names.submit(self.target,self.input:GetText(),reset)
+    if result=="done" then self:Close();return end
+    if result=="pending" then
+        self.pending=text
+        self.deadline=time_global()+8000
+    end
+    self:Message(result)
+end
+
+function UITrioStorageName:Update()
+    CUIScriptWnd.Update(self)
+    if self.pending==nil then return end
+    local name,revision=trio_nearby_storage.shared_name(self.target.box)
+    if revision~=self.target.revision then
+        if (name or "")==self.pending then self:Close();return end
+        self.pending=nil
+        self:Message("conflict")
+    elseif time_global()>=self.deadline then
+        self.pending=nil
+        self:Message("name_timeout")
+    end
+end
+
+function UITrioStorageName:OnKeyboard(dik,action)
+    local res=CUIScriptWnd.OnKeyboard(self,dik,action)
+    if not res and action==ui_events.WINDOW_KEY_PRESSED and dik==DIK_keys.DIK_ESCAPE then
+        self:Close()
+        return true
+    end
+    return res
+end
+
+local function edit_after_close(target)
+    -- ARM closes its dialog after the callback. Open a separate native editor
+    -- on the next update, never during the wheel's own input dispatch.
+    CreateTimeEvent("trio_nearby","rename",0,function()
+        if Check_UI() or not trio_nearby_names.current(target) then return true end
+        local t=trio_nearby_names.capture(target.anchor)
+        dialog=dialog or UITrioStorageName()
+        dialog.target=t
+        dialog:ShowDialog(true)
+        dialog.input:SetText(t.label)
+        dialog:Message()
+        dialog.input:CaptureFocus(true)
+        Register_UI("UITrioStorageName","trio_nearby_rename")
+        return true
+    end)
+end
+
+local function option(id,caption,texture)
+    local o=arm.OptionData(id,function(state) return arm.get_stateful_texture(texture,state) end)
+    o:SetColour(arm.get_stateful_colour)
+    o:SetText({title=tr(caption)})
+    return o
+end
+local function add_rename(menu)
+    menu:AddOption(option(rename_id,"rename","ui_icons_newPDA_editUserSpot"))
+    if not menu.trio_name_callback then
+        menu:RegisterCallback(rename_id,function() edit_after_close(menu.trio_name_target) end)
+        menu.trio_name_callback=true
+    end
+end
+
+local function redraw(menu)
+    menu:DrawOptions()
+    -- ARM normally keeps the hover from the last use, even if that option
+    -- has gone. Always start on the first option, never a stale pickup.
+    menu.hovered_option_i=#menu.option_data
+    menu:OnButtonHover(1)
+end
+
+local function fit_title(menu,active)
+    -- The stock 120-unit field is narrower than the Russian action. Keep
+    -- the original dimensions for furniture without a storage option.
+    local title=menu.title
+    local pos=title:GetWndPos()
+    if active then menu.trio_name_width=title:GetWidth() end
+    local width=active and 168 or menu.trio_name_width
+    title:SetWndSize(vector2():set(width,title:GetHeight()))
+    title:SetWndPos(vector2():set(menu.center.x-width/2,menu==wheel and menu.center.y-12 or pos.y))
+end
+
+local function open_wheel(t,pickup)
+    if Check_UI() then return end
+    if not wheel then
+        wheel=arm.UIRadialMenu()
+        fit_title(wheel,true)
+        add_rename(wheel)
+        wheel:AddOption(option("trio_storage_pickup","pickup","ui_hf_radial_icon_pickup"))
+        wheel:RegisterCallback("trio_storage_pickup",function()
+            local target=wheel.trio_name_target
+            if trio_nearby_names.current(target) then wheel.pickup(target.anchor) end
+        end)
+    end
+    wheel.trio_name_target=t
+    wheel.pickup=pickup
+    redraw(wheel)
+    wheel:ShowDialog(true)
+    _GUIs_keyfree["UIRadialMenu"]=true
+    Register_UI("UIRadialMenu","trio_nearby_rename")
+end
+
+local function placed(mark)
+    if not mark or not mark.is_container or mark.no_sec then return false end
+    local stashes=alife_storage_manager.get_state().player_created_stashes
+    return stashes and stashes[mark.id]
+end
+
+local function setup(args,mark)
+    if not args.ret_value or not placed(mark) then return end
+    -- Also expose the action on empty backpacks. Primary use is untouched.
+    mark.checked_for_sec=true
+    mark.always_show_sec=true
+    mark.trio_storage_prompt=true
+    args.text=game.translate_string("st_hf_control_menu")
+    args.func=ui_hud_dotmarks.pick_up_backpack
+end
+
+local function secondary(id,mark,prompt,action,flags)
+    -- The registry can arrive after the marker on a joining peer. Check it
+    -- again at dispatch, including prompts already built by DotMarks.
+    if not flags.ret_value or not mark or action~=ui_hud_dotmarks.pick_up_backpack then return end
+    if not mark.trio_storage_prompt and not placed(mark) then return end
+    flags.ret_value=false
+    if id and id~=mark.id then return end
+    local t=trio_nearby_names.capture(mark.id)
+    if t then open_wheel(t,action) end
+end
+
+local function update_furniture(wrapper)
+    -- Workbenches have their own wheel and a separate hidden inventory.
+    -- Keep the HF/pose options and remove only our option on the next prop.
+    local menu=placeable_furniture.RadialGUI
+    if not menu then return end
+    local obj=wrapper and wrapper.object
+    local t=obj and trio_nearby_names.capture(obj:id())
+    menu.trio_name_target=t
+    local existing=menu:GetOption(rename_id)
+    if t and not existing then
+        fit_title(menu,true)
+        add_rename(menu)
+        redraw(menu)
+    elseif not t and existing then
+        fit_title(menu,false)
+        for i,o in ipairs(menu.option_data) do
+            if o.callback_id==rename_id then table.remove(menu.option_data,i);break end
+        end
+        redraw(menu)
+    end
+end
+
+local installed
+function install()
+    if installed or not arm then return end
+    installed=true
+    if ui_hud_dotmarks and ui_hud_dotmarks.pick_up_backpack then
+        local available=ui_hud_dotmarks.obj_has_available_sec_interact
+        function ui_hud_dotmarks.obj_has_available_sec_interact(obj,id,mark)
+            -- DotMarks suppresses the entire secondary prompt on display
+            -- racks. Preserve their special primary use and contents logic.
+            if mark and mark.is_display and placed(mark) then return true end
+            return available(obj,id,mark)
+        end
+        local post=RegisterScriptCallbackPost or RegisterScriptCallback
+        post("dotmarks_on_setup_sec_interact",setup)
+        post("dotmarks_on_before_secondary_action",secondary)
+        if xrr_world_mdata then
+            -- A client may already have built prompts (or skipped a rack)
+            -- when the host's player-created storage registry arrives.
+            xrr_world_mdata.on_apply("player_created_stashes",function(stashes)
+                local markers=ui_hud_dotmarks.cfg and ui_hud_dotmarks.cfg.markers
+                if not markers then return end
+                for id in pairs(stashes or {}) do
+                    local mark=markers[id]
+                    if mark and mark.use_pri and not mark.trio_storage_prompt and placed(mark) then
+                        ui_hud_dotmarks.set_secondary_action(mark)
+                    end
+                end
+            end)
+        end
+    end
+    local update=placeable_furniture and placeable_furniture.update_radial_gui
+    if update then
+        function placeable_furniture.update_radial_gui(wrapper,...)
+            update(wrapper,...)
+            update_furniture(wrapper)
+        end
+    end
+end

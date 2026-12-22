@@ -1,5 +1,5 @@
 -- Read-only storage preflight tests; native transfers and host arbitration need game acceptance.
--- luajit tests/nearby_storage.lua [path/to/trio_nearby_storage.script]
+-- luajit tests/nearby_storage.lua [path/to/trio_nearby_storage.script] [native scripts directory]
 local path=arg[1] or "gamedata/scripts/trio_nearby_storage.script"
 local world,state,settings={},{workshop_stashes={}},{}
 local range=10
@@ -179,4 +179,119 @@ ammo.rounds=19
 check("same ammo pack ID tracks rounds",storage.scan(10).item_state_by_id[105]~=before)
 i.get_ammo_in_magazine=nil;ammo.ammo_get_count=nil
 check("incompatible object without ammo methods remains scannable",storage.scan(10).owner_by_id[105]==10)
+-- Exercise the real Lua request dispatcher and SE dirty hook when present.
+-- The two stores and their replication are stand-ins, not a live pair.
+if arg[2] then
+    local function script(file)
+        local m=setmetatable({},{__index=_G})
+        local f=assert(loadfile(file)); setfenv(f,m);f()
+        return m
+    end
+    local names=script((path:gsub("trio_nearby_storage.script$","trio_nearby_names.script")))
+    trio_nearby_storage=storage
+    trio_nearby_rename={install=function()end}
+    local server,client,wire,dirty={},{},nil,{}
+    local peer=object(90,"avatar",1,9)
+    function level.name() return "lab" end
+    function actor:alive() return true end
+    function peer:alive() return not self.dead end
+    db.storage={}
+    local function role(host)
+        XrrHosting=host
+        db.actor=host and actor or peer
+        state.se_object=host and server or client
+    end
+    function XrrIsHosted() return XrrHosting end
+    function XrrIsConnected() return XrrSessionActive and not XrrHosting end
+    function XrrIsClient() return not XrrHosting end
+    function XrrPlayers() return {PeerAvatarId=function(_,sender) return sender=="42" and 90 or -1 end} end
+    function XrrWorld() return {
+        MarkSeObjectDirty=function(_,id) dirty[id]=(dirty[id] or 0)+1 end,
+        SendUseIntent=function(_,...) wire={...} end
+    } end
+    function se_load_var(id,_,key)
+        local row=state.se_object[id]
+        return row and row[key]
+    end
+    function se_save_var(id,_,key,value)
+        assert(XrrHosting and state.se_object==server,"peer wrote a local alias")
+        server[id]=server[id] or {}
+        server[id][key]=value
+    end
+    local function copy(store)
+        local result={}
+        for id,row in pairs(store) do
+            result[id]={}
+            for k,v in pairs(row) do result[id][k]=v end
+        end
+        return result
+    end
+    xrr_use_intent=script(arg[2].."/xrr_use_intent.script")
+    script(arg[2].."/xrr_patch_se_store.script").on_game_start()
+    names.on_game_start()
+    role(true)
+    local med=string.char(204,229,228,232,246,232,237,224)
+    local ammo_name=string.char(207,224,242,240,238,237,251)
+    candidates={}
+    settings.placeable_storage06={capacity=170,placeable_type="stash",item_section="decor_storage06"}
+    settings.decor_storage06={inv_name="stash_name"}
+    for id=41,46 do
+        object(id,"placeable_storage06",2)
+        state.player_created_stashes[id]="decor_storage06"
+        item(id+1000,id,id==42 and 169.8 or 1)
+        candidates[#candidates+1]=id
+    end
+    local t=names.capture(42)
+    check("host rename marks only the real box",names.submit(t,"  "..med.." ")=="done" and dirty[42]==1)
+    check("stale dialog cannot overwrite an edit",names.submit(t,"old")=="conflict")
+    role(false)
+    check("client sends a request, no local alias",names.submit(names.capture(46),ammo_name)=="pending"
+        and wire[2]==46 and not storage.shared_name(46))
+    XrrSessionActive=false
+    check("disconnected peer cannot write to the orphaned world",names.submit(names.capture(46),"Offline")=="unavailable")
+    XrrSessionActive=true
+    role(true)
+    local function deliver(sender) OnWorldUseIntent(wire[1],wire[2],wire[3],wire[4],sender) end
+    deliver("unknown")
+    peer.x=20;deliver("42");peer.x=1
+    world[46].closed=true;deliver("42");world[46].closed=false
+    peer.dead=true;deliver("42");peer.dead=nil
+    OnWorldUseIntent(wire[1],41,wire[3],wire[4],"42")
+    OnWorldUseIntent(wire[1],46,1,"46|placeable_storage06|0|%c[red]","42")
+    check("sender, proximity, access, box and markup are checked",not server[46] and not server[41])
+    actor.x=60;deliver("42");deliver("42");actor.x=0
+    check("host location is irrelevant, duplicate delivery inert",storage.shared_name(46)==ammo_name and dirty[46]==1)
+    server=copy(server);client=copy(server)
+    for _,host in ipairs({true,false}) do
+        role(host)
+        local scan=storage.begin_scan()
+        local snapshot
+        repeat snapshot=storage.step_scan(scan,2) until snapshot
+        assert(#snapshot.sources==6)
+        for id=41,46 do
+            local src=snapshot.by_id[id]
+            local name=id==42 and med or id==46 and ammo_name or nil
+            assert(snapshot.owner_by_id[1000+id]==id and src.limit==170)
+            if name then assert(src.label==name and src.named)
+            else assert(not src.named and src.label:find("Crate",1,true) and src.qualifier) end
+        end
+        check("two shared CP1251 names, four defaults, six distinct owners",snapshot.by_id[42].weight==169.8)
+    end
+    world[42].hint="PDA note"
+    check("empty save is not reset",names.submit(names.capture(42),"  ")=="invalid")
+    check("client reset awaits host",names.submit(names.capture(42),nil,true)=="pending" and storage.shared_name(42)==med)
+    role(true);deliver("42");client=copy(server);role(false)
+    check("reset restores PDA fallback",storage.scan().by_id[42].label=="PDA note" and not storage.shared_name(42))
+    role(true)
+    local stale=names.capture(44);db.storage[44]={}
+    check("changed binding and map treasure rejected",not names.current(stale) and not names.capture(40))
+    check("no controls, markup or oversized names",not names.clean("a\nb") and not names.clean("a\\nb")
+        and not names.clean("%c[red]") and not names.clean(string.rep("W",65)))
+    check("linked workshop writes underground box",names.submit(names.capture(20),"Tools")=="done"
+        and dirty[21]==1 and not dirty[20] and storage.scan(21).by_id[21].label=="Tools")
+    world[30]=m1;world[31]=m2;m2.x=2
+    check("shared markers address one inventory",names.submit(names.capture(30),"Shared")=="done"
+        and names.capture(31).label=="Shared" and dirty[32]==1)
+    check("direct hidden access rejected",not names.capture(21) and not names.capture(32))
+end
 print(string.format("%d storage checks passed",count))

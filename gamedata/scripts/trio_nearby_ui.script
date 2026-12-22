@@ -18,15 +18,23 @@ function source_label(source,measure)
     if source.limit ~= nil then suffix = suffix .. " / " .. mass(source.limit) end
     suffix = suffix .. " " .. game.translate_string("st_kg")
     local label = tostring(source.label or source.id)
-    local budget = math.max(8, 39 - #suffix)
+    -- Never cut the leading digits off a distance (e.g. 3.0 m -> 0 m).
+    -- The measured text is usually narrower than the byte-count estimate.
+    if source.qualifier then
+        label=label:sub(1,#label-#source.qualifier)
+        suffix=source.qualifier..suffix
+    end
+    local minimum=(source.named or source.qualifier) and 4 or 8
+    local budget=measure and math.min(64,#label) or math.max(minimum,39-#suffix)
     while true do
         local shown = label
         if #label > budget then
-            local tail = math.min(12,budget-5)
-            shown = label:sub(1,budget-tail-3) .. "..." .. label:sub(-tail)
+            local tail=source.named and math.floor((budget-3)/3) or math.min(12,budget-5)
+            if source.qualifier then tail=0 end
+            shown = label:sub(1,budget-tail-3):gsub(" +$","") .. "..." .. (tail>0 and label:sub(-tail) or "")
         end
         local result = shown .. suffix
-        if not measure or budget <= 8 then return result end
+        if not measure or budget <= minimum then return result end
         measure:SetText(result)
         measure:AdjustWidthToText()
         if measure:GetWidth() <= 205 then return result end
