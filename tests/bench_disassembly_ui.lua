@@ -20,11 +20,15 @@ local function window()
  function w:SetCurrentIdx(i) self.current=i end
  function w:CurrentID() return self.items[self.current+1].id end
  function w:AddExistingItem(c) self.items[#self.items+1]=c end
- function w:AddWindow(c) self.items[#self.items+1]=c end
+ function w:AddWindow(c,auto_delete)
+  assert(not (auto_delete and c.lua_owned),'scroll view and Lua cannot both own the same row')
+  self.items[#self.items+1]=c
+ end
  function w:GetSelectedItem() return self.items[self.selected] end
  return w
 end
-CUIScriptWnd=window; CUIStatic=window; CUIListBoxItem=window
+CUIScriptWnd=window; CUIListBoxItem=window
+function CUIStatic() local c=window(); c.lua_owned=true; return c end
 function class(name)
  return function(base)
   local cls={}; cls.__index=cls
@@ -37,10 +41,16 @@ local nodes={}
 function CScriptXmlInit()
  return {ParseFile=function(_,file) assert(file=='trio_bench_disassembly.xml') end,
  InitWindow=function(_,key,_,w) nodes[key]=w end,
- InitStatic=function(_,key,parent) local w=window(); nodes[key]=w; if parent then parent:AttachChild(w) end; return w end,
+ InitStatic=function(_,key,parent)
+  local w=window(); nodes[key]=w
+  -- ScriptXMLInit attaches native rows to a scroll view's pad automatically.
+  if parent and parent.scroll then parent:AddWindow(w,true)
+  elseif parent then parent:AttachChild(w) end
+  return w
+ end,
  InitTextWnd=function(_,key,parent) local w=window(); nodes[key]=w; if parent then parent:AttachChild(w) end; return w end,
  InitListBox=function(_,key,parent) local w=window(); nodes[key]=w; parent:AttachChild(w); return w end,
- InitScrollView=function(_,key,parent) local w=window(); nodes[key]=w; parent:AttachChild(w); return w end,
+ InitScrollView=function(_,key,parent) local w=window(); w.scroll=true; nodes[key]=w; parent:AttachChild(w); return w end,
  InitComboBox=function(_,key,parent) local w=window(); nodes[key]=w; parent:AttachChild(w); return w end,
  Init3tButton=function(_,key,parent) local w=window(); nodes[key]=w; parent:AttachChild(w); return w end}
 end
@@ -80,6 +90,13 @@ check(not view.breakdown.enabled,'explicit selection required')
 view.list.selected=3; click('list')
 check(view.selected==rows[3] and view.breakdown.enabled,'concrete pack selected')
 check(#view.outputs.items==1 and icons[#icons]=='part','real output icon rendered')
+rows[1].outputs={{sec='cloth',amount=1},{sec='metal',amount=3}}
+for _,idx in ipairs({1,3,1,3}) do
+ view.list.selected=idx; click('list'); collectgarbage('collect')
+ local expected=rows[idx].outputs
+ check(#view.outputs.items==#expected and view.outputs.items[#expected]==nodes.output_row
+  and nodes.output_name.text=='Name '..expected[#expected].sec,'replace native output rows on selection')
+end
 click('change'); check(view.selected.tool==b,'select alternate exact tool')
 click('breakdown'); check(spent[1]==rows[3] and spent[1].tool==b,'callback receives exact pack and tool')
 view:busy(true)

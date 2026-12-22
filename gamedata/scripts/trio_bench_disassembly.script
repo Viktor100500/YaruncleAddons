@@ -65,12 +65,12 @@ function View:detail(row)
     if tool then utils_xml.set_icon(tool.sec,false,self.tool_temp,self.tool_icon) end
     if row then
         for _,output in ipairs(row.outputs or {}) do
-            local entry=CUIStatic()
-            self.xml:InitWindow('output_row',0,entry)
+            -- InitStatic attaches the row to the scroll view as its sole owner.
+            -- AddWindow(..., true) on a Lua-created static would also let Lua free it.
+            local entry=self.xml:InitStatic('output_row',self.outputs)
             icon(self.xml,'output',entry,output.sec)
             label(self.xml,'output_name',entry,name(output.sec))
             label(self.xml,'output_amount',entry,'x'..tostring(output.amount))
-            self.outputs:AddWindow(entry,true)
         end
     end
     self:controls()
