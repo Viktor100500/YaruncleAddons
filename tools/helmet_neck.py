@@ -126,7 +126,7 @@ def validate_neck(model, part):
 
 
 def finish_helmet(ident, model, parts):
-    """Clip the scientist hood's ragged head-share cut to an even collar rim.
+    """Clip continuous scientist fabric and taper its hem into the body collar.
 
     Applied after fitting. Glass and all other donor materials are untouched.
     Intersections retain interpolated UVs, normals and exact two-bone weights.
@@ -174,4 +174,63 @@ def finish_helmet(ident, model, parts):
                 if inside_a:poly.append(a)
                 if inside_a!=inside_b:poly.append(intersect(a,b))
             for j in range(1,len(poly)-1):triangles.append((poly[0],poly[j],poly[j+1]))
+        # The source hood is wider than the neck. Continue the actual cut seam
+        # with three fabric courses; the bottom overlaps the opaque body collar.
+        # Never cap across the visor aperture or import the donor's shoulders.
+        cut = {i for i,v in enumerate(vertices)
+               if abs(ogf.apply(inv,part.position(v))[0]-.055)<1e-7}
+        incidence=collections.Counter(tuple(sorted((a,b))) for t in triangles
+                                       for a,b in zip(t,t[1:]+t[:1]))
+        edges=[(a,b) for t in triangles for a,b in zip(t,t[1:]+t[:1])
+               if a in cut and b in cut and incidence[tuple(sorted((a,b)))]==1]
+        assert edges, 'scientist donor has no continuous cut seam'
+        previous={i:i for i in cut}
+        head=model.bones.index('bip01_head');neck=model.bones.index('bip01_neck')
+        for course in range(1,4):
+            fraction=course/3
+            eased=fraction*fraction*(3-2*fraction)
+            current={}
+            for i in sorted(cut):
+                vertex=list(vertices[i]);q=ogf.apply(inv,part.position(vertex))
+                angle=math.atan2(q[1],q[2]+.008)
+                goal=[-.110,.072*math.sin(angle),.065*math.cos(angle)-.008]
+                q=[q[k]+(goal[k]-q[k])*eased for k in range(3)]
+                vertex[4:7]=ogf.apply(model.pose['bip01_head'],q)
+                weights=collections.defaultdict(float)
+                for bone,weight in part.weights(vertices[i]):
+                    weights[bone]+=weight*(1-eased)
+                weights[head]+=.18*eased;weights[neck]+=.82*eased
+                weights={b:w for b,w in weights.items() if w>1e-8}
+                assert len(weights)<=4
+                bones=list(weights);values=list(weights.values())
+                while len(bones)<4:bones.append(bones[0]);values.append(0.)
+                vertex[:4]=bones;vertex[16:19]=values[:3]
+                vertex[-1]+=.03*fraction
+                current[i]=len(vertices);vertices.append(vertex)
+            for a,b in edges:
+                triangles.extend([(previous[b],previous[a],current[a]),
+                                  (previous[b],current[a],current[b])])
+            previous=current
         part.vertices=vertices;part.triangles=triangles;part.keep(lambda t:True)
+
+
+def validate_ssp99_rim(model, part):
+    """Check the actual cloth seam and the overlapping, skinned inferior hem."""
+    assert part.texture.lower() == 'act\\act_scientist_suit_red'
+    inv=ogf.inverse(model.pose['bip01_head'])
+    points=[ogf.apply(inv,part.position(v)) for v in part.vertices]
+    keys=[tuple(round(x,5) for x in q) for q in points]
+    edges=collections.Counter(tuple(sorted((keys[a],keys[b]))) for t in part.triangles
+                               for a,b in zip(t,t[1:]+t[:1]) if keys[a]!=keys[b])
+    seam=[count for (a,b),count in edges.items() if abs(a[0]-.055)<1e-5 and abs(b[0]-.055)<1e-5]
+    assert seam and set(seam)=={2}, 'open scientist fabric seam'
+    bottom=[(q,v) for q,v in zip(points,part.vertices) if abs(q[0]+.110)<1e-6]
+    assert bottom and min(q[0] for q in points)>-.110001
+    for q,v in bottom:
+        assert abs((q[1]/.072)**2+((q[2]+.008)/.065)**2-1)<1e-5
+        weights={model.bones[b]:w for b,w in part.weights(v) if w>1e-7}
+        assert abs(weights.get('bip01_head',0)-.18)<1e-6
+        assert abs(weights.get('bip01_neck',0)-.82)<1e-6
+    return {'seam_edges':len(seam),'bottom_vertices':len(bottom),
+            'seam_height':.055,'bottom_height':-.110,'bottom_radii':[.072,.065],
+            'bottom_center_z':-.008,'seam_closed':True,'fabric_courses':3}

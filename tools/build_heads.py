@@ -147,7 +147,10 @@ def head_parts(source, open_faced):
             material = part.texture.lower().replace('/', '\\')
             if allowed is not None and material not in allowed:
                 continue
-            part.keep(lambda t: model.head_share(part, t) > 0.5)
+            # SSP99 cloth must remain continuous through the head/neck bone seam.
+            # finish_helmet clips its real donor fabric before any torso survives.
+            if not (ident == 'ssp99' and material == 'act\\act_scientist_suit_red'):
+                part.keep(lambda t: model.head_share(part, t) > 0.5)
             if part.triangles and (ident in MASKED_HEADS or not is_face(part)):
                 parts.append(part)
         assert parts and all(p.vertices and p.triangles for p in parts), 'empty helmet donor: ' + ident

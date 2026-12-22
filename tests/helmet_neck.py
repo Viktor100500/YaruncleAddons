@@ -32,4 +32,22 @@ class CollarTest(unittest.TestCase):
                         hits += t>0 and u>=-1e-7 and v>=-1e-7 and u+v<=1+1e-7
                     self.assertGreater(hits,0,(height,angle))
 
+class ScientistRimTest(unittest.TestCase):
+    def test_continuous_cloth_reaches_collar_in_two_poses(self):
+        for angles in [(0,0,0),(.2,.8,-.4)]:
+            model=types.SimpleNamespace(bones=['bip01_neck','bip01_head'],pose={'bip01_head':(ogf.rotation(*angles),[.3,1.7,-.4])})
+            part=neck.neck_part(model)
+            part.texture='act\\act_scientist_suit_red'
+            part.chunks=[(k,(part.texture+'\0models\\model_pn\0').encode() if k==ogf.TEXTURE else v) for k,v in part.chunks]
+            neck.finish_helmet('ssp99',model,[part])
+            result=neck.validate_ssp99_rim(model,part)
+            self.assertTrue(result['seam_closed'])
+            self.assertGreater(result['bottom_vertices'],0)
+            # The same seam is still continuous after OGF packing.
+            restored=ogf.Part(part.build())
+            neck.validate_ssp99_rim(model,restored)
+            for vertex in restored.vertices:
+                self.assertTrue(all(math.isfinite(x) for x in vertex))
+                self.assertAlmostEqual(sum(w for b,w in restored.weights(vertex)),1)
+
 if __name__=='__main__':unittest.main()

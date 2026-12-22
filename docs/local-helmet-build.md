@@ -243,8 +243,10 @@ compatible GP5 donor with reviewed topology, alignment and head binding. The
 required donor is actors/stalker_neutral/stalker_neutral2c_gp5_w_filter,
 material gasmask01 (175 vertices, 228 triangles). It must resolve from the
 active profile or supplied source roots; missing input aborts with the donor
-path instead of publishing an empty valve. The SSP-99 cloth lower rim is
-clipped evenly after fitting with interpolated UVs and skin weights. These
+path instead of publishing an empty valve. Keep the continuous SSP-99 donor
+cloth through the head/neck seam before fitting at 90%; clip after fitting and
+continue the hem through three tapered fabric rows into the opaque body collar.
+Interpolated UVs and head/neck skin weights follow the continuous cloth. These
 are generated adaptations; fit, textures, posture and remote-peer appearance
 remain manual acceptance steps. Run python3 tests/helmet_geometry.py and,
 optionally, --gp5-donor PATH with the private compatible canister source.
