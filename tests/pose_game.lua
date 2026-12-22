@@ -98,8 +98,8 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     for id, missing in pairs(seated) do t.check(not missing, "seated variant available "..id) end
     local function sit(tag, hold)
         local w=open_end(tag, hold)
-        t.check(#w.options==3 and w.options[1].sector.kind=="sit" and w.options[2].sector.kind=="stand"
-            and w.options[3].sector.kind=="cancel", tag.." initial sit/stand/cancel only")
+        t.check(#w.options==4 and w.options[1].sector.kind=="sit" and w.options[2].sector.kind=="stand"
+            and w.options[3].sector.kind=="exercise" and w.options[4].sector.kind=="cancel", tag.." initial modes and cancel")
         click(w,"sit",tag)
         local id=trio_pose.current_pose_id()
         t.check(trio_pose.is_posed() and seated[id]==false, tag.." immediately picks one of twelve", id)
@@ -210,9 +210,14 @@ return { save = "trio07_live", timeout = 240, host = function(t)
     t.check(standpose and standpose.category=="standing", "s1 immediately chooses standing pose")
     t.wait_until(function() return trio_pose.phase()=="idle" end, 10, "standing idle")
     standwheel=open_end("s1 standing exit")
-    t.check(#standwheel.options==3 and standwheel.options[1].sector.kind=="sit"
-        and standwheel.options[2].sector.kind=="exit" and standwheel.options[3].sector.kind=="cancel",
-        "s1 active standing sit/exit/cancel")
+    if standpose.upright then
+        t.check(#standwheel.options==4 and standwheel.options[1].sector.kind=="sit"
+            and standwheel.options[2].sector.kind=="exit" and standwheel.options[3].sector.kind=="exercise"
+            and standwheel.options[4].sector.kind=="cancel","s1 upright modes")
+    else
+        t.check(#standwheel.options==2 and standwheel.options[1].sector.kind=="exit"
+            and standwheel.options[2].sector.kind=="cancel","s1 no indirect mode from special stance")
+    end
     click(standwheel,"exit","s1 standing exit")
     t.wait_until(function() return not trio_pose.is_posed() end, 20, "standing exit completes")
     t.check(restored(), "s1 standing camera and body restored", cam())

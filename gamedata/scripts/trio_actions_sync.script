@@ -32,6 +32,11 @@ function begin(spec)
     end
 end
 
+-- A change of picking motion must not restart the track or announce it twice.
+function change_cycle(spec, remaining_ms)
+    XrrPlayers():SendPeerAnimLoopItem(spec.clip,remaining_ms/1000,"",spec.item)
+end
+
 function finish(spec, interrupted)
     if spec.stamp and spec.sound ~= "" then send(spec.stamp .. "|stop|") end
     if interrupted then

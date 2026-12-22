@@ -9,7 +9,7 @@ local choosing = false
 local claimed = {}
 local signature = ''
 local cursor_x,cursor_y = 512,384
-local cached_id, cached_pose
+local cached_id, cached_pose, browsing_rest
 local families = {"sit", "sit_knee", "sit_ass", "rest"}
 
 local function active_action()
@@ -23,6 +23,7 @@ local function current_pose()
         cached_id = id
         cached_pose = id and trio_pose_catalog and trio_pose_catalog.get(id) or nil
     end
+    if cached_pose and cached_pose.category=="exercise" then return nil end
     return cached_pose
 end
 
@@ -128,7 +129,7 @@ function mode_geometry(width, height)
         right=1024-274*ratio, bottom=722, y=734}
 end
 
-local function build_mode(ids, pose)
+local function build_mode(ids, pose, category)
     local xml = CScriptXmlInit()
     xml:ParseFile(XML)
     local root = CUIWindow()
@@ -161,9 +162,9 @@ local function build_mode(ids, pose)
         end
         return y
     end
-    local standing = pose.category=='standing'
+    local standing = category=='standing'
     local motions = {}
-    for _,p in ipairs(trio_pose_catalog.list(pose.category)) do
+    for _,p in ipairs(trio_pose_catalog.choices(category,pose.id)) do
         motions[#motions+1]={id='pose:'..p.id,kind='pose',target=p.id,
             label=p.label,active=p.id==pose.id}
     end
@@ -172,9 +173,9 @@ local function build_mode(ids, pose)
         local labels, groups = {}, {}
         for _,c in ipairs(trio_pose_catalog.categories()) do labels[c.id]=c.label end
         for _,cat in ipairs(families) do
-            local first = trio_pose_catalog.list(cat)[1]
+            local first = trio_pose_catalog.choices(cat,pose.id)[1]
             if first then groups[#groups+1]={id='category:'..cat,kind='category',
-                target=first.id,label=labels[cat],active=cat==pose.category} end
+                target=first.id,label=labels[cat],active=cat==category} end
         end
         panel('st_trio_actions_position',groups,g.left,top-10)
     end
@@ -226,15 +227,17 @@ function update()
             if key==DIK_keys.MOUSE_1 then choosing=false end
         end
     end
-    if not available() then clear(); return end
+    if not available() then browsing_rest=nil;clear(); return end
     local ids = trio_pose.action_ids(true)
     if active_action() then choosing=false end
     local pose = current_pose()
     if #ids==0 and not pose then clear(); return end
-    local sig = table.concat(ids,'|')..':'..(pose and pose.id or '')..':'..device().width..':'..device().height
+    if not pose or browsing_rest~=pose.id or active_action() then browsing_rest=nil end
+    local category=browsing_rest and 'rest' or pose and pose.category
+    local sig = table.concat(ids,'|')..':'..(pose and pose.id or '')..':'..(category or '')..':'..device().width..':'..device().height
     if sig~=signature then
         clear()
-        if pose then build_mode(ids,pose) else build(ids) end
+        if pose then build_mode(ids,pose,category) else build(ids) end
         signature = sig
     end
     repaint()
@@ -283,9 +286,15 @@ function on_before_key_release(key, bind, disabled, flags)
     if id then
         for _,b in ipairs(HUD.buttons) do
             if b.id==id then
-                if b.kind=='pose' or b.kind=='category' then
+                if b.id=='category:rest' and not b.active then
+                    -- Choose a rest before moving. Visiting this panel must not
+                    -- take the actor through the first lounge as an extra step.
+                    browsing_rest=trio_pose.current_pose_id()
+                elseif b.kind=='pose' or b.kind=='category' then
+                    local back=browsing_rest and b.id=='category:'..cached_pose.category
+                    browsing_rest=nil
                     -- An active family or motion is a no-op, not a restart.
-                    if not b.active then trio_pose.select_pose(b.target) end
+                    if not b.active and not back then trio_pose.select_pose(b.target) end
                 else trio_pose.play_action(id) end
                 break
             end
@@ -307,8 +316,8 @@ function on_before_fire(flags)
     if posed() or next(claimed) then flags.ret_value=false end
 end
 
-function on_gui_show() clear() end
-function on_destroy() clear(); claimed={}; cached_id,cached_pose=nil,nil end
+function on_gui_show() browsing_rest=nil;clear() end
+function on_destroy() clear(); claimed={}; cached_id,cached_pose,browsing_rest=nil,nil,nil end
 
 function on_game_start()
     RegisterScriptCallback('actor_on_update',update)

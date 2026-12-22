@@ -185,6 +185,10 @@ G.trio_pose={is_posed=function() return active_kind~=nil end,
         exits=exits+1;active_kind,active_phase=nil,nil;return true
     end,
     current_pose_id=function() return active_id end,
+    select_pose=function(id)
+        assert(not next(G._GUIs),"exercise must follow dialog unregister")
+        selected[#selected+1]=id; return true
+    end,
     select_mode=function(id)
     assert(not next(G._GUIs), "selection must follow dialog unregister")
     selected[#selected+1]=id
@@ -224,7 +228,7 @@ if arg and arg[1]=="--layout" then
         G.device=function() return {width=size[1],height=size[2]} end
         local ratio=(size[2]/size[1])/.75
         check('layout opens '..size[1],W.open_wheel())
-        local w=W.GUI;local pages={false}
+        local w=W.GUI;local pages={false,"exercise"}
         for _,page in ipairs(pages) do
             w:SetPage(page or nil)
             local pos=w.title:GetWndPos()
@@ -247,7 +251,7 @@ if arg and arg[1]=="--layout" then
     print(string.format('%s: %d/%d targeted title geometry checks (actual XML, logical cursor point; no game)',fails==0 and 'PASS' or 'FAIL',total-fails,total))
     os.exit(fails==0 and 0 or 1)
 end
--- Current contract: two immediate modes, no category pages. This replaces the old flow.
+-- Exercises are an explicit choice, never a random draw of a sitting/standing mode.
 local function kinds(w)
     local out={}
     for _,o in ipairs(w.options) do out[#out+1]=o.sector.kind end
@@ -261,7 +265,10 @@ check("no global key listener",not callbacks.on_key_press and not callbacks.on_k
 for _,size in ipairs({{1280,800},{1920,1080}}) do
     G.device=function() return {width=size[1],height=size[2]} end
     check("open modes "..size[1],W.open_wheel())
-    check("exact initial three sectors",kinds(W.GUI)=="sit,stand,cancel")
+    check("three modes plus cancel",kinds(W.GUI)=="sit,stand,exercise,cancel")
+    click("exercise")
+    check("three exercises and back",kinds(W.GUI)=="pose,pose,pose,back")
+    click("back");check("back does not select an exercise",kinds(W.GUI)=="sit,stand,exercise,cancel")
     check("title",W.GUI.title.text=="trio_pose_wheel_title")
     W.GUI.options[1]:OnState(1,4)
     check("hover highlight",W.GUI.options[1].hover_bg.shown)
@@ -270,20 +277,33 @@ for _,size in ipairs({{1280,800},{1920,1080}}) do
     W.open_wheel();click("stand")
     check("stand dispatch after unregister",not W.GUI and selected[#selected]=="stand")
 end
+for i,id in ipairs({"prisyad","otzhim","otzimani_2_idle"}) do
+    W.open_wheel();click("exercise")
+    check("exercise label "..id,W.GUI.options[i].sector.label=="trio_pose_name_"..id)
+    W.GUI.options[i]:OnClick()
+    check("exercise dispatch "..id,not W.GUI and selected[#selected]==id)
+end
 local before=#selected
 for _,id in ipairs({"sit_0_idle_0","sit_1_idle_2","sit_2_idle_3","sleep_idle_0","drink_idle_9","idle_0_idle_2"}) do
     active_kind,active_phase,active_id="ground","idle",id
     local standing=C.get(id).category=="standing"
+    local regular=C.get(id).seat~=nil
+    local expected=standing and "sit,exit,exercise,cancel" or regular and "exit,stand,cancel" or "exit,cancel"
     for _,key in ipairs({G.DIK_keys.DIK_ESCAPE,G.DIK_keys.MOUSE_2}) do
         W.open_wheel()
-        check("active mode replaced by exit "..id,kinds(W.GUI)==(standing and "sit,exit,cancel" or "exit,stand,cancel"))
+        check("active mode replaced by exit "..id,kinds(W.GUI)==expected)
         W.GUI:OnKeyboard(key,1)
         check("keyboard cancel preserves pose",not W.GUI and active_id==id and exits==0)
     end
     W.open_wheel();click("cancel")
     check("sector cancel preserves pose",not W.GUI and active_id==id and exits==0)
-    W.open_wheel();click(standing and "sit" or "stand")
-    check("other mode switches after close",not W.GUI and selected[#selected]==(standing and "sit" or "stand"))
+    W.open_wheel()
+    if standing or regular then
+        click(standing and "sit" or "stand")
+        check("direct mode switches after close",not W.GUI and selected[#selected]==(standing and "sit" or "stand"))
+    else
+        check("no indirect stand from rest",not W.select_mode("stand"))
+    end
 end
 before=#selected
 for _,state in ipairs({{"furniture","idle"},{"furniture","action"},{"ground","action"},{"ground","enter"}}) do
@@ -337,5 +357,5 @@ check("mode failure returned",W.select_mode("sit")==false)
 actor.reject=false
 before=#selected
 check("invalid mode fails closed",W.select_mode("rest")==false and #selected==before)
-print(string.format("%s: %d/%d new two-mode wheel checks (stub UI; no game/network)",fails==0 and "PASS" or "FAIL",total-fails,total))
+print(string.format("%s: %d/%d pose and exercise wheel checks (stub UI; no game/network)",fails==0 and "PASS" or "FAIL",total-fails,total))
 os.exit(fails==0 and 0 or 1)

@@ -25,4 +25,22 @@
 <string id="st_trio_actions_actions"><text>Actions</text></string>
 <string id="st_trio_actions_empty"><text>No actions</text></string>
 <string id="st_trio_actions_pose_hint"><text>Hold LMB, point at a position and release</text></string>
+<string id="st_trio_actions_roast_bread"><text>Toast bread</text></string>
+<string id="st_trio_actions_tip_roast_bread"><text>Release LMB to toast bread on a stick.</text></string>
+<string id="st_trio_actions_roast_sausage"><text>Roast sausage</text></string>
+<string id="st_trio_actions_tip_roast_sausage"><text>Release LMB to roast sausage on a stick.</text></string>
+<string id="st_trio_actions_roast_both"><text>Toast bread and sausage</text></string>
+<string id="st_trio_actions_tip_roast_both"><text>Release LMB to toast bread and sausage.</text></string>
+<string id="st_trio_actions_harmonica"><text>Harmonica</text></string>
+<string id="st_trio_actions_tip_harmonica"><text>Release LMB to play the harmonica.</text></string>
+<string id="st_trio_actions_radio"><text>Radio</text></string>
+<string id="st_trio_actions_tip_radio"><text>Release LMB to take out the radio.</text></string>
+<string id="st_trio_actions_laugh"><text>Laugh</text></string>
+<string id="st_trio_actions_tip_laugh"><text>Release LMB to laugh.</text></string>
+<string id="st_trio_actions_wave"><text>Wave</text></string>
+<string id="st_trio_actions_tip_wave"><text>Release LMB to wave hello.</text></string>
+<string id="st_trio_actions_refuse"><text>Decline</text></string>
+<string id="st_trio_actions_tip_refuse"><text>Release LMB to signal refusal.</text></string>
+<string id="st_trio_actions_face"><text>Rub nose</text></string>
+<string id="st_trio_actions_tip_face"><text>Release LMB to rub your nose.</text></string>
 </string_table>

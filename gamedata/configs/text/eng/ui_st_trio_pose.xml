@@ -7,7 +7,7 @@
         <text>Pose key</text>
     </string>
     <string id="ui_mcm_trio_pose_keybind_desc">
-        <text>Press to open Sitting, Standing and Cancel immediately. Choosing a mode starts a random pose. Tap and hold work alike. Choose Leave pose to exit; Esc / RMB only close the wheel. Co-op session only.</text>
+        <text>Tap or hold to open the wheel. Sitting and Standing start a random pose. In Exercises, choose a movement to repeat. Select Leave pose to stop. Esc and RMB close the wheel. Co-op only.</text>
     </string>
     <string id="st_trio_pose_no_session">
         <text>Sitting works only in a co-op session.</text>
@@ -122,4 +122,10 @@
     </string>
     <string id="trio_pose_wheel_sit"><text>Sitting</text></string>
     <string id="trio_pose_wheel_stand"><text>Standing</text></string>
+    <string id="trio_pose_name_cut_scene_idle_0"><text>Fold arms</text></string>
+    <string id="trio_pose_name_drink_idle_8"><text>Stretch legs out</text></string>
+    <string id="trio_pose_cat_exercise"><text>Exercises</text></string>
+    <string id="trio_pose_name_prisyad"><text>Squats</text></string>
+    <string id="trio_pose_name_otzhim"><text>Forward push-ups</text></string>
+    <string id="trio_pose_name_otzimani_2_idle"><text>Push-ups in place</text></string>
 </string_table>

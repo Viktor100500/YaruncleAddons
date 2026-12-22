@@ -25,4 +25,22 @@
 <string id="st_trio_actions_actions"><text>Действия</text></string>
 <string id="st_trio_actions_empty"><text>Нет действий</text></string>
 <string id="st_trio_actions_pose_hint"><text>Зажмите ЛКМ, наведите на позу и отпустите</text></string>
+<string id="st_trio_actions_roast_bread"><text>Жарить хлеб</text></string>
+<string id="st_trio_actions_tip_roast_bread"><text>Отпустите ЛКМ, чтобы поджарить хлеб на палке.</text></string>
+<string id="st_trio_actions_roast_sausage"><text>Жарить колбасу</text></string>
+<string id="st_trio_actions_tip_roast_sausage"><text>Отпустите ЛКМ, чтобы поджарить колбасу на палке.</text></string>
+<string id="st_trio_actions_roast_both"><text>Жарить хлеб и колбасу</text></string>
+<string id="st_trio_actions_tip_roast_both"><text>Отпустите ЛКМ, чтобы поджарить хлеб с колбасой.</text></string>
+<string id="st_trio_actions_harmonica"><text>Губная гармошка</text></string>
+<string id="st_trio_actions_tip_harmonica"><text>Отпустите ЛКМ, чтобы сыграть на гармошке.</text></string>
+<string id="st_trio_actions_radio"><text>Рация</text></string>
+<string id="st_trio_actions_tip_radio"><text>Отпустите ЛКМ, чтобы достать рацию.</text></string>
+<string id="st_trio_actions_laugh"><text>Рассмеяться</text></string>
+<string id="st_trio_actions_tip_laugh"><text>Отпустите ЛКМ, чтобы рассмеяться.</text></string>
+<string id="st_trio_actions_wave"><text>Поприветствовать</text></string>
+<string id="st_trio_actions_tip_wave"><text>Отпустите ЛКМ, чтобы поприветствовать.</text></string>
+<string id="st_trio_actions_refuse"><text>Отказаться</text></string>
+<string id="st_trio_actions_tip_refuse"><text>Отпустите ЛКМ, чтобы показать отказ.</text></string>
+<string id="st_trio_actions_face"><text>Потереть нос</text></string>
+<string id="st_trio_actions_tip_face"><text>Отпустите ЛКМ, чтобы потереть нос.</text></string>
 </string_table>

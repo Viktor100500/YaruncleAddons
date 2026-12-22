@@ -9,7 +9,8 @@ local last_stamp = 0
 axr_main.callback_add("trio_guitar_start")
 local ids = {"vodka", "sausage", "bread", "energy", "guitar", "smoke", "pda"}
 local chair_ids = {"vodka", "sausage", "bread", "energy", "guitar", "beer", "mineral"}
-local stage_fields = {"clip", "duration", "clip_ms", "item", "sound", "loop", "delay"}
+local stage_fields = {"clip", "duration", "clip_ms", "item", "sound", "loop", "delay", "continuation", "cycles", "blend"}
+local alternate={}
 local function select_phase(spec, index)
     for _, key in ipairs(stage_fields) do spec[key] = spec.phases[index][key] end
     spec.phase_index = index
@@ -22,6 +23,17 @@ local actions = {
     guitar = {clip="guitar_0", duration=5367, clip_ms=5367, item="guitar_a", loop=true},
     smoke = {clip="item_3_attack_0", duration=19167, item="sigaret_for_nps"},
     pda = {clip="item_5_attack_1_0", duration=6767, item="pda_for_nps"},
+    beer = {clip="item_4_attack_0", duration=3367, item="beer", sound="actor\\drink_2"},
+    mineral = {clip="item_4_attack_0", duration=3367, item="mineral_water", sound="actor\\drink_2"},
+    harmonica = {clip="harmonica_0", clip_ms=6700, item="harmonica_a", loop=true},
+    radio = {item="hand_radio"},
+    laugh = {clip="smeh",duration=274/30*1000,item=""},
+    wave = {clip="hello_0_idle_0",duration=61/30*1000,item=""},
+    refuse = {clip="net_0_0",duration=61/30*1000,item=""},
+    face = {clip="stoya_nos",duration=304/30*1000,item=""},
+    roast_bread = {item="stick_bred"},
+    roast_sausage = {item="stick_kolbasa"},
+    roast_both = {item="stick_kolbasa_bred"},
 }
 
 -- state_mgr_animation_list_animpoint: only motions with a transition from
@@ -40,6 +52,120 @@ function list(variant)
     local result = {}
     for i, id in ipairs(variant == "chair" and chair_ids or ids) do result[i] = id end
     return result
+end
+
+local function phase(clip, frames, item, sound)
+    local ms=frames/30*1000
+    return {clip=clip, duration=ms, clip_ms=ms, item=item or "", sound=sound or "", loop=false}
+end
+
+-- Some models have a single animation for reaching back and returning
+-- with an item. Change the attachment at the hand's rearmost frame without
+-- replaying the beginning of that animation.
+local function reach(clip, frames, at, before, after)
+    local a,b=phase(clip,at,before),phase(clip,frames-at,after)
+    b.continuation=true
+    return a,b
+end
+
+local function food_phases(spec,seat)
+    local item=spec.item
+    local body=phase(spec.clip,101,item,spec.sound)
+    if spec.id=="sausage" then
+        if seat~=2 then return end
+        return {phase("item_1_draw_0",26),phase("item_1_draw_1",26,item),body,
+                phase("item_1_holster_0",26,item),phase("item_1_holster_1",36)}
+    end
+    if seat==1 then
+        return {phase("item_2_draw_0",41),phase("item_2_draw_1",61,item),body,
+                phase("item_2_holster_0",41,item),phase("item_2_holster_1",41)}
+    end
+    local a,b,c,d
+    if seat==0 then
+        a,b=reach("sit_0_item_1",101,58,nil,item)
+        c,d=reach("item_2_sit_0",91,29,item,nil)
+    else
+        a,b=reach("sit_2_item_2",101,45,nil,item)
+        c,d=reach("item_2_sit_2",81,44,item,nil)
+    end
+    return {a,b,body,c,d}
+end
+
+-- Both drink cycles and the NPC's roast_* states have matching endpoints
+-- with these six directed seat transitions. No inventory item is consumed.
+local function held_phases(spec,seat)
+    local item=spec.item
+    local a,b,c,d
+    if seat==0 then
+        a,b=reach("sit_0_item_4",101,29,nil,item)
+        c,d=reach("item_4_sit_0",121,46,item,nil)
+    elseif seat==1 then
+        a,b=reach("sit_1_item_4",101,34,nil,item)
+        c,d=reach("item_4_sit_1",101,43,item,nil)
+    else
+        a,b=phase("sit_2_item_4_0",41),phase("sit_2_item_4_1",61,item)
+        c,d=phase("item_4_sit_2_0",51,item),phase("item_4_sit_2_1",51)
+    end
+    local body=phase(spec.clip or "item_4_aim_0",101,item,spec.sound)
+    if not spec.clip then
+        body.loop=true
+        body.duration=body.clip_ms*3
+    end
+    return {a,b,body,c,d}
+end
+
+local function music(spec,clip,frames)
+    local body=phase(clip,frames,spec.item,spec.sound)
+    body.duration,body.loop=spec.duration,true
+    return body
+end
+
+local function guitar_phases(spec)
+    local item=spec.item
+    local body=music(spec,"guitar_0",161)
+    -- Each variation meets the main picking pose at both ends.
+    body.cycles={{"guitar_0",161},{"guitar_1",231},{"guitar_0",161},
+                 {"guitar_2",231},{"guitar_0",161},{"guitar_3",61}}
+    return {phase("sit_1_guitar_0_0",31),phase("sit_1_guitar_0_1",71,item),body,
+            phase("guitar_0_sit_1_0",61,item),phase("guitar_0_sit_1_1",31)}
+end
+
+local function harmonica_phases(spec)
+    local item=spec.item
+    -- Starting directly with harmonica_0 would snap both hands to the face.
+    -- The instrument reaches the lips at frame 105 of harmonica_2.
+    local body=music(spec,"harmonica_0",201)
+    body.blend=true
+    local rest=phase(alternate.harmonica and "harmonica_3" or "harmonica_1",81,item)
+    rest.blend=true
+    return {phase("sit_2_harmonica_1_0",51),phase("sit_2_harmonica_1_1",51,item),
+            phase("harmonica_2",105,item),body,rest,
+            phase("harmonica_1_sit_2_0",51,item),phase("harmonica_1_sit_2_1",51)}
+end
+
+local seats={sit=0,sit_knee=1,sit_ass=2}
+local gestures={laugh=true,wave=true,refuse=true,face=true}
+local function pose_phases(spec)
+    local id,item=spec.id,spec.item
+    if spec.variant=="standing" and id=="smoke" then
+        local smoke=alternate.smoke and phase("stoya_kurit_1",1522,item) or phase("stoya_kurit_2",1261,item)
+        return {phase("stoya_kurit_in1",30),phase("stoya_kurit_in2",199,item),smoke,
+                phase("stoya_kurit_out1",17,item),phase("stoya_kurit_out2",20)}
+    end
+    if spec.variant=="standing" and id=="radio" then
+        return {phase("raciya_0_draw_0",31),phase("raciya_0_draw_1",51,item),
+                phase("raciya_0_idle_0",51,item),phase("raciya_0_talk_0",51,item),
+                phase("raciya_0_hide_0",51,item),phase("raciya_0_hide_1",31)}
+    end
+    local seat=seats[spec.variant]
+    if not seat then return end
+    if id=="guitar" and seat==1 then return guitar_phases(spec) end
+    if id=="harmonica" and seat==2 then return harmonica_phases(spec) end
+    if id=="bread" or id=="sausage" then return food_phases(spec,seat) end
+    if id=="vodka" or id=="energy" or id=="beer" or id=="mineral"
+       or id=="roast_bread" or id=="roast_sausage" or id=="roast_both" then
+        return held_phases(spec,seat)
+    end
 end
 
 local function chair_phases(spec)
@@ -74,33 +200,31 @@ function choose(id, sound_key, variant)
     local action = catalog[id]
     if not action then return nil, "unknown_action" end
     -- Variants are fixed clip sets, never caller-supplied paths or animation names.
-    if variant ~= nil and not (variant == "standing" and id == "smoke"
-        or variant == "sit_knee" and id == "guitar"
-        or variant == "chair") then
+    if not variant and (not action.clip or gestures[id] or
+        (not sound_key and (id=="beer" or id=="mineral" or id=="harmonica"))) then
         return nil, "incompatible_variant"
     end
+    if variant and variant~="chair" and ((id=="guitar" and variant~="sit_knee")
+        or (id=="harmonica" and variant~="sit_ass")) then return nil,"incompatible_variant" end
     local result = {id=id, loop=false, sound="", variant=variant}
     for k, v in pairs(action) do result[k] = v end
-    if variant == "standing" then
-        -- state_mgr_animation_list.smoking_stand.rnd; stalker_animation.omf,
-        -- full body, speed=1, hip .968 m at both ends (seated smoke is .103 m).
-        result.clip, result.duration, result.variant = "stoya_kurit_2", 1261/30*1000, variant
-    end
-    if id == "guitar" then
+    if id == "guitar" or id=="harmonica" then
+        local prefix="music\\"..id.."_"
+        local count=id=="guitar" and 28 or 5
         if sound_key ~= nil then
             local valid = false
-            for i = 1, 28 do
-                if sound_key == "music\\guitar_" .. tostring(i) then valid = true; break end
+            for i = 1, count do
+                if sound_key == prefix .. tostring(i) then valid = true; break end
             end
             if not valid then return nil, "invalid_sound" end
             result.sound = sound_key
         else
-            result.sound = "music\\guitar_" .. tostring(math.random(28))
+            result.sound = prefix .. tostring(math.random(count))
         end
         local ok, length = pcall(function()
             return sound_object(result.sound):length()
         end)
-        if not ok or not length or length <= 0 then return nil, "missing_guitar_track" end
+        if not ok or not length or length <= 0 then return nil, "missing_"..id.."_track" end
         result.duration = math.ceil(length)
     end
     if sound_key ~= nil and result.sound ~= sound_key then return nil, "invalid_sound" end
@@ -108,21 +232,10 @@ function choose(id, sound_key, variant)
     if variant == "chair" then
         result.phases = chair_phases(result)
         select_phase(result, 1)
-    elseif variant == "sit_knee" then
-        result.variant = variant
-        local function transition(clip, frames, item)
-            return {clip=clip, duration=frames/30*1000, clip_ms=frames/30*1000,
-                item=item, sound="", loop=false}
-        end
-        result.phases = {
-            transition("sit_1_guitar_0_0", 31, ""),
-            transition("sit_1_guitar_0_1", 71, "guitar_a"),
-            {clip=result.clip, duration=result.duration, clip_ms=result.clip_ms,
-                item=result.item, sound=result.sound, loop=result.loop},
-            transition("guitar_0_sit_1_0", 61, "guitar_a"),
-            transition("guitar_0_sit_1_1", 31, ""),
-        }
-        select_phase(result, 1)
+    elseif variant and not (variant=="standing" and gestures[id]) then
+        result.phases=pose_phases(result)
+        if not result.phases then return nil,"incompatible_variant" end
+        select_phase(result,1)
     end
     return result
 end
@@ -233,6 +346,10 @@ function start(actor, spec)
     if not ok then stop(actor); return false, tostring(err) end
     last_stamp = math.max(time_global(), last_stamp + 1)
     spec.stamp = tostring(last_stamp)
+    if spec.id=="harmonica" or (spec.id=="smoke" and spec.variant=="standing") then
+        alternate[spec.id]=not alternate[spec.id]
+    end
+    spec.cycle_index=1
     return true
 end
 

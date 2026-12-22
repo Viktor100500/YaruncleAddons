@@ -206,19 +206,24 @@ choose('pose:sit_0_idle_2');check('active motion does not restart',#selected==0)
 choose('category:sit_knee');check('family selects first variant',current=='sit_1_idle_0' and #selected==1)
 check('dynamic movement choices rebuilt',find('pose:sit_1_idle_0').active and find('category:sit_knee').active)
 choose('pose:sit_1_idle_3');check('motion uses shared controller',current=='sit_1_idle_3')
-choose('category:rest');check('rest family available and first selected',current=='drink_idle_9' and #m.HUD.buttons==8)
-choose('pose:sleep_idle_3');check('all four rest choices present',current=='sleep_idle_3')
+choose('category:rest');check('browsing rest does not replace knee pose',current=='sit_1_idle_3' and #m.HUD.buttons==7)
+check('no doze shortcut through raised knees',not pcall(find,'pose:sleep_idle_3'))
+choose('pose:sleep_idle_0');check('direct side transition from knee',current=='sleep_idle_0')
+choose('category:sit_ass');choose('category:rest')
+check('all five rest variants from raised knees',#m.HUD.buttons==9 and find('pose:drink_idle_8'))
+choose('pose:sleep_idle_3');check('doze returns only to raised knees',current=='sleep_idle_3'
+ and not pcall(find,'category:sit_knee') and not pcall(find,'category:sit') and find('category:sit_ass'))
 local stable=m.HUD;m.update();check('unchanged state reuses windows',m.HUD==stable)
 current='idle_0_idle_2';ids={'smoke'};m.update()
-check('standing has two panels and three variants',#m.HUD.panels==2 and #m.HUD.buttons==4 and find('smoke').kind=='action')
+check('standing has two panels and four variants',#m.HUD.panels==2 and #m.HUD.buttons==5 and find('smoke').kind=='action')
 choose('pose:drunk_idle_0');check('standing selection updates active',find('pose:drunk_idle_0').active)
-ids={};m.update();check('standing without actions still visible',#m.HUD.panels==2 and #m.HUD.buttons==3)
+ids={};m.update();check('standing without actions still visible',#m.HUD.panels==2 and #m.HUD.buttons==4)
 for _,res in ipairs{{1280,800},{1920,1080}} do
  wh.width,wh.height=res[1],res[2]
  for _,lang in ipairs{'rus','eng'} do
  language=lang;m.on_destroy()
  for _,poseid in ipairs{'sit_2_idle_1','sleep_idle_2','idle_0_idle_4'} do
-  current=poseid;ids=all_ids;m.update();local hud=m.HUD
+  current=poseid;ids=catalog.get(poseid).actions;m.update();local hud=m.HUD
   for i,p in ipairs(hud.panels) do
    check('mode panel in screen',p.x>=0 and p.y>=0 and p.x+p.w<=1024 and p.y+p.h<=722)
    check('actor center clear',p.x+p.w<400 or p.x>624)

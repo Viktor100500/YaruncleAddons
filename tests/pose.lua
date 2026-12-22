@@ -72,7 +72,7 @@ local function check(name, cond, extra)
     print(("%s %s%s"):format(cond and "PASS" or "FAIL", name, cond and "" or (" | " .. tostring(extra))))
 end
 local function joined() return table.concat(calls, ",") end
--- Targeted PT1 3.3 checks: luajit tests/pose.lua mode. No old wheel rerun.
+-- Mode selection, directed transitions and cancellations: luajit tests/pose.lua mode.
 if arg and arg[1] == "mode" then
     local cat = setmetatable({}, {__index=_G})
     setfenv(assert(loadfile("gamedata/scripts/trio_pose_catalog.script")), cat)()
@@ -91,14 +91,14 @@ if arg and arg[1] == "mode" then
     trio_actions_sync = {begin=function() end,finish=function(_,interrupted) S.interrupted=interrupted end}
     local function advance(ms) S.now=S.now+ms; cb.actor_on_update() end
     local function settle()
-        for i=1,2 do if phase()=="enter" then advance(20000) end end
+        for i=1,4 do if phase()=="enter" or phase()=="change" then advance(20000) end end
     end
     local random, draws = math.random, 0
     local chosen, expected_pool = 1, 12
     math.random=function(n) draws=draws+1; assert(n==expected_pool,"exact uniform pool"); return chosen end
     local seen={}
     for _,mode in ipairs({"sit","stand"}) do
-        expected_pool=mode=="sit" and 12 or 3
+        expected_pool=mode=="sit" and 12 or 4
         for index=1,expected_pool do
             reset(); chosen=index
             local before=draws
@@ -112,24 +112,37 @@ if arg and arg[1] == "mode" then
         end
     end
     local total=0;for _ in pairs(seen) do total=total+1 end
-    check("all twelve seated and three standing reachable",total==15)
+    check("all twelve seated and four standing reachable",total==16)
     reset(); select_pose("sit_2_idle_0"); settle()
     local before=#calls
-    check("seated change immediate",select_pose("sit_1_idle_3") and ground_idle() and current_pose_id()=="sit_1_idle_3")
-    check("seated replaces exact idle without exit or camera",#calls==before+2 and calls[before+1]=="local:sit_1_idle_3" and calls[before+2]=="anim:sit_1_idle_3:1.6")
-    check("dependent action whitelist",table.concat(action_ids(),",")=="bread,guitar" and not play_action("vodka"))
+    check("direct change follows NPC bridge",select_pose("sit_1_idle_3") and phase()=="change"
+        and S.local_clip=="sit_idle_2_to_sit_idle_1" and #calls==before+2)
+    check("no action or parallel change mid-bridge",not actions_ready() and not play_action("guitar") and not select_pose("sit_0_idle_0"))
+    advance(1033)
+    check("entire bridge accepted before idle",phase()=="change")
+    advance(1)
+    check("exact destination sent after bridge",ground_idle() and current_pose_id()=="sit_1_idle_3"
+        and #calls==before+4 and calls[before+3]=="local:sit_1_idle_3" and calls[before+4]=="anim:sit_1_idle_3:1.6")
     check("action starts before pose change",play_action("guitar") and phase()=="action")
-    check("action cleanup and standing switch",select_pose("idle_0_idle_2") and ground_idle() and S.action_stops==1 and S.interrupted and S.local_clip=="idle_0_idle_2")
+    check("standing switch blocked until guitar returned",not select_pose("idle_0_idle_2") and phase()=="action")
+    advance(1001)
+    check("standing uses the direct rise after action",select_pose("idle_0_idle_2") and phase()=="change"
+        and S.action_stops==1 and S.local_clip=="sit_1_to_idle_0")
+    settle()
+    check("standing switch complete",ground_idle() and S.local_clip=="idle_0_idle_2")
     check("standing compatible variant",play_action("smoke") and S.variant=="standing")
     check("standing smoke remains visible without stacking",current_action_id()=="smoke"
-        and table.concat(action_ids(true),",")=="smoke" and not play_action("smoke"))
-    check("standing change ends action",select_pose("drunk_idle_0") and ground_idle() and #action_ids()==0 and S.action_stops==2)
-    S.reject_clip="sit_0_idle_0"
-    check("failed local switch keeps old pose",not select_pose("sit_0_idle_0") and current_pose_id()=="drunk_idle_0" and ground_idle() and S.local_clip=="drunk_idle_0")
+        and table.concat(action_ids(true),",")=="smoke,radio,laugh,wave,refuse,face" and not play_action("smoke"))
+    check("no mid-action pose replacement",not select_pose("drunk_idle_0") and phase()=="action")
+    advance(1001)
+    check("standing change after action",select_pose("drunk_idle_0") and ground_idle() and #action_ids()==0 and S.action_stops==2)
+    check("no automatic path through another stance",not select_pose("sit_0_idle_0") and select_pose("idle_0_idle_2"))
+    S.reject_clip="idle_0_to_sit_0"
+    check("failed local switch keeps old pose",not select_pose("sit_0_idle_0") and current_pose_id()=="idle_0_idle_2" and ground_idle() and S.local_clip=="idle_0_idle_2")
     S.reject_clip=nil
     local send=facade.SendPeerAnim
-    facade.SendPeerAnim=function(self,clip,d) if clip=="sit_0_idle_0" then error("peer refusal") end;return send(self,clip,d) end
-    check("failed peer switch restores old exact idle",not select_pose("sit_0_idle_0") and current_pose_id()=="drunk_idle_0" and S.local_clip=="drunk_idle_0")
+    facade.SendPeerAnim=function(self,clip,d) if clip=="idle_0_to_sit_0" then error("peer refusal") end;return send(self,clip,d) end
+    check("failed peer switch restores old exact idle",not select_pose("sit_0_idle_0") and current_pose_id()=="idle_0_idle_2" and S.local_clip=="idle_0_idle_2")
     facade.SendPeerAnim=send
     for _,block in ipairs({"ui","moving","wounded","offline"}) do
         if block=="ui" then _GUIs={foreign=true} elseif block=="moving" then S.mstate=1 elseif block=="wounded" then S.wounded=true else S.session=false end
@@ -137,19 +150,70 @@ if arg and arg[1] == "mode" then
         check("refuse switch "..block,not select_pose("sit_0_idle_0") and current_pose_id()==old and #calls==count)
         _GUIs=nil;S.mstate=0;S.wounded=false;S.session=true
     end
-    check("cross mode switch seated",select_pose("sit_0_idle_0") and ground_idle())
+    check("cross mode switch seated",select_pose("sit_0_idle_0") and phase()=="change");settle()
     stop("command");advance(1000)
     check("exit uses new family's rise and restores view",not is_posed() and S.cam==0 and joined():find("anim:sit_0_to_idle_0:0.7",1,true))
+    for i=0,2 do
+        local from="sit_"..i.."_idle_1"
+        for j=0,2 do
+            reset();select_pose(from);settle()
+            local dest="sit_"..j.."_idle_2"
+            local name="sit_idle_"..i.."_to_sit_idle_"..j
+            check("select transition "..name,select_pose(dest))
+            if i~=j then
+                check("native direction "..name,phase()=="change" and S.local_clip==name
+                    and calls[#calls]:find("anim:"..name..":",1,true))
+            end
+            settle()
+            check("arrive "..dest,ground_idle() and S.local_clip==dest)
+            stop("cancel")
+        end
+        reset();select_pose(from);settle()
+        local down=i==1 and "sit_idle_1_to_sleep_0" or "sit_"..i.."_to_sleep_0"
+        local up=i==1 and "sleep_0_to_sit_idle_1" or "sleep_0_to_sit_"..i
+        check("lie down from "..from,select_pose("sleep_idle_0") and S.local_clip==down)
+        settle()
+        check("return to "..from,select_pose(from) and S.local_clip==up)
+        settle(); check("back in original idle",ground_idle() and current_pose_id()==from); stop("cancel")
+    end
     for _,spec in ipairs(cat.list("rest")) do
         reset();select_pose("sit_2_idle_0");settle()
-        check("rest selected manually "..spec.id,select_pose(spec.id) and phase()=="exit")
-        advance(20000);settle()
-        check("rest native entry retained "..spec.id,current_pose_id()==spec.id and ground_idle() and joined():find("anim:"..spec.enter..":",1,true))
-        check("rest back to seated queues native exit "..spec.id,select_pose("sit_1_idle_0") and phase()=="exit")
-        advance(20000);if phase()=="exit" then advance(20000) end;settle()
+        check("rest selected manually "..spec.id,select_pose(spec.id) and phase()==(spec.lounge and "idle" or "change"))
+        settle()
+        check("rest entry retained "..spec.id,current_pose_id()==spec.id and ground_idle() and S.local_clip==spec.id)
+        if spec.doze then
+            check("dozing can only return to raised knees",not select_pose("sit_1_idle_0") and not select_pose("sleep_idle_0"))
+            check("leave doze",select_pose("sit_2_idle_0"));settle()
+        end
+        check("rest back to seated "..spec.id,select_pose("sit_1_idle_0"))
+        settle()
         check("rest returns seated "..spec.id,current_pose_id()=="sit_1_idle_0" and ground_idle())
-        check("rest return can stand "..spec.id,select_pose("idle_0_idle_4") and ground_idle())
-        stop("cancel")
+        check("rest return can stand "..spec.id,select_pose("idle_0_idle_4") and phase()=="change")
+        settle(); stop("cancel")
+    end
+    reset();select_pose("sit_1_idle_0");settle();select_pose("sit_0_idle_0")
+    check("command during motion waits for arrival",stop("command") and phase()=="change")
+    advance(2000);check("stand from correct seat",phase()=="exit" and joined():find("anim:sit_0_to_idle_0:0.7",1,true))
+    advance(750);check("no stale pose after exit",not is_posed())
+    reset();select_pose("sit_0_idle_0");settle();select_pose("sit_1_idle_3")
+    S.mstate=1;advance(10)
+    check("movement releases changing clip",not is_posed() and joined():find("anim:sit_idle_0_to_sit_idle_1:0",1,true))
+    reset();select_pose("sit_2_idle_0");settle();select_pose("sit_1_idle_3")
+    S.reject_clip="sit_1_idle_3";advance(1100)
+    check("unavailable landing returns to source",current_pose_id()=="sit_2_idle_0" and S.local_clip=="sit_2_idle_0" and ground_idle())
+    stop("cancel")
+    reset();select_pose("sit_0_idle_0");settle()
+    check("no automatic reseating for doze, guitar or exercises",not select_pose("sleep_idle_2")
+        and not play_action("guitar") and not select_pose("prisyad"))
+    stop("cancel")
+    for _,p in ipairs(cat.list("exercise")) do
+        reset();check("start "..p.id,select_pose(p.id));settle()
+        local loops=#calls
+        advance(1900);advance(1900)
+        check("exercise repeats in place "..p.id,S.local_clip==p.id and #calls>=loops+2 and #action_ids()==0)
+        check("leave waits for current repetition",stop("command") and is_posed());advance(1900)
+        if p.exit then check("native recovery "..p.exit,phase()=="exit");advance(3000) end
+        check("exercise stopped "..p.id,not is_posed())
     end
     reset();local released=0;start("furniture",{idle="chair",idle_sec=2},function() released=released+1 end)
     local n=draws
@@ -424,7 +488,11 @@ local catalogue = {
     second={idle="rest2",idle_sec=4,exit="out",exit_sec=.5,actions={"vodka"},action_variants={vodka="stand"},focus_height=1.35},
 }
 catalogue.sit_2_idle_0 = catalogue.first
-trio_pose_catalog={get=function(id) return catalogue[id] end}
+trio_pose_catalog={get=function(id) return catalogue[id] end,
+    transition=function(source,dest)
+        if source=="first" and dest=="second" then return {{clip="out",seconds=.5}} end
+        if source=="noexit" and dest=="second" then return {} end
+    end}
 trio_actions_motion={list=function(variant)
     if variant=="chair" then return {"bread","vodka","guitar"} end
     return {"smoke","vodka","guitar"}
@@ -477,10 +545,10 @@ check("selected action whitelist", ground_idle() and table.concat(action_ids(),"
 check("direct action cannot bypass whitelist", not play_action("guitar") and not S.chosen)
 cb.on_before_mouse_move(300,0,false,{}); cb.actor_on_update()
 S.input_h,S.input_p=S.rot.x,S.rot.y -- device still reports the rendered orbit this frame
-check("valid second pose queues shared exit", select_pose("second") and phase()=="exit")
+check("direct change never queues a second pose", select_pose("second") and phase()=="change")
 S.now=S.now+501; cb.actor_on_update()
 check("second pose enters after real exit", ground_idle() and table.concat(action_ids(),",")=="vodka")
-check("pose change preserves original view despite stale rendered device", S.rot.x==0.73 and S.direction_yaw==-0.73)
+check("pose change preserves adjusted orbit and original body heading", S.rot.x==S.input_h and S.direction_yaw==-0.73)
 check("standing focus height applied", S.eye and S.eye.y > 1.35)
 check("allowed action carries variant", play_action("vodka") and S.chosen=="vodka" and S.variant=="stand")
 check("busy action cannot be replaced by picker", not select_pose("first") and phase()=="action")
@@ -494,7 +562,10 @@ for _, cancel in ipairs({"move","hit","wounded","gui","destroy"}) do
     if cancel=="move" then S.mstate=1 elseif cancel=="wounded" then S.wounded=true elseif cancel=="gui" then S.ui=true end
     if cancel=="destroy" then cb.actor_on_net_destroy() elseif cancel=="hit" then cb.actor_on_hit_callback(nil,.1) else cb.actor_on_update() end
     S.mstate,S.wounded,S.ui=0,false,false; S.now=S.now+600; cb.actor_on_update()
-    check("queued pose cancelled by "..cancel, not is_posed())
+    if cancel=="gui" then
+        check("a modal GUI cannot substitute another target",current_pose_id()=="second")
+        stop("cancel")
+    else check("direct change interrupted by "..cancel, not is_posed()) end
 end
 
 -- Switching a pose with no exit still keeps the first view, not device's orbit.

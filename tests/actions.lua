@@ -98,6 +98,14 @@ end})
 module("trio_pose_motion")
 local motion = module("trio_actions_motion")
 module("trio_actions_sync").on_game_start()
+local fire_lit, fire_calls, wet = false,0,false
+local fire_object={is_on=function()return fire_lit end}
+bind_campfire={campfires_all={},get_nearby_campfire=function()return fire_object end,
+    campfire_go_on=function(obj,cf)
+        fire_calls=fire_calls+1
+        if not wet then fire_lit=true end
+        return "unchanged",nil,42
+    end}
 local pose = module("trio_pose")
 pose.on_game_start()
 local checks=0
@@ -111,6 +119,12 @@ local function sit()
     check(pose.ground_idle() and cam==2,"seated")
 end
 local function legacy_checks()
+-- Exercise the old single-clip audio path explicitly, without exposing it
+-- as an unfiltered fallback when the production catalogue is unavailable.
+check(pose.start(),"no catalogue pose")
+advance(2400);check(#pose.action_ids()==0,"no implicit ground actions")
+pose.stop("cancel")
+trio_pose_catalog={get=function()local c=trio_pose_motion.clips();c.actions=motion.list();return c end}
 check(not pose.play_action("guitar"), "standing")
 check(pose.start("furniture",{idle="seat",idle_sec=4}) and not pose.play_action("bread"), "furniture")
 pose.stop("cancel")
@@ -234,8 +248,9 @@ local before=#events
 trio_actions_sync.finish(motion.choose("smoke"),false)
 check(#events==before,"silent action has no audio stop packet")
 local standing = motion.choose("smoke", nil, "standing")
-check(standing and standing.clip=="stoya_kurit_2" and standing.duration==1261/30*1000
-    and standing.item=="sigaret_for_nps" and standing.sound=="", "standing smoke keeps matching prop and silent NPC sound")
+check(standing and #standing.phases==5 and standing.clip=="stoya_kurit_in1"
+    and standing.phases[3].clip=="stoya_kurit_2" and standing.phases[3].duration==1261/30*1000
+    and standing.phases[3].item=="sigaret_for_nps" and standing.sound=="", "standing smoke uses its own native draw, hold, return")
 check(motion.choose("smoke").clip=="item_3_attack_0", "legacy seated smoke preserved")
 for _,id in ipairs(motion.list()) do
     if id~="smoke" then check(not motion.choose(id,nil,"standing"), "standing rejects seated "..id) end
@@ -331,7 +346,7 @@ local function knee_checks()
     if arg and arg[1]=="--knee-loop" then
         reset(); enter_phase(3)
         local track=audio[#audio];local announced=#callback_events
-        fail_clip=names[3];advance(5367)
+        fail_clip="guitar_1";advance(5367)
         check(pose.ground_idle() and not prop and not track.played and #callback_events==announced,"loop clip refusal stops music and returns knee")
         fail_clip=false;advance(12000)
         check(pose.ground_idle(),"loop refusal cannot advance to a later phase")
@@ -344,7 +359,7 @@ local function knee_checks()
             and p.item==((i>=2 and i<=4) and "guitar_a" or "")
             and p.loop==(i==3) and (p.sound~="")== (i==3), "native phase contract "..i)
     end
-    check(not motion.choose("vodka",nil,"sit_knee") and not motion.choose("guitar",nil,"standing"), "variant compatibility remains explicit")
+    check(not motion.choose("sausage",nil,"sit_knee") and not motion.choose("guitar",nil,"standing"), "variant compatibility remains explicit")
     reset("sit_1_idle_3")
     local attached,removed=attachments,removals
     local heard,announced,net=#audio,#callback_events,#events
@@ -363,7 +378,7 @@ local function knee_checks()
     local callback=callback_events[#callback_events]
     receive(events[#events],"host")
     advance(5367)
-    check(clips[#clips]==names[3] and #audio==heard+2 and #callback_events==announced+2 and attachments==attached+1,"loop does not restart prop, track or callback")
+    check(clips[#clips]=="guitar_1" and packets[#packets].clip=="guitar_1" and #audio==heard+2 and #callback_events==announced+2 and attachments==attached+1,"loop does not restart prop, track or callback")
     advance(12000-5367+1)
     receive(events[#events],"host")
     check(clips[#clips]==names[4] and prop=="guitar_a" and not local_track.played and not remote.played and attachments==attached+1,"first holster retains same prop and stops both sounds")
@@ -388,11 +403,8 @@ local function knee_checks()
         check(not pose.is_posed() and not prop and not track.played,"forced cleanup "..reason)
     end
     reset(); enter_phase(1)
-    -- Unlike furniture, the free-pose panel can replace a drawing or
-    -- holstering action in place. Rest still needs an idle first.
-    check(not pose.select_pose("sleep_idle_0"),"rest blocked during draw")
-    check(pose.select_pose("sit_1_idle_2") and pose.ground_idle() and not prop
-        and clips[#clips]=="sit_1_idle_2","free variant change cancels draw")
+    check(not pose.select_pose("sleep_idle_0") and not pose.select_pose("sit_1_idle_2")
+        and pose.phase()=="action","switch blocked until the action returns")
     pose.toggle();advance(1201)
     check(pose.select_pose("sit_1_idle_2"),"variant switch possible after cancellation")
     advance(76/30*1000+1)
@@ -417,14 +429,13 @@ local function knee_checks()
     end
     reset(); enter_phase(3)
     local looping_track=audio[#audio];local announced=#callback_events
-    fail_clip=names[3];advance(5367)
+    fail_clip="guitar_1";advance(5367)
     check(pose.ground_idle() and not prop and not looping_track.played and #callback_events==announced,"loop clip refusal stops music and returns knee")
     fail_clip=false;advance(12000)
     check(pose.ground_idle(),"loop refusal cannot advance to a later phase")
     reset(); enter_phase(4)
     check(not pose.select_pose("sleep_idle_0"),"rest blocked during holster")
-    check(pose.select_pose("sit_1_idle_1") and pose.ground_idle() and not prop
-        and clips[#clips]=="sit_1_idle_1","free variant change releases prop during holster")
+    check(not pose.select_pose("sit_1_idle_1") and prop=="guitar_a","no direct switch during holster")
     pose.stop("cancel")
 end
 
@@ -463,10 +474,86 @@ local function chair_checks()
     expected_delay=0
 end
 
+local function ground_checks()
+    module("trio_pose_catalog")
+    expected_delay=0;session,actor_live,live,wounded,moving,peer_id=true,true,true,false,0,2
+    local function enter(id)
+        pose.stop("cancel");fire("actor_on_net_destroy")
+        check(pose.select_pose(id),"enter "..id)
+        if pose.phase()=="enter" then advance(3300) end
+        check(pose.ground_idle(),"idle "..id)
+    end
+    local function perform(id)
+        local source=pose.current_pose_id()
+        local before=#events
+        check(pose.play_action(id),"allowed "..id.." from "..source)
+        local seq={}
+        for i=1,12 do
+            if pose.phase()~="action" then break end
+            local packet=packets[#packets]
+            check(packet.clip==clips[#clips] and packet.item==prop,"local and peer agree on "..id)
+            check(not pose.play_action(id) and not pose.select_pose("sit_0_idle_0"),"no stacking "..id)
+            seq[#seq+1]=packet.clip
+            if #events>before then receive(events[#events],"7"); before=#events end
+            advance(math.ceil(packet.d*1000)+1)
+        end
+        check(not prop and pose.ground_idle() and pose.current_pose_id()==source,"returns to exact source "..id)
+        check(clips[#clips]==source and packets[#packets].clip==source,"restores both idles "..id)
+        return table.concat(seq,",")
+    end
+    for _,source in ipairs({"sit_0_idle_1","sit_1_idle_2","sit_2_idle_3","idle_0_idle_2","idle_0_idle_4"}) do
+        enter(source)
+        local ids=pose.action_ids()
+        for _,id in ipairs(ids) do
+            local seq=perform(id)
+            check(not seq:find("sit_idle_%d_to_sit_idle") and not seq:find("to_idle_0"),"no intermediate pose "..id)
+            if id=="radio" then check(seq:find("raciya_0_talk_0"),"radio talk") end
+            if id=="harmonica" then check(seq:find("sit_2_harmonica_1_0") and seq:find("harmonica_1_sit_2_1"),"harmonica draw and remove") end
+        end
+        for _,id in ipairs({"guitar","harmonica","smoke","pda","sausage","radio","roast_both","light_campfire"}) do
+            local allowed=false
+            for _,a in ipairs(ids) do if a==id then allowed=true end end
+            if not allowed then check(not pose.play_action(id),"forbid "..id.." from "..source) end
+        end
+    end
+    enter("idle_0_idle_2")
+    local one,two=perform("smoke"),perform("smoke")
+    check(one~=two and (one..two):find("stoya_kurit_1") and (one..two):find("stoya_kurit_2"),"alternate smoke")
+    check(not pose.play_action("flask"),"empty-handed drink is absent")
+    enter("sit_2_idle_0")
+    check(not motion.choose("harmonica","music\\harmonica_6","sit_ass"),"invalid harmonica sound rejected")
+    local a,b=perform("harmonica"),perform("harmonica")
+    check(a~=b,"alternate harmonica rests")
+    pose.stop("cancel")
+    local matches={section=function()return "matches" end}
+    local engine={__eq=function()error("campfire equality not bound")end}
+    setmetatable(fire_object,engine)
+    bind_campfire.campfires_all={
+        {object={},campfire=setmetatable({},engine)},
+        {object={position=function()error("position unavailable")end},campfire=fire_object},
+    }
+    for _,rain in ipairs({true,false}) do
+        wet,fire_lit=rain,false
+        local before=fire_calls
+        local first,second,third=bind_campfire.campfire_go_on(matches,rain and fire_object or nil)
+        check(first=="unchanged" and second==nil and third==42 and fire_calls==before+1,"preserve match result")
+        check(fire_lit~=rain and clips[#clips]=="uni_anim_in","match attempt even in rain")
+        advance(2450);check(clips[#clips]=="uni_anim_b" and not pose.ground_idle() and #pose.action_ids()==0,"one-shot with no menu")
+        advance(5400);check(clips[#clips]=="uni_anim_out","native ignition exit")
+        advance(2701);check(not pose.is_posed(),"return to prior mode")
+    end
+    bind_campfire.campfire_go_on(matches,fire_object)
+    check(not pose.is_posed(),"already lit does not replay")
+    fire_lit=false
+    bind_campfire.campfire_go_on({section=function()return "other" end},fire_object)
+    check(not pose.is_posed(),"unrelated item cannot start motion")
+end
+
 local mode=arg and arg[1]
+if mode=="--ground" then ground_checks();print("PASS "..checks.." direct ground and match checks");return end
 if mode=="--chair" then chair_checks();print("PASS "..checks.." chair checks");return end
 if mode~="--avatar-regression" and mode~="--knee" and mode~="--knee-loop" then legacy_checks() end
 if mode~="--knee" and mode~="--knee-loop" then avatar_regression() end
 if mode~="--avatar-regression" then knee_checks() end
-if not mode then chair_checks() end
+if not mode then chair_checks();ground_checks() end
 print("PASS "..checks.." action, cancellation, spatial and callback checks")

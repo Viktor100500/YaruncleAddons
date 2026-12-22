@@ -95,13 +95,13 @@ function available()
     return true
 end
 
-local function play(name)
+local function play(name, blend_compatible)
     local actor = db and db.actor
     if not actor then return false, "no actor" end
     -- These NPC cycles own every partition. Fading previous partitions can
     -- mix a weapon torso into the next action while its legs have switched.
-    -- Blend only a repeat of the very same loop.
-    local mix = loc ~= nil and loc.name == name
+    -- Only blend within the same full-body stance or instrument performance.
+    local mix = loc ~= nil and (loc.name == name or blend_compatible==true)
     local ok, err = pcall(function() actor:play_cycle(name, mix) end)
     if not ok then return false, tostring(err) end
     return true
@@ -109,12 +109,12 @@ end
 
 -- Start a clip on the local body. phase: "enter" | "idle" | "exit"; nil starts at "enter"
 -- (c.enter is optional and falls back to idle). Returns true, or false + reason.
-function play_local(c, phase)
+function play_local(c, phase, blend_compatible)
     c = c or clips()
     phase = phase or (c.enter_before and "enter_before" or c.enter and "enter" or "idle")
     local name = c[phase]
     if not name then return false, "no clip for " .. tostring(phase) end
-    local ok, err = play(name)
+    local ok, err = play(name,blend_compatible and loc and loc.phase==phase)
     if not ok then return false, err end
     loc = { phase = phase, name = name, t0 = now_ms() }
     return true

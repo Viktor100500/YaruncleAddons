@@ -8,6 +8,7 @@ local categories_data = {
     {id="sit_ass", label="trio_pose_cat_sit_ass"},
     {id="standing", label="trio_pose_cat_standing"},
     {id="rest", label="trio_pose_cat_rest"},
+    {id="exercise", label="trio_pose_cat_exercise"},
 }
 local seated = {
     -- category, family, enter frames, exit frames, idle frames for variants 0..3
@@ -15,8 +16,21 @@ local seated = {
     {"sit_knee", 1, 76, 36, {201, 201, 241, 201}},
     {"sit_ass",  2, 71, 71, {301, 301, 301, 301}},
 }
-local action_ids = {"vodka", "sausage", "bread", "energy", "guitar", "smoke", "pda"}
-local poses = {}
+-- Every entry has its own direct draw and return from the current body.
+-- A route via another sitting position is never an action shortcut.
+local function seated_actions(seat)
+    local result={"vodka"}
+    if seat==2 then result[#result+1]="sausage" end
+    result[#result+1]="bread"
+    result[#result+1]="energy"
+    if seat==1 then result[#result+1]="guitar" end
+    if seat==2 then result[#result+1]="harmonica" end
+    for _,id in ipairs({"beer","mineral","roast_bread","roast_sausage","roast_both"}) do
+        result[#result+1]=id
+    end
+    return result
+end
+local poses, by_id = {}, {}
 local function clone(value)
     if type(value) ~= "table" then return value end
     local result = {}
@@ -30,17 +44,17 @@ local function add(id, category, frames, extra)
         focus_height=.5, omf="actors\\stalker_scripts_animation.omf",
     }
     for k, v in pairs(extra or {}) do pose[k] = v end
+    for _,action in ipairs(pose.actions) do pose.action_variants[action]=category end
     poses[#poses+1] = pose
+    by_id[id] = pose
 end
 for _, family in ipairs(seated) do
     for variant, frames in ipairs(family[5]) do
         add("sit_"..family[2].."_idle_"..(variant-1), family[1], frames, {
+            seat=family[2],
             enter="idle_0_to_sit_"..family[2], enter_sec=family[3]/30,
             exit="sit_"..family[2].."_to_idle_0", exit_sec=family[4]/30,
-            -- xr_campfire_point -> sit_ass_eat_bread uses sit_knee's
-            -- item_2_attack_0; play_guitar uses the native four-transition chain.
-            actions=family[2]==2 and clone(action_ids) or family[2]==1 and {"bread", "guitar"} or {},
-            action_variants=family[2]==1 and {guitar="sit_knee"} or {},
+            actions=seated_actions(family[2]),
         })
     end
 end
@@ -48,24 +62,30 @@ end
 -- _0/_1 are torso-only (part 1), not safe full-body poses.
 for _, variant in ipairs({{2,500}, {4,657}}) do
     add("idle_0_idle_"..variant[1], "standing", variant[2], {
-        focus_height=1.05, actions={"smoke"}, action_variants={smoke="standing"},
+        focus_height=1.05, upright=true,
+        actions={"smoke","radio","laugh","wave","refuse","face"},
     })
 end
 -- state_lib.drunk_stand: a stationary full-body sway, no support or intoxication.
 add("drunk_idle_0", "standing", 91, {
     focus_height=1.05, omf="actors\\stalker_animation.omf",
 })
+-- NPC fold_arms is a stationary, unarmed full-body loop.
+add("cut_scene_idle_0", "standing", 201, {focus_height=1.05})
 -- No intoxication callback or prop. Neighbouring sit2 transitions need visual
 -- review: hip changes by (-.159,-.066,-.015)m to this seated rest clip.
-add("drink_idle_9", "rest", 204, {
-    enter="idle_0_to_sit_2", enter_sec=71/30,
-    exit="sit_2_to_idle_0", exit_sec=71/30,
-    omf="actors\\stalker_animation.omf",
-})
+for _,id in ipairs({"drink_idle_9","drink_idle_8"}) do
+    add(id, "rest", 204, {
+        lounge=true, enter="idle_0_to_sit_2", enter_sec=71/30,
+        exit="sit_2_to_idle_0", exit_sec=71/30,
+        omf="actors\\stalker_animation.omf",
+    })
+end
 -- NPC sleeping uses two stages in each direction. Never invoke actual sleep.
 -- sleep_idle_1 has byte-identical motion to _0.
 for _, id in ipairs({"sleep_idle_0"}) do
     add(id, "rest", 61, {
+        side=true,
         enter_before="idle_0_to_sit_0", enter_before_sec=51/30,
         enter="sit_to_sleep_0", enter_sec=111/30,
         exit="sleep_to_sit_0", exit_sec=121/30,
@@ -76,12 +96,83 @@ end
 -- Seated dozing: distinct full-body cycles sharing sit2 root and transitions.
 for _, id in ipairs({"sleep_idle_2", "sleep_idle_3"}) do
     add(id, "rest", 101, {
+        seat=2, doze=true,
         enter_before="idle_0_to_sit_2", enter_before_sec=71/30,
         enter="sit_2_to_sleep_2", enter_sec=351/30,
         exit="sleep_2_to_sit_2", exit_sec=301/30,
         exit_after="sit_2_to_idle_0", exit_after_sec=71/30,
     })
 end
+-- The two push-up sequences differ in where the body ends up relative to the feet.
+local exercise_omf="actors\\stalker_animation.omf"
+add("prisyad", "exercise", 49, {omf=exercise_omf,focus_height=.76})
+add("otzhim", "exercise", 54, {
+    omf=exercise_omf, focus_height=.4, forward=1,
+    enter="otzhim_in", enter_sec=37/30, exit="otzhim_out", exit_sec=52/30,
+})
+add("otzimani_2_idle", "exercise", 53, {
+    omf=exercise_omf, focus_height=.4,
+    enter="otzimani_2_in", enter_sec=63/30, exit="otzimani_2_out", exit_sec=63/30,
+})
+
+-- Transitions in stalker_scripts_animation.omf are directional. In particular
+-- the knee/side pair uses "sit_idle_1", and the reverse has a different length.
+local seat_frames = { [0]={[1]=61,[2]=71}, [1]={[0]=46,[2]=31}, [2]={[0]=71,[1]=31} }
+local to_side = {[0]="sit_0_to_sleep_0", "sit_idle_1_to_sleep_0", "sit_2_to_sleep_0"}
+local from_side = {[0]="sleep_0_to_sit_0", "sleep_0_to_sit_idle_1", "sleep_0_to_sit_2"}
+local from_side_frames = {[0]=121,81,111}
+
+-- A pose change is independent of the action whitelist. Resolve both ends
+-- from the catalogue so a UI id can never supply an arbitrary clip.
+function transition(source_id, target_id)
+    local a,b = by_id[source_id],by_id[target_id]
+    if not a or not b then return nil end
+    local steps = {}
+    local function step(clip,seconds)
+        if clip then steps[#steps+1]={clip=clip,seconds=seconds} end
+    end
+    if a.id==b.id or (a.doze and b.doze) then return steps end
+    -- Only these two seated rests may cut directly without a matching bridge.
+    if a.lounge or b.lounge then
+        if (a.seat or a.side or a.lounge) and (b.seat or b.side or b.lounge) then return steps end
+        return nil
+    elseif a.doze or b.doze then
+        if a.doze and b.seat==2 then step(a.exit,a.exit_sec)
+        elseif b.doze and a.seat==2 then step(b.enter,b.enter_sec)
+        else return nil end
+    elseif a.side and b.seat then
+        step(from_side[b.seat],from_side_frames[b.seat]/30)
+    elseif a.seat and b.side then
+        step(to_side[a.seat],111/30)
+    elseif a.seat and b.seat then
+        if a.seat~=b.seat then
+            step("sit_idle_"..a.seat.."_to_sit_idle_"..b.seat,seat_frames[a.seat][b.seat]/30)
+        end
+    elseif a.category=="standing" and b.category=="standing" then
+        -- Standing idles share the same full-body stance.
+        return steps
+    elseif a.upright and (b.seat or b.category=="exercise") then
+        step(b.enter,b.enter_sec)
+    elseif b.upright and (a.seat or a.category=="exercise") then
+        step(a.exit,a.exit_sec)
+    else
+        return nil
+    end
+    return steps
+end
+function reachable(source_id, target_id)
+    return source_id==nil and by_id[target_id]~=nil or transition(source_id,target_id)~=nil
+end
+
+function choices(category, source_id)
+    local result={}
+    for _,pose in ipairs(poses) do
+        if (category==pose.category or category=="seated" and pose.seat and not pose.doze)
+           and reachable(source_id,pose.id) then result[#result+1]=clone(pose) end
+    end
+    return result
+end
+
 local exclusions = {
     {group="idle_0_idle_0/1", reason="torso_only_part1"},
     {group="sleep_idle_1", reason="identical_motion_to_sleep_idle_0"},
@@ -91,7 +182,7 @@ local exclusions = {
     {group="anm_korta", reason="missing_active_clip"},
     {group="armed_wounded_work_movement", reason="not_peaceful_free_rest"},
     {group="duplicate_active_cycles", reason="identical_motion_payload"},
-    {group="harmonica", reason="disabled_active_npc_action"},
+    {group="seated_smoke_pda", reason="no_matching_direct_leg_transition"},
 }
 function categories() return clone(categories_data) end
 function list(category)
@@ -102,7 +193,6 @@ function list(category)
     return result
 end
 function get(id)
-    for _, pose in ipairs(poses) do if pose.id == id then return clone(pose) end end
-    return nil
+    return clone(by_id[id])
 end
 function excluded() return clone(exclusions) end
