@@ -45,9 +45,51 @@ FACES = {
 HELMETS = {
     'sphere': ('stalker_soldier/stalker_soldier_4', ('helm_battle', 'helm_spartan')),
     'sphere08': ('stalker_soldier/3_2', ('helm_tactic', 'helm_metro')),
-    'steel': ('stalker_nebo/stalker_nebo2a', ('helm_hardhat', 'helm_hardhat_snag', 'helm_ach7', 'helm_ach7ex')),
-    'pbf': ('stalker_neutral/stalker_neutral_2', ('helm_respirator',)),
+    'steel': ('stalker_nebo/stalker_nebo2a', ('helm_hardhat', 'helm_hardhat_snag')),
+    'pbf': ('stalker_neutral/stalker_neutral_2', ('helm_respirator', 'helm_respirator_old')),
+    'gp5': ('stalker_neutral/stalker_neutral2c_gp5', ('helm_respirator_gp5',)),
+    'ppm88': ('stalker_neutral/stalker_neutral2c_ppm', ('helm_ppm88',)),
+    'm40': ('stalker_monolith/stalker_monolith_2_helm_m40', ('helm_m40',)),
+    'm50': ('stalker_freedom/stalker_freedom1a_with_m50', ('helm_m50',)),
+    'ssp99': ('stalker_ecologist/stalker_ecolog', ('helm_protective',)),
+    'gp10': ('stalker_neutral/stalker_neutral_dynamic_lc_battle_helm_gp10', ('helm_ranger',)),
+    'exo': ('stalker_freedom/stalker_freedom_1_tactic_exo_mask', ('helm_exo',)),
+    'ach7': ('stalker_freedom/stalker_freedom_berill_ach7', ('helm_ach7', 'helm_ach7ex')),
+    'resp': ('stalker_monolith/2_respirator', ('helm_resp',)),
+    'bala': ('stalker_neutral/stalker_neutral2b_mask', ('helm_rp_bala',)),
+    'clothmask': (FACES['f07'][1], ('helm_cloth_mask',)),
+    'bandana': (FACES['f07'][1], ('helm_bandana',)),
 }
+
+
+# New donors have an explicit material allowlist. In particular, a gas mask must
+# not bring its donor's hood, helmet or shoulder material onto every outfit.
+HELMET_PARTS = {
+    'gp5': ('act\\variation mod\\act_neutral\\gas_mask_glass', 'act\\variation mod\\act_neutral\\gp5a'),
+    'ppm88': ('act\\mask_briz\\mask_briz', 'act\\mask_briz\\mask_briz_glass'),
+    'm40': ('act\\act_face_mask_03', 'act\\act_stalker_merc_2', 'act\\act_stalker_head_glass'),
+    'm50': ('act\\act_stalker_freedom_lc_2', 'act\\act_head3'),
+    'ach7': ('act\\helmet_ach\\helmet_ach_freedom', 'act\\helmet_ach\\helmet_ach',
+             'act\\dev4\\t_military_gasmask2_color_skin1', 'act\\act_stalker_head_glass_02_alt'),
+    'gp10': ('act\\duty\\duty_glass', 'act\\duty\\duty_gasmask_2'),
+    'resp': ('act\\act_face_mask_04',),
+    'bala': ('act\\act_face_mask_01',),
+}
+# These materials contain a complete, already masked head, not replaceable skin.
+MASKED_HEADS = {'m40', 'resp', 'bala'}
+# Item visuals reuse meshes across these variants; the actor donor is an analogue
+# rather than a claim of an exact standalone item-to-NPC mesh correspondence.
+HELMET_ANALOGUES = {
+    'helm_cloth_mask': 'Fitted fabric analogue from actor face geometry; not exact item mesh',
+    'helm_bandana': 'Separate triangular fabric bandana shaped from actor face; visual analogue of shared cloth_mask item',
+    'helm_spartan': 'sphere-family actor; item shares helm_battle visual',
+    'helm_metro': 'tactical actor; item shares helm_tactic visual',
+    'helm_ach7ex': 'ACH-7 actor set, no separately verified ACH-7EX actor mesh',
+    'helm_respirator_old': 'PBF actor mask; worn Monolith item variant',
+    'helm_rp_bala': 'cloth-covered actor head; generic balaclava analogue',
+    'helm_exo': 'actor tactical exoskeleton mask and helmet assembly',
+}
+UNAVAILABLE_HELMETS = {}
 
 
 class Source:
@@ -80,15 +122,31 @@ def head_parts(source, open_faced):
         parts = [p for p in model.parts if p.texture.lower() == 'act\\' + texture]
         assert parts, 'no %s in %s' % (texture, visual)
         result.append((ident, parts, model))
+    sections = [s for _, values in HELMETS.values() for s in values]
+    assert len(sections) == len(set(sections)), 'duplicate helmet section'
     for ident, (visual, _) in HELMETS.items():
+        assert ident.isascii() and ident.isalnum(), 'head id must match runtime protocol'
         model = ogf.Model(source.find('actors/' + visual))
+        if ident in ('clothmask', 'bandana'):
+            from helmet_cloth import fabric_part
+            result.append((ident, [fabric_part(model, ident)], model))
+            open_faced.add(ident)
+            continue
         parts = []
+        allowed = HELMET_PARTS.get(ident)
+        face_present = any(is_face(p) for p in model.parts)
         for part in model.parts:
+            material = part.texture.lower().replace('/', '\\')
+            if allowed is not None and material not in allowed:
+                continue
             part.keep(lambda t: model.head_share(part, t) > 0.5)
-            if part.triangles and not is_face(part):
+            if part.triangles and (ident in MASKED_HEADS or not is_face(part)):
                 parts.append(part)
-        if any(is_face(p) for p in ogf.Model(source.find('actors/' + visual)).parts):
-            open_faced.add(ident)  # the donor's face shows, so the player's face goes under it
+        assert parts and all(p.vertices and p.triangles for p in parts), 'empty helmet donor: ' + ident
+        if allowed is not None:
+            assert set(allowed) == {p.texture.lower().replace('/', '\\') for p in parts}, 'missing donor material: ' + ident
+        if ident == 'm50' or (face_present and ident not in MASKED_HEADS):
+            open_faced.add(ident)
         result.append((ident, parts, model))
     return result
 

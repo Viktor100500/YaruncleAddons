@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import build_heads as heads
+import helmet_inventory
 import package
 
 
@@ -131,7 +132,10 @@ def main():
     p.add_argument('--wine', help='Wine executable when using converter.exe on Unix')
     p.add_argument('--winepath', default='winepath', help='winepath from the same Wine prefix')
     p.add_argument('--expected-models', type=int, default=201)
-    p.add_argument('--expected-heads', type=int, default=25)
+    p.add_argument('--expected-heads', type=int, help='optional reviewed exact count; the donor catalog sets the default')
+    p.add_argument('--extracted-configs', action='append', default=[], type=Path, help='pre-extracted root containing configs/')
+    p.add_argument('--lua-runner', nargs='+', help='LuaJIT command, e.g. luajit; required for full combination validation')
+    p.add_argument('--allow-unavailable', action='append', default=[], help='explicit exact section exclusion; generates partial coverage report')
     p.add_argument('--expected-list', type=Path, help='optional reviewed exact actor_visual list')
     p.add_argument('--version', default='0.2.0')
     args = p.parse_args()
@@ -140,6 +144,7 @@ def main():
     args.work.mkdir(parents=True)
     report = {'complete': False, 'missing': [], 'sources': {}, 'errors': []}
     source = Sources(args.mo2, args.profile, args.base, args.extracted)
+    source.config_roots.extend(args.extracted_configs)
     try:
         if (args.db or args.configs_db) and not args.converter:
             raise ValueError('Archive inputs require --converter')
@@ -165,6 +170,27 @@ def main():
             report['absent'] = sorted(expected - set(wanted))
             if report['extra'] or report['absent']:
                 raise ValueError('Actor visual composition differs from --expected-list')
+        inventory = helmet_inventory.build_inventory(source)
+        if not inventory['outfits'] or not inventory['helmets'] or inventory['warnings']:
+            raise ValueError('Empty or unresolved equipment inventory: ' + repr(inventory['warnings']))
+        donors_by_section = {section: (ident, model) for ident, (model, sections) in heads.HELMETS.items() for section in sections}
+        for helmet in inventory['helmets']:
+            donor = donors_by_section.get(helmet['section'])
+            helmet.update(available=donor is not None, donor_id=donor[0] if donor else '', donor_model=donor[1] if donor else '', analogue=getattr(heads, 'HELMET_ANALOGUES', {}).get(helmet['section'], ''), unavailable_reason=getattr(heads, 'UNAVAILABLE_HELMETS', {}).get(helmet['section'], ''))
+        helmet_inventory.write_reports(inventory, args.work / 'inventory')
+        (args.work / 'inventory.json').write_text(json.dumps(inventory, indent=2, sort_keys=True) + '\n')
+        mapped = {s for _, sections in heads.HELMETS.values() for s in sections}
+        missing_helmets = sorted(h['section'] for h in inventory['helmets'] if h['section'] not in mapped)
+        if sorted(args.allow_unavailable) != missing_helmets:
+            raise ValueError('Wearable helmets without reviewed donors: ' + ', '.join(missing_helmets))
+        documented = getattr(heads, 'UNAVAILABLE_HELMETS', {})
+        if any(s not in documented for s in missing_helmets):
+            raise ValueError('Unreviewed missing donor sections')
+        report['unavailable_helmets'] = {s: documented[s] for s in missing_helmets}
+        report['donor_analogues'] = getattr(heads, 'HELMET_ANALOGUES', {})
+        report['coverage_complete'] = not missing_helmets
+        report['helmet_sections'] = sorted(mapped)
+        report['inventory_counts'] = {k: len(inventory[k]) for k in ('outfits', 'helmets', 'pairs')}
         donors = ['actors/' + v for _, v in heads.FACES.values()] + ['actors/' + v for v, _ in heads.HELMETS.values()]
         for visual in sorted(set(wanted + donors)):
             try:
@@ -175,7 +201,7 @@ def main():
             raise ValueError('Missing source models; supply --extracted or --db/--converter')
         opened = set()
         donor_heads = heads.head_parts(source, opened)
-        if len(donor_heads) != args.expected_heads:
+        if args.expected_heads is not None and len(donor_heads) != args.expected_heads:
             raise ValueError('Unexpected head count: ' + str(len(donor_heads)))
         output = args.work / 'gamedata'
         # Reuse the generator with exactly the preflighted inventory and resolver.
@@ -186,10 +212,30 @@ def main():
             heads.main()
         finally:
             heads.Source, sys.argv = old_source, old_argv
+        generated_catalog = (output / 'scripts/trio_head_data.script').read_text()
+        helmet_block = generated_catalog.split('\nhelmets = ', 1)[1].split('\nsuits = ', 1)[0]
+        generated_helmets = dict(re.findall(r'\["([^"]+)"\]="([^"]+)"', helmet_block))
+        expected_helmets = {section: donor[0] for section, donor in donors_by_section.items()}
+        if generated_helmets != expected_helmets:
+            raise ValueError('Generated helmet catalog differs from reviewed section-to-donor map')
+        generated_heads = [(i, int(n), f == 'true') for i, n, f in re.findall(r'\["id"\]="([A-Za-z0-9]+)",\["parts"\]=(\d+),\["face"\]=(true|false)', generated_catalog)]
+        if generated_heads != [(i, len(parts), i in opened) for i, parts, _ in donor_heads]:
+            raise ValueError('Generated head order/parts/face flags differ from real donors')
+        report['catalog_mapping_validation'] = 'passed'
         assets = package.local_heads(output)
         actual = len([n for n in assets if n.endswith('.ogf')])
         if actual != len(wanted):
             raise ValueError(f'Incomplete generation: {actual}/{len(wanted)}; no ZIP produced')
+        if not args.lua_runner:
+            raise ValueError('--lua-runner required to validate all real catalog combinations before packaging')
+        import os
+        fixture = args.work / 'inventory.lua'
+        runtime_inventory = {'outfits': [{'section': o['section'], 'actor_visual': o['actor_visual'], 'helmet_avaliable': o['allows_helmet']} for o in inventory['outfits']], 'pairs': inventory['pairs']}
+        fixture.write_text('return ' + heads.lua(runtime_inventory) + '\n')
+        subprocess.run(args.lua_runner + [str(Path(__file__).resolve().parents[1] / 'tests/head_catalog.lua')],
+            cwd=Path(__file__).resolve().parents[1], check=True,
+            env=dict(os.environ, HEAD_CATALOG=str(output / 'scripts/trio_head_data.script'), HEAD_INVENTORY=str(fixture)))
+        report['combination_validation'] = 'passed'
         package.package(args.version, output)
         report.update(complete=True, models=actual, heads=len(donor_heads))
     except Exception as error:

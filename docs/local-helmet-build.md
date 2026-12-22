@@ -17,7 +17,7 @@ supply a complete loose/unpacked configs/ base and optionally meshes/.
 ```sh
 python3 tools/build_local.py --mo2 "$MO2" --profile "$PROFILE" \
   --base "$BASE_GAMEDATA" --extracted "$EXTRACTED_ACTORS" \
-  --extracted "$EXTRACTED_MESHES" --work "$NEW_PRIVATE_OUTPUT" --version 0.2.0
+  --extracted "$EXTRACTED_MESHES" --work "$NEW_PRIVATE_OUTPUT" --version 0.2.0-rc.5 --lua-runner luajit
 ```
 
 Each extracted root contains meshes/actors/... . Stock Anomaly archives are
@@ -37,18 +37,19 @@ with the locally supplied supported converter and pass their roots explicitly.
 On this managed Mac all full generation/extraction must run through the single
 heavy slot: create a private shell script containing the above command, then from
 the orchestration v02 directory run
-`YA_MAC_TRY=1 python3 mac-heavy 7 helmet-run /absolute/build-script`.
+`YA_MAC_TRY=1 python3 mac-heavy 7 helmet-test /absolute/build-script`.
 Exit 75 means occupied: stop, do not poll or retry. No game launch is needed.
 
 The inventory is built afresh from every actor_visual assignment in the active
 overlaid config files (including base/inherited sections), never the old 155-model
 catalog. Paths are normalized and resolved case insensitively on Deck/Linux;
-ambiguous case names fail. Each requested outfit and all 25 donors must resolve.
+ambiguous case names fail. Each requested outfit and all reviewed donors must resolve.
 The Deck reference is 201 unique bodies with 25 head choices each (201 OGF files,
 not 5025); 189 were active, 12 came from archives. These source counts can vary
 with the installation. `actor_visuals.txt` records the exact sorted inventory;
 use `--expected-list` with a reviewed Deck list for strict composition equality.
-Defaults require 201 bodies and 25 choices. A different installation must review
+The default requires 201 bodies; the current reviewed donor map determines the head count.
+Use --expected-heads only to pin an independently reviewed exact count. A different installation must review
 the inventory before explicitly setting --expected-models; count alone cannot
 prove equality with the Deck set. Configs that retain obsolete assignments can
 produce an explicit count mismatch; investigate the input rather than hiding it.
@@ -83,7 +84,7 @@ python3 tools/build_local.py --mo2 "$MO2" --profile "YA 0.2.0 test" \
   --base "$ANOMALY/gamedata" --db "$ANOMALY/db/meshes" \
   --converter "$PRIVATE/converter.exe" --wine "$PRIVATE/wine-private" \
   --winepath "$PRIVATE/winepath-private" --work "$NEW_PRIVATE_OUTPUT" \
-  --version 0.2.0
+  --version 0.2.0-rc.5 --lua-runner luajit
 ```
 
 For CrossOver, copy converter.exe outside the installed bottle. Use a separate
@@ -104,3 +105,50 @@ exec /Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine \
 Run the build via the Mac heavy slot described above with a finite deadline.
 The resolver caches directory case lookups and resolved model paths for this
 single input snapshot, so repeated donor/body reads do not rescan every mod.
+
+The all-equipment build reads a fresh inherited LTX inventory from system.ltx,
+including active MO2 overrides and DLTX patches. inventory.json records playable
+equipment sections, service templates, restrictions and every outfit/helmet pair.
+Static eligibility does not establish loot availability or upgrade-time behavior.
+No game restrictions are changed: integrated-helmet outfits keep their own model.
+
+Each wearable helmet section must have an explicitly reviewed donor mapping.
+Missing sections abort by default. For a deliberately partial local test only,
+repeat --allow-unavailable SECTION for the exact full missing set; sources.json
+records coverage_complete=false and lists all exclusions. Unknown helmets retain
+the original outfit model; no missing helmet is silently replaced by a face.
+Donor analogues and limitations are documented in the generator mapping.
+
+--extracted-configs ROOT accepts an existing private archive extraction containing
+configs/ for fast repeat builds; --extracted ROOT supplies existing meshes/.
+Both remain lower priority than installed active mod files. Do not edit the inputs.
+
+--lua-runner luajit is required for full packaging. It runs tests/head_catalog.lua
+against the generated catalog and real inventory before writing a ZIP. The test
+checks key/apply, every permitted mapped pair, every face for open helmets, body
+part visibility, helmet removal, outfit removal and blocked combinations. Shader
+API stubs are not engine/animation/network acceptance. Existing tests/head.lua
+retain the protocol and avatar ownership regression checks.
+
+Use a separate version such as 0.2.0-rc.5: output is
+dist/0.2.0-rc.5-local/YaruncleAddons-0.2.0-rc.5-local.zip, a private test artifact.
+Do not overwrite a prior accepted archive or publish game resources.
+
+The source inventory may contain more actor_visual assignments than the playable
+equipment list: the reviewed GAMMA snapshot has 161 outfit sections using 155
+unique visuals, while all assignments yield 201 generated models (46 extras).
+The builder checks the generated section-to-donor map, head order, part counts
+and open-face flags independently against the Python donor extraction before
+packaging. Real-catalog Lua counters then verify rendering across the item pairs.
+
+Bandana and cloth-mask variants are fitted fabric adaptations on the actor
+skeleton, not exact transfers of the standalone item mesh. Their distinct fitted
+surfaces use the existing fabric texture; no game resource is embedded in Git.
+M50 always uses a full player face under the mask to preserve the back of the head.
+Manual visual acceptance must check fit over f07 for steel, exo, ACH-7, GP-10,
+M50, PPM-88 and both fabric adaptations, with posture changes and a remote peer.
+
+The first all-equipment Mac build reached its finite deadline (exit 124) before
+a complete rc.5 archive was verified. The previous 201-by-25 archive remains
+unchanged. Source/unit checks and donor previews do not establish complete ZIP
+or gameplay acceptance. Rerun the documented strict build in a fresh work folder.
