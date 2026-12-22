@@ -129,8 +129,9 @@ end
 local art=rects('trio_bench_tabs.xml')
 local nav={service=rects('trio_service.xml').nav,disassembly=rects('trio_bench_disassembly.xml').nav}
 local xml=io.open('gamedata/configs/ui/trio_bench_tabs.xml'):read('*a')
-for key,id in pairs({service='consumable',disassembly='misc'}) do
- check(xml:find('<'..key..'_icon [^>]->%s*<texture>ui_inGame2_btn_sort_'..id..'_t</texture>'),'white game glyph: '..key)
+for key,glyph in pairs({service='<texture x="432" y="1745" width="72" height="58">ui\\ui_actor_menu</texture>',
+ disassembly='<texture>ui_inGame2_btn_sort_misc_t</texture>'}) do
+ check(xml:find('<'..key..'_icon [^>]->%s*'..glyph),'white game glyph: '..key)
  local i,p=art[key..'_icon'],art[key]
  check(i.w==42.7 and i.h==39.9 and math.abs(i.x+i.w/2-(p.x+p.w/2))<.1 and math.abs(i.y+i.h/2-(p.y+p.h/2))<.1,'icon centred: '..key)
 end

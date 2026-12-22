@@ -13,9 +13,10 @@
   <disassembly_current x="534.4" y="20" width="118.5" height="33.7" stretch="1">
     <texture x="0" y="64" width="256" height="64">ui\trio_bench\trio_bench_tabs</texture>
   </disassembly_current>
-  <!-- Glyphs of the game's inventory sorter, centred on the pictures. -->
+  <!-- Glyphs of the game's inventory sorter, centred on the pictures. The drop goes
+       by file and place: GAMMA's Sorting Plus has no texture id for it. -->
   <service_icon x="473.9" y="16.9" width="42.7" height="39.9" stretch="1">
-    <texture>ui_inGame2_btn_sort_consumable_t</texture>
+    <texture x="432" y="1745" width="72" height="58">ui\ui_actor_menu</texture>
   </service_icon>
   <disassembly_icon x="572.3" y="16.9" width="42.7" height="39.9" stretch="1">
     <texture>ui_inGame2_btn_sort_misc_t</texture>
