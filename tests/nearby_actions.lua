@@ -48,10 +48,10 @@ local inv={_trio_nearby={selected=nil},bag_id={actor_bag=1,npc_bag=2}}
 function inv:On_Item_Exchange(from,to,o) sent[#sent+1]={from:id(),to:id(),o:id()} end
 local function finish(_,why) finished=finished+1; reason=why end
 local function allow() return true end
-local function begin(bag,ids,fn)
+local function begin(bag,ids,fn,bulk)
     local rows={}
     for _,id in ipairs(ids) do rows[#rows+1]={id=id,sec="bolt",box=10} end
-    return transfer.start(inv,source,bag,rows,fn or allow,finish)
+    return transfer.start(inv,source,bag,rows,fn or allow,finish,nil,bulk)
 end
 local function tick() now=now+100; transfer.poll() end
 local a,b=object(20,"bolt",0),object(21,"bolt",0)
@@ -84,6 +84,19 @@ begin("npc_bag",{20})
 check(sent[2][1]==10 and sent[2][2]==0 and sent[2][3]==20,"aggregate TAKE resolves real source and ID")
 a.owner=0; tick()
 check(#events==4 and events[4][1]=="actor_on_item_take_from_box" and not transfer.busy(),"confirmed TAKE once")
+function XrrIsHosted() return true end
+inv._trio_nearby.selected=10
+begin("actor_bag",{20},nil,true)
+check(transfer.bulk_pending(inv) and not transfer.bulk_pending({}),"only originating inventory waits for host PUT")
+check(begin("actor_bag",{20},nil,true)=="pending" and #sent==3,"no repeated bulk dispatch")
+a.owner=10;tick()
+check(not transfer.bulk_pending(inv),"host PUT unlocks on observed ownership")
+begin("npc_bag",{20},function() return false end,true)
+check(reason=="denied" and not transfer.bulk_pending(inv),"bulk veto leaves no lock")
+begin("npc_bag",{20},nil,true)
+check(transfer.bulk_pending(inv),"host TAKE waiting")
+now=now+30000;tick()
+check(not transfer.bulk_pending(inv) and reason=="stale","timeout releases lock")
 local cc={cell={{ID=20},{ID=21}},indx_sec={bolt={[20]=1,[21]=2}}}
 local owners={[20]=10,[21]=11,[22]=11}
 local c=object(22,"bolt",11)

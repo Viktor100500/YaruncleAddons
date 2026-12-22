@@ -7,6 +7,8 @@ local function native(file,class,names)
     for _,name in ipairs(names) do
         local first=assert(src:find("function "..class..":"..name.."(",1,true))
         local last=src:find("\nfunction ",first+1,true) or #src+1
+        -- AO 1.0.1 places a local helper immediately before FreeRoom.
+        if name=="FreeRoom" then first=src:find("local function is_row_used(",1,true) or first end
         assert(loadstring(src:sub(first,last-1)))()
     end
 end
@@ -45,7 +47,7 @@ local function fixture(stack)
     local function container(name)
         local cc=setmetatable({ID=name,owner=inv,cell={},indx_id={},indx_sec={medkit={}},
             hold={idx=false,tg=0,ico=icon()},hover={idx=false},disable_callback={},
-            can_select=true,grid={},scroll={GetCurrentScrollPos=function() return 120 end},
+            can_select=true,grid={},cols=1,rKind={row=1},row_end=0,scroll={GetCurrentScrollPos=function() return 120 end},
             shown=true,Print=noop}, {__index=UICellContainer})
         cc.Show=function(self,v) self.shown=v end
         cc.IsShown=function(self) return self.shown end
@@ -60,7 +62,7 @@ local function fixture(stack)
         ci.GetXML=function() return {} end
         ci.Check_TradeMode=function() return false end
         for _,name in ipairs({"Highlight","Print","Add_ProgressBar","Add_Attachements","Add_Counter","Add_Upgrade","Colorize"}) do ci[name]=noop end
-        cont.cell[idx]=ci;cont.indx_id[id]=idx;cont.indx_sec.medkit[id]=idx;cont.grid[idx]={[1]=false}
+        cont.cell[idx]=ci;cont.indx_id[id]=idx;cont.indx_sec.medkit[id]=idx;cont.grid[idx]={[1]=false};cont.row_end=math.max(idx,cont.row_end)
         for child in pairs(ci.childs) do cont.indx_id[child]=idx;cont.indx_sec.medkit[child]=idx end
     end
     cell(cc,1,101,stack and {[102]=1} or nil)

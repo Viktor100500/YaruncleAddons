@@ -47,6 +47,7 @@ inv.item_info={Update=function(self,obj,sec,flags)
 end,Reset=function(self) self.id=nil end}
 local ui=setmetatable({},{__index=_G})
 local fn=assert(loadfile(root..'/gamedata/scripts/trio_nearby_ui.script'));setfenv(fn,ui);fn()
+trio_nearby_transfer={bulk_pending=function(i) return i.bulk_active end}
 local selected={}
 ui.init(inv,function(id) selected[#selected+1]=id or 'all' end)
 local s=inv._trio_nearby_ui
@@ -68,6 +69,11 @@ s.combo.current=-1;inv.callbacks.trio_nearby_sources();assert(selected[2]=='all'
 s.combo.current=999;inv.callbacks.trio_nearby_sources();assert(#selected==2)
 assert(inv.player_putall.enabled and inv.npc_takeall.enabled and inv.npc_takeall.shown)
 assert(inv.npc_weight.text=='0 kg' and not inv.npc_weight_max.shown)
+inv.bulk_active=true;ui.pending(inv,true,false);ui.update(inv)
+s.combo.current=10;inv.callbacks.trio_nearby_sources()
+assert(not s.combo.enabled and #selected==2 and not inv.player_putall.enabled and not inv.npc_takeall.enabled)
+inv.bulk_active=nil;ui.pending(inv,false,false);ui.update(inv)
+assert(s.combo.enabled and inv.player_putall.enabled and inv.npc_takeall.enabled)
 -- Full weights come from snapshot even if search hides contents.
 ui.refresh(inv,snap,10,false)
 assert(inv.npc_weight.text=='24.5 kg' and inv.npc_weight_max.text=='(max 60 kg)')

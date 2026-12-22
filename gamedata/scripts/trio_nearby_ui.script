@@ -85,7 +85,7 @@ function init(inv,on_select)
     s.empty:Enable(false)
     inv:Register(s.combo,"trio_nearby_sources")
     inv:AddCallback("trio_nearby_sources",ui_events.LIST_ITEM_SELECT,function()
-        if not s.enabled or s.painting then return end
+        if not s.enabled or s.painting or trio_nearby_transfer.bulk_pending(inv) then return end
         local id = s.combo:CurrentID()
         if id == ALL then id = nil
         elseif not s.snap.by_id[id] then return end
@@ -103,6 +103,7 @@ local function paint(inv)
     end
     local source = s.selected and s.snap.by_id[s.selected]
     local all = not source
+    s.combo:Enable(not trio_nearby_transfer.bulk_pending(inv))
     inv.player_putall:Enable(not all and not s.pending)
     -- "All storage" is not a physical container and has no bulk-empty action.
     inv.npc_takeall:Enable(not all and not s.pending)

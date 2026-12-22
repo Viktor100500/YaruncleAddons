@@ -312,6 +312,9 @@ install_search=function()
         local old=api[name]
         api[name]=function(inv,bag,...)
             local s=inv and inv._trio_nearby
+            -- Expose the actual transfer lifetime to the common inventory gate
+            -- for both bags. A periodic background scan is not a bulk action.
+            if s and name=="pending" and trio_nearby_transfer.bulk_pending(inv) then return true end
             if not s or bag=="actor_bag" then return old(inv,bag,...) end
             local result
             if not bag then result=old(inv,"actor_bag",...) end

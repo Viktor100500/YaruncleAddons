@@ -247,17 +247,22 @@ local function advance(tx,now)
 end
 
 function busy() return active ~= nil end
+-- The common inventory UI can query this until the final ownership check.
+-- Do not lock another inventory or a single-item transfer.
+function bulk_pending(inv)
+    return active~=nil and active.bulk and inv~=nil and rawequal(active.inv,inv)
+end
 function detach(inv)
     if active and rawequal(active.inv,inv) then active.inv = nil end
 end
 
-function start(inv,source,bag,rows,allowed,finish,reason)
+function start(inv,source,bag,rows,allowed,finish,reason,bulk)
     if active then return "pending" end
     local side = role()
     if not source or not side or not db.actor then return "unavailable" end
     local s = inv._trio_nearby
     if bag == "actor_bag" and s.selected ~= source.id then return "choose" end
-    active = {inv=inv,box=source.id,section=source.section,access=source.access_id,stash=s.stash,
+    active = {inv=inv,bulk=bulk==true and side~="solo",box=source.id,section=source.section,access=source.access_id,stash=s.stash,
         actor=db.actor:id(),level=level.name(),role=side,put=bag=="actor_bag",bag=bag,bag_id=inv.bag_id[bag],
         rows=rows,index=1,waiting={},allowed=allowed,finish=finish,reason=reason}
     advance(active,time_continual())

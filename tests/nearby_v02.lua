@@ -4,6 +4,7 @@ local function module(name)
     local env=setmetatable({},{__index=_G})
     local f=assert(loadfile("gamedata/scripts/"..name..".script"));setfenv(f,env);f();_G[name]=env;return env
 end
+trio_nearby_transfer=module("trio_nearby_transfer")
 local checks=0
 local function check(ok,text) assert(ok,text);checks=checks+1;print("PASS "..text) end
 local world,clock={},0

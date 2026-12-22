@@ -255,7 +255,7 @@ local function send(inv,list)
         if list.reason then finish(inv,list.reason) end
         return
     end
-    local reason = trio_nearby_transfer.start(inv,s.snap.by_id[list.box],list.bag,list.rows,allowed,finish,list.reason)
+    local reason = trio_nearby_transfer.start(inv,s.snap.by_id[list.box],list.bag,list.rows,allowed,finish,list.reason,list.bulk)
     if reason or trio_nearby_transfer.busy() then message(inv,reason) end
 end
 
@@ -286,7 +286,7 @@ local function bulk(inv,bag)
     local s = inv._trio_nearby
     local action = bag == left and native.LMode_TakeAll or native.LMode_PutAll
     if not s then return action(inv) end
-    if blocked(inv,bag) or not s.selected or trio_search_ui.focused(inv) then return end
+    if s.bulk or blocked(inv,bag) or not s.selected or trio_search_ui.focused(inv) then return end
     -- Hideout Furniture treats TakeAll on an empty grid as a request to
     -- dismantle the box. Never call it on a genuinely empty category.
     if bag == left then
@@ -296,10 +296,11 @@ local function bulk(inv,bag)
             return
         end
     end
-    local list = {bag=bag,box=s.selected,rows={},seen={}}
+    local list = {bulk=true,bag=bag,box=s.selected,rows={},seen={}}
     s.bulk = list
-    action(inv)
+    local ok,err=pcall(action,inv)
     s.bulk = nil
+    if not ok then error(err) end
     send(inv,list)
 end
 

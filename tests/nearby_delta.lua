@@ -10,6 +10,8 @@ local function native_methods(class,names)
     for _,name in ipairs(names) do
         local start=assert(src:find("function "..class..":"..name.."(",1,true))
         local stop=src:find("\nfunction ",start+1,true) or #src+1
+        -- AO 1.0.1 places a local helper immediately before FreeRoom.
+        if name=="FreeRoom" then start=src:find("local function is_row_used(",1,true) or start end
         assert(loadstring(src:sub(start,stop-1)))()
     end
 end
@@ -42,7 +44,7 @@ ui_item={get_obj_name=function(obj) return (obj:id()==108 and "spare " or "wante
 trio_search_lists=module("trio_search_lists")
 local view=module("trio_nearby_view")
 trio_nearby_reply=module("trio_nearby_reply")
-trio_nearby_transfer={busy=function() return false end,poll=function() end}
+trio_nearby_transfer={bulk_pending=function(i) return i.bulk_active end,busy=function() return false end,poll=function() end}
 trio_nearby_equipped={install=function() end}
 local ordinary_refreshes=0
 local global_refresh=function() end
@@ -85,13 +87,13 @@ local function run_case(which,selected,focus)
     for id=100,139 do item(id,id==105 and "medkit" or "rifle",10,id%3+1);ids[#ids+1]=id end
     if which~="single" then world[121].mass=1.25;world[122].mass=1.25 end
     local before=source_snapshot(ids)
-    local cc=setmetatable({ID="npc_bag",cell={},indx_id={},indx_sec={},grid={},grid_size=10,grid_line=0,
+    local cc=setmetatable({ID="npc_bag",cell={},indx_id={},indx_sec={},grid={},cols=1,rKind={row=1},row_end=0,grid_size=10,grid_line=0,
         idxer=0,sort_method="kind",scroll_pos=120,can_select=true,disable_callback={},hover={}}, {__index=UICellContainer})
     cc.scroll={GetCurrentScrollPos=function() return cc.scroll_pos end}
     function cc:Scroll_SetPos(p) self.scroll_pos=p end
     function cc:Scroll_Reinit() assert(not probe.observe,"delta must not clear the native scroll window") end
     function cc:Print() end
-    function cc:Reset() probe.resets=probe.resets+1;self.cell={};self.indx_id={};self.indx_sec={};self.grid={};self.idxer=0;self.scroll_pos=0 end
+    function cc:Reset() probe.resets=probe.resets+1;self.cell={};self.indx_id={};self.indx_sec={};self.grid={};self.row_end=0;self.idxer=0;self.scroll_pos=0 end
     function cc:Reinit() probe.reinit=probe.reinit+1;self:Reset() end
     function cc:GetSortMethod() return function(_,a,b) return a<b end end
     function cc:IsFreeRoom() return true end
@@ -103,7 +105,7 @@ local function run_case(which,selected,focus)
             cc.idxer=idx
             cc.cell[idx]=setmetatable({ID=id,section="rifle",indx=idx,container=cc,showcase=0,
                 area={x=1,y=idx,w=1,h=1},childs={},flags={},shown=true}, {__index=UICellItem})
-            local cell=cc.cell[idx];cc.grid[idx]={[1]=false}
+            local cell=cc.cell[idx];cc.grid[idx]={[1]=false};cc.row_end=math.max(idx,cc.row_end)
             function cell:Show(value) self.shown=value;if not value then probe.hidden=probe.hidden+1 end end
             function cell:Highlight() end
             function cell:Print() end
@@ -127,6 +129,9 @@ local function run_case(which,selected,focus)
     function inv:LMode_ResetNPCInventory() cc:Reinit(self:ParseInventory(nil)) end
     local s={snap=before,selected=selected,generation=1,kind={w_rifle=true},next_scan=9999}
     inv._trio_nearby=s;ui_inventory.GUI=inv;view.install(inv)
+    inv.bulk_active=true
+    assert(trio_search_lists.pending(inv) and trio_search_lists.pending(inv,"actor_bag") and trio_search_lists.pending(inv,"npc_bag"))
+    inv.bulk_active=nil
     cc:Reinit(inv:ParseInventory(nil))
     while s.build do view.step(inv) end
     trio_search_lists.change(inv,"npc_bag","wanted",true)
