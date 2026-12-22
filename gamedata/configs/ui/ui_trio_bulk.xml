@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+    <shade x="0" y="0" width="1024" height="768" stretch="1"><texture r="0" g="0" b="0" a="112">ui_inGame2_white_rect</texture></shade>
+    <panel x="354" y="352" width="316" height="64" stretch="1"><texture r="18" g="19" b="18" a="248">ui_inGame2_white_rect</texture></panel>
+    <title x="8" y="9" width="300" height="26"><text font="letterica18" r="237" g="230" b="205" align="c" vert_align="c"/></title>
+    <track x="23" y="43" width="270" height="4" stretch="1"><texture r="65" g="62" b="54">ui_inGame2_white_rect</texture></track>
+    <pulse x="0" y="0" width="76" height="4" stretch="1"><texture r="230" g="189" b="98">ui_inGame2_white_rect</texture></pulse>
+</w>

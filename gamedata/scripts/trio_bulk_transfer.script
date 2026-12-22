@@ -1,0 +1,177 @@
+-- Keep the native permission checks, stacking and transport. Only retain
+-- IDs across frames: a delayed answer can outlive an item or the window.
+local BATCH = 24
+local VERB, KEY = "trio:bulk_receipt", "trio_bulk_receipt"
+local serial = 0
+local receipts = {}
+
+function role()
+    if XrrPeerWorldOrphaned then return end
+    if XrrIsConnected and XrrIsConnected() then return "peer" end
+    if XrrIsHosted and XrrIsHosted() then return "host" end
+end
+
+local function live_parent(obj)
+    local parent = obj and obj:parent()
+    return parent and parent:id()
+end
+
+-- TAKE comes back as ITEM_MOVE. PUT is predicted locally and skips the
+-- sender in that broadcast. Ask the host, over the same reliable stream
+-- after the PUTs, to read the resulting owners. Never send another move.
+local function receive(box, state, args, sender)
+    if not XrrIsHosted() or state ~= 1 or not sender or not args or #args > 200 then return end
+    local token, list = args:match("^(%d+%-%d+):([%d,]+)$")
+    if not token or #token > 32 or not box or box <= 0 or box >= 65535 then return end
+    local ids = {}
+    for part in list:gmatch("%d+") do
+        local id = tonumber(part)
+        if id < 1 or id >= 65535 or #ids >= BATCH then return end
+        ids[#ids+1] = id
+    end
+    if #ids == 0 then return end
+    local nick = XrrPlayers():PeerNickByNetid(sender)
+    if not nick or nick == "" then return end
+    receipts[sender] = {box=box, token=token, ids=ids, nick=nick, frame=device().frame}
+end
+
+local function answer()
+    if not next(receipts) then return end
+    if not XrrIsHosted() then receipts = {}; return end
+    local peers = XrrPlayers()
+    for sender,r in pairs(receipts) do
+        if r.frame ~= device().frame then
+            receipts[sender] = nil
+            if peers:PeerNickByNetid(sender) == r.nick then
+                local bits = {}
+                for i,id in ipairs(r.ids) do
+                    -- GE_TRADE changes the CSE before the local object. An
+                    -- NPC's unsaved bolt can have only a live object in Lua.
+                    local se = alife_object(id)
+                    local owner = se and se.parent_id or live_parent(level.object_by_id(id))
+                    bits[i] = owner == r.box and "1" or "0"
+                end
+                peers:SetPeerVarOf(r.nick, KEY, r.token..":"..table.concat(bits))
+            end
+        end
+    end
+end
+
+function on_game_start()
+    if not xrr_use_intent then return end
+    xrr_use_intent.register(VERB, receive)
+    RegisterScriptCallback("actor_on_update", answer)
+    xrr_register_cleanup(function() receipts = {} end)
+end
+
+function collect(t, obj, bag)
+    if not t.collecting or bag ~= t.bag then return end
+    if type(obj) == "number" then obj = level.object_by_id(obj) end
+    if not obj or t.seen[obj:id()] then return end
+    t.seen[obj:id()] = true
+    t.rows[#t.rows+1] = {id=obj:id(), sec=obj:section()}
+end
+
+local function ask(t)
+    local ids = {}
+    for i,row in ipairs(t.waiting) do ids[i] = row.id end
+    serial = serial + 1
+    t.token = time_continual().."-"..serial
+    xrr_use_intent.request{verb=VERB, obj_id=t.box, state=1,
+        args=t.token..":"..table.concat(ids,",")}
+end
+
+local function dispatch(t)
+    local inv = t.inv
+    t.waiting = {}
+    for i=t.index,math.min(#t.rows,t.index+BATCH-1) do
+        local row = t.rows[i]
+        t.index = i+1
+        local obj = level.object_by_id(row.id)
+        local se = alife_object(row.id)
+        if obj and obj:section() == row.sec and live_parent(obj) == t.source
+            and (not se or se.parent_id == t.source) and inv:Cond_Move(obj,t.bag) then
+            t.move(inv,obj,t.bag)
+            t.waiting[#t.waiting+1] = row
+        else
+            t.refused = true
+        end
+    end
+    if #t.waiting > 0 then
+        -- Failure escape for a lost reply only. No delay on a normal result.
+        t.sent = time_continual()
+        if t.put and t.role == "peer" then ask(t) end
+    end
+end
+
+local function resolved(t)
+    local bits
+    if t.token then
+        local reply = XrrPlayers():GetPeerVar(KEY) or ""
+        local token
+        token,bits = reply:match("^(%d+%-%d+):([01]+)$")
+        if token ~= t.token or #bits ~= #t.waiting then return false end
+    end
+    local pending = false
+    for i,row in ipairs(t.waiting) do
+        if not row.done then
+            local wait = false
+            local obj = level.object_by_id(row.id)
+            local owner = live_parent(obj)
+            local se = alife_object(row.id)
+            if bits and bits:sub(i,i) == "0" then
+                t.refused = true
+            elseif t.role == "peer" and not t.put and XrrWorld():IsItemIntentPending(row.id) then
+                wait = true
+            elseif not obj or obj:section() ~= row.sec then
+                t.refused = true
+            elseif owner == t.target and (not se or se.parent_id == t.target) then
+                t.confirmed = t.confirmed+1
+            elseif (se and se.parent_id == t.target) or bits then
+                -- The server has accepted it. Wait for this machine's BUY.
+                wait = true
+            elseif not row.checked then
+                -- An unregistered bolt has no CSE to check between SELL/BUY.
+                row.checked = true
+                wait = true
+            else
+                t.refused = true
+            end
+            row.done = not wait
+            pending = pending or wait
+        end
+    end
+    if pending then return false end
+    t.token = nil
+    return true
+end
+
+function prepare(t, native, move)
+    t.box = t.inv.npc_id
+    if not t.box or not t.inv:GetPartner() then return false end
+    t.bag = t.put and "actor_bag" or "npc_bag"
+    t.source,t.target = t.put and t.actor or t.box, t.put and t.box or t.actor
+    t.move,t.native = move,native
+    t.rows,t.seen,t.index,t.confirmed = {},{},1,0
+    return true
+end
+
+-- Called once per UI frame, after the modal has had a chance to draw.
+function advance(t)
+    if t.inv.npc_id ~= t.box or not t.inv:GetPartner() then return true end
+    if t.native then
+        -- Run the original Take/Put All once. SortingPlus' PUTALL flag,
+        -- capacity checks and active search projections still run here.
+        t.collecting = true
+        t.native(t.inv)
+        t.native,t.collecting,t.seen = nil,nil,nil
+        if t.inv._trio_bulk ~= t or t.inv.npc_id ~= t.box or not t.inv:IsShown() then return true end
+    elseif t.waiting and #t.waiting > 0 and not resolved(t) then
+        if time_continual()-t.sent < 12000 then return false end
+        t.failed = true
+        return true
+    end
+    if t.index > #t.rows then return true end
+    dispatch(t)
+    return #t.waiting == 0 and t.index > #t.rows
+end

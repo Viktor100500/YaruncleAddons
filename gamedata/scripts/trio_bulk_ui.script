@@ -1,0 +1,128 @@
+-- One modal for a network bulk operation. The original inventory stays
+-- visible but cannot receive clicks, hover transfers or shortcut releases.
+local active, dialog
+local function point(x,y) return vector2():set(x,y) end
+
+function busy(inv)
+    return active ~= nil and (not inv or active.inv == inv)
+end
+
+class "TrioBulkWait" (CUIScriptWnd)
+function TrioBulkWait:__init() super()
+    self:SetWndRect(Frect():set(0,0,1024,768))
+    local xml=CScriptXmlInit()
+    xml:ParseFile("ui_trio_bulk.xml")
+    self.shade=xml:InitStatic("shade",self)
+    self.panel=xml:InitStatic("panel",self)
+    self.title=xml:InitTextWnd("title",self.panel)
+    self.track=xml:InitStatic("track",self.panel)
+    self.pulse=xml:InitStatic("pulse",self.track)
+    self:Show(false)
+end
+function TrioBulkWait:OnKeyboard() return true end
+
+-- For nearby's own queue: begin after validation and keep the ticket until
+-- the transfer's finish callback. A stale completion cannot unlock a new job.
+function begin(inv,put)
+    local role=trio_bulk_transfer.role()
+    if active or not role or not db.actor or not inv:IsShown() then return end
+    if not dialog then dialog=TrioBulkWait() end
+    local t={inv=inv,put=put,role=role,actor=db.actor:id(),level=level.name(),
+        enabled=inv:IsEnabled(),frame=device().frame}
+    t.title=game.translate_string(put and "st_trio_bulk_put" or "st_trio_bulk_take")
+    dialog.title:SetText(t.title)
+    dialog.pulse:SetWndPos(point(0,0))
+    dialog:Enable(true)
+    dialog:ShowDialog(false)
+    active,inv._trio_bulk=t,t
+    inv:Enable(false)
+    return t
+end
+
+function finish(inv,t)
+    if not t or t~=active or t.inv~=inv then return end
+    active,inv._trio_bulk=nil,nil
+    dialog:HideDialog()
+    if inv:IsShown() then
+        inv:Enable(t.enabled)
+        -- Modifier releases may have gone to the modal instead of the bag.
+        inv.holding_shift,inv.holding_ctrl=false,false
+        inv._trio_hold=true
+        if ui_inventory.show_full_stats then ui_inventory.show_full_stats=false end
+        inv:On_Item_Update()
+    end
+end
+
+local function update(t)
+    local inv=t.inv
+    if not db.actor or not db.actor:alive() or db.actor:id()~=t.actor
+        or level.name()~=t.level or not inv:IsShown() or inv.mode~="loot"
+        or trio_bulk_transfer.role()~=t.role then return true end
+    if t.nearby then
+        -- Older nearby builds already expose the real, asynchronous busy flag.
+        return not inv._trio_nearby or not trio_nearby_transfer.busy()
+    end
+    if t.rows then
+        if trio_bulk_transfer.advance(t) then return true end
+        dialog.title:SetText(t.title.."   "..t.confirmed.." / "..#t.rows)
+    end
+end
+
+function TrioBulkWait:Update()
+    CUIScriptWnd.Update(self)
+    local t=active
+    if not t or device().frame==t.frame then return end
+    t.frame=device().frame
+    local span=self.track:GetWidth()-self.pulse:GetWidth()
+    self.pulse:SetWndPos(point(span*math.abs((time_continual()%1600)/800-1),0))
+    if not t.painted then t.painted=true; return end
+    local ok,done=pcall(update,t)
+    if not ok or done then
+        finish(t.inv,t)
+        if not ok or t.failed then
+            printf("![Trio] bulk transfer stopped: %s",ok and "missing ownership reply" or tostring(done))
+        end
+    end
+end
+
+local function start(inv,put,native,move,...)
+    if active or XrrPeerWorldOrphaned then return end
+    if inv.mode~="loot" or not trio_bulk_transfer.role() then return native(inv,...) end
+    if inv._trio_nearby then
+        -- Let 01 select sources, check its own grants and dispatch exactly once.
+        if trio_nearby_transfer.busy() then return end
+        local result=native(inv,...)
+        if not active and trio_nearby_transfer.busy() then
+            local t=begin(inv,put)
+            if t then t.nearby=true end
+        end
+        return result
+    end
+    if not inv:GetPartner() or not inv:IsShown() then return end
+    if inv._trio_search_ui and (trio_search_ui.focused(inv) or trio_search_lists.pending(inv)) then return end
+    local t=begin(inv,put)
+    if t and not trio_bulk_transfer.prepare(t,native,move) then finish(inv,t) end
+end
+
+function on_game_start()
+    local cls=ui_inventory.UIInventory
+    local init=cls.InitCallbacks
+    -- The buttons cache function references here. Use the final class methods
+    -- at call time, after SortingPlus, search and nearby have installed theirs.
+    cls.InitCallbacks=function(inv,...)
+        inv.LMode_TakeAll=function(self,...) return start(self,false,cls.LMode_TakeAll,cls.Action_Move,...) end
+        inv.LMode_PutAll=function(self,...) return start(self,true,cls.LMode_PutAll,cls.Action_Move,...) end
+        inv.Action_Move=function(self,obj,bag,...)
+            local t=self._trio_bulk
+            if t and t.rows then return trio_bulk_transfer.collect(t,obj,bag) end
+            return cls.Action_Move(self,obj,bag,...)
+        end
+        return init(inv,...)
+    end
+    RegisterScriptCallback("GUI_on_hide",function(name)
+        if name=="UIInventory" and active then finish(active.inv,active) end
+    end)
+    if xrr_register_cleanup then
+        xrr_register_cleanup(function() if active then finish(active.inv,active) end end)
+    end
+end

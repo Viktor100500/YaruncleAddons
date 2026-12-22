@@ -104,7 +104,7 @@ local function input(name,action)
     local previous = level_input[name]
     level_input[name] = function(dik,bind,disabled)
         local inv = ui_inventory.GUI
-        if not disabled and enabled(inv) and inv:IsShown() and not Overlapped_UI() then
+        if not disabled and enabled(inv) and not inv._trio_bulk and inv:IsShown() and not Overlapped_UI() then
             local s = inv._trio_search_ui
             local captured = s.blocked[dik]
             if trio_search_ui.block_key(inv,dik,action) then
