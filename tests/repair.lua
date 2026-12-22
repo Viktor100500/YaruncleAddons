@@ -377,7 +377,7 @@ pass("resource removed while waiting: no debit or late retry",function()
 end)
 pass("closing a pending dialog cancels even if TAKE later arrives",function()
     local tick,result,requests,w,class=pending_take()
-    w.trio_panel={close=noop};w.trio_button={Show=noop}
+    w.trio_panel={close=noop};w.trio_button={Enable=noop}
     news_manager={send_tip=noop};game={translate_string=noop}
     class.Close(w)
     world[2].owner=0;tick(120)
@@ -680,13 +680,15 @@ pass("physical service open renders empty selection and category changes before 
     p:open()
     assert(not p.sel.target and not p.v.ok and #p.visible_targets==1 and p.CC.target.ids[1])
     assert(not p.confirm_button.enabled and #debits==0)
-    assert(not p.category_buttons.armor.enabled and not p.category_buttons.armor.text:find("*",1,true))
+    assert(p.category_buttons.armor.enabled and not p.category_buttons.armor.text:find("*",1,true))
+    assert(p.category_buttons.armor.text:find("%c[255,241,195,121]",1,true)==1)
     p.owner._trio_inventory=true;p:update_focus();assert(p.headings.target.text=="trio_nearby_inventory")
     p.owner._trio_equipped=true;p:update_focus();assert(p.headings.target.text=="trio_nearby_equipped")
     p.owner._trio_inventory=false;p:update_focus();assert(p.headings.target.text=="trio_nearby_equipped")
     p.owner._trio_equipped=false;p:update_focus();assert(p.headings.target.text=="st_trio_service_target_heading")
     p:set_category("weapon");assert(#p.visible_targets==0 and not p.sel.target)
-    assert(p.category_buttons.armor.enabled and not p.category_buttons.weapon.enabled)
+    assert(p.category_buttons.armor.enabled and p.category_buttons.weapon.enabled)
+    assert(not p.category_buttons.armor.text:find("%c[",1,true) and p.category_buttons.weapon.text:find("%c[255,241,195,121]",1,true)==1)
     p:set_category("armor");assert(#p.visible_targets==1 and not p.sel.target)
     p:pick("target",1);assert(p.sel.target==1 and #p.v.tools>0 and #debits==0)
     p:close();p:open(1)
@@ -708,8 +710,14 @@ pass("physical service open renders empty selection and category changes before 
     w.AddCallback=function(_,_,_,fn) callback=fn end
     entry.ui_events={BUTTON_CLICKED=1}
     entry.CScriptXmlInit=function() return {ParseFile=noop,Init3tButton=function() return control() end} end
+    local attached=0
+    w.trio_panel=nil
+    entry.trio_service_ui={create=function(owner) assert(owner==w);attached=attached+1;return p end}
     entry.ui_workshop.UIWorkshop.InitCallBacks(w)
+    assert(attached==1 and w.trio_panel==p)
+    w.trio_button:Show(true)
     callback({},99)
+    assert(attached==1 and w.trio_button.shown and not w.trio_button.enabled)
     assert(w.trio_active and not p.sel.target and not p.confirm_button.enabled)
     w.trio_active=false;p:close();entry.open(w,{id=1})
     assert(not p.sel.target and not p.v.ok and #debits==0)

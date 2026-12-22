@@ -368,7 +368,7 @@ function TrioServicePanel:render()
     self.drawn = {}
     for _,category in ipairs(categories) do
         local button = self.category_buttons[category]
-        button:Enable(not self.pending and self.category ~= category)
+        button:Enable(not self.pending)
     end
     self.filter_check:Enable(not self.pending)
     self.filter_label:Enable(not self.pending)
@@ -490,8 +490,10 @@ function TrioServicePanel:update_focus()
     for _,category in ipairs(categories) do
         local mark = ""
         if self.keyboard_active and self.focus == 6 and self.category == category then mark = "> " end
-        self.category_buttons[category]:TextControl():SetText(mark .. tr("category_" .. category))
-        self.category_buttons[category]:TextControl():SetTextColor(self.category == category and GetARGB(255,100,190,220) or GetARGB(255,190,190,190))
+        -- CUI3tButton resets its normal text colour on Update. Use the native
+        -- complex-text colour tag so the selection survives hover and redraw.
+        local tint=self.category==category and "%c[255,241,195,121]" or ""
+        self.category_buttons[category]:TextControl():SetText(tint .. mark .. tr("category_" .. category))
     end
     self.filter_label:TextControl():SetText((self.keyboard_active and self.focus == 7 and "> " or "") .. tr("hide_unavailable"))
     self.hint:Show(false)

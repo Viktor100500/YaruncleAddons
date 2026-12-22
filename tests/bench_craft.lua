@@ -374,7 +374,7 @@ pass('recipe left/right clicks separate instance choice, disassembly and shared 
  local function widget()
   local o={enabled=true}
   for _,k in ipairs({'SetWndPos','SetWndSize','SetWndRect','Clear','ScrollToBegin','ShowSelectedItem','RemoveAll','AddExistingItem','SetTextColor','SetTextComplexMode','SetEllipsis'}) do o[k]=noop end
-  function o:Show(v) self.shown=v end;function o:SetText(v) self.text=v end
+  function o:Show(v) self.shown=v;self.enabled=v end;function o:SetText(v) self.text=v end
   function o:IsCursorOverWindow() return self.hover or false end
   function o:Enable(v) self.enabled=v end; function o:IsEnabled() return self.enabled end
   function o:GetWndPos() return {x=0,y=0} end
@@ -397,31 +397,59 @@ pass('recipe left/right clicks separate instance choice, disassembly and shared 
   _bench_recipe=recipe('rag',{'rag',1}),_bench_plan={cost={},rows={{paid=0,need=1}}},
   AttachChild=noop,Register=noop,AddCallback=function(_,id,_,fn) callbacks[id]=fn end}
  w.owner.btn_tab_craft=widget();w.owner.trio_button=widget();w.owner.trio_button:Enable(false)
+ w.owner.trio_disassembly_nav=widget()
  for n=1,4 do w.itm_b[n]=widget() end
  local hides=0
  w.owner.item_info={Update=function() hides=hides+1 end,Show=function(_,v) assert(v==false) end}
  ui.init(w); assert(callbacks.bench_component_1==w._bench_ui.component[1])
  object(1,'rag');object(2,'rag')
+ -- A food/material may have a numeric 100% condition without supporting wear.
+ local old_weapon=IsWeapon
+ IsWeapon=function(o) return o.sec=='rifle' end
+ local function display(sec,amount,id)
+  w._bench_recipe=recipe('rag',{sec,amount})
+  w._bench_plan={rows={{ids={id}}},by_id={[id]={item={sec=sec,id=id,cond=world[id].c}}},cost={}}
+  ui.paint(w)
+  return w._bench_ui.conditions[1]
+ end
+ assert(not display('rag',1,1).shown)
+ callbacks.bench_component_1()
+ assert(not w._bench_ui.open and hides==0 and w._bench_ui.hit[1]:IsEnabled())
+ object(3,'meat',1);object(4,'meat',.67,90);object(5,'meat',.94)
+ local label=display('meat',1,3)
+ assert(label.shown and label.text=='100%' and not label:IsEnabled())
  callbacks.bench_component_1()
  local st=w._bench_ui
- assert(st.open and not st.disassemble and st.row==1 and #st.rows==2 and material==nil)
+ assert(st.open and not st.disassemble and st.row==1 and #st.rows==3 and material==nil)
  assert(not w.list_menu:IsEnabled() and not w.owner.btn_tab_craft:IsEnabled())
  local chooser=st.panel
  assert(chooser.shown and st.grid and callbacks.bench_instance_2)
- assert(not st.choose and not st.detail and not st.breakdown and not w.owner.trio_button:IsShown())
+ assert(not st.choose and not st.detail and not st.breakdown and w.owner.trio_button:IsShown())
+ assert(w.owner.trio_disassembly_nav:IsShown() and not w.owner.trio_disassembly_nav:IsEnabled())
  assert(not st.menu_back and callbacks.bench_menu_back==nil)
  ui.close(w)
  assert(w.list_menu:IsEnabled() and w.owner.btn_tab_craft:IsEnabled() and not w.owner.trio_button:IsEnabled())
- w._bench_recipe[1][2]=2;callbacks.bench_component_1();assert(not st.open)
+ assert(w.owner.trio_disassembly_nav:IsEnabled())
+ assert(not display('meat',2,3).shown)
+ callbacks.bench_component_1();assert(not st.open)
+ object(6,'rounds',1,90,nil,10)
+ assert(not display('rounds',1,6).shown)
+ object(7,'rifle',.72)
+ assert(display('rifle',1,7).text=='72%')
+ IsWeapon=old_weapon
+ assert(not display('rag',1,1).shown)
  st.hit[1]:Show(true);st.hit[1].hover=true
  local old_ui,old_keys,old_press,old_release=trio_bench_craft_ui,DIK_keys,ui_events.WINDOW_KEY_PRESSED,ui_events.WINDOW_KEY_RELEASED
  trio_bench_craft_ui=ui;DIK_keys={MOUSE_2=101,MOUSE_1=100,DIK_ESCAPE=1};ui_events.WINDOW_KEY_PRESSED=3;ui_events.WINDOW_KEY_RELEASED=4
  assert(ui_workshop.UIWorkshopCraft.OnKeyboard(w,101,3)==true and st.open and st.context_open and not st.favorite:IsEnabled())
+ assert(w.owner.trio_button:IsShown() and w.owner.trio_disassembly_nav:IsShown())
+ assert(not w.owner.trio_button:IsEnabled() and not w.owner.trio_disassembly_nav:IsEnabled())
  -- Dismiss outside: consume both edges, restore controls only at release.
  assert(ui_workshop.UIWorkshopCraft.OnKeyboard(w,100,3)==true)
  assert(not st.open and st.dismiss_key==100 and not w.list_menu:IsEnabled())
  assert(ui_workshop.UIWorkshopCraft.OnKeyboard(w,100,4)==true)
  assert(st.dismiss_key==nil and w.list_menu:IsEnabled() and w.owner.trio_button:IsShown())
+ assert(not w.owner.trio_button:IsEnabled() and w.owner.trio_disassembly_nav:IsEnabled())
  ui.ingredient_menu(w,1)
  assert(ui_workshop.UIWorkshopCraft.OnKeyboard(w,1,3)==true and not st.open)
  ui.ingredient_menu(w,1)
@@ -453,10 +481,12 @@ pass('ammo choice depends on required rounds, not number of available boxes',fun
  assert(not ui.can_choose(w,1)) -- ten rounds in a box
  local original=info.rounds.box
  info.rounds.box=1
- assert(ui.can_choose(w,1)) -- one required unit, several available
+ assert(not ui.can_choose(w,1)) -- one round still has no meaningful condition
+ info.rounds.kind='degradable' -- independently verify the unit gate
+ assert(ui.can_choose(w,1))
  w._bench_recipe[1][2]=2
  assert(not ui.can_choose(w,1))
- info.rounds.box=original
+ info.rounds.box=original;info.rounds.kind=nil
 end)
 local real_sections={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'}
 local file=assert(io.open(scripts..'zzzzzz_ui_workshop_nearby_stashes.script'))
@@ -634,7 +664,7 @@ trio_bench_craft_ui.paint=message_ui.paint;trio_bench_craft_ui.spent_hint=messag
 zzzzzzzzzz_trio_bench_craft=hook
 local function post_window(r,pins)
  local w=native_window(r);w.toolkits_workshop[r.tool]=true
- local function text() return {SetText=function(s,v) s.text=v end,Show=function(s,v) s.shown=v end,SetTextColor=noop} end
+ local function text() return {SetText=function(s,v) s.text=v end,Show=function(s,v) s.shown=v end,Enable=noop,SetTextColor=noop} end
  w._bench_ui.hit={};w._bench_ui.preview=text();w._bench_ui.conditions={text()}
  w._bench_ui.panel={Show=noop}
  gate_env.IterateStashesInRange=function(f,_,excluded) for _,id in ipairs({90,91}) do if id~=excluded then world[id]:iterate_inventory_box(f) end end end

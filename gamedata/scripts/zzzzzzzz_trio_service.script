@@ -149,7 +149,7 @@ local function leave(w)
     w.trio_tx = nil
     w.trio_active = false
     w.trio_panel:close()
-    if w.trio_button then w.trio_button:Show(true) end
+    if w.trio_button then w.trio_button:Enable(true) end
     if tx and tx.requested and db.actor and db.actor:alive() then
         news_manager.send_tip(db.actor, game.translate_string("st_trio_service_moved"), nil, "swiss_knife", 6000)
     end
@@ -161,13 +161,18 @@ local function back(w)
     w:OnButton_state()
 end
 
+local function attach_panel(w)
+    if not w.trio_panel then
+        w.trio_panel = trio_service_ui.create(w, function() back(w) end)
+    end
+end
+
 function open(w,target_id)
     -- UI events are not item IDs; inventory entry supplies an explicit number.
     if type(target_id) ~= "number" then target_id = nil end
     if w.trio_active then return end
-    if not w.trio_panel then
-        w.trio_panel = trio_service_ui.create(w, function() back(w) end)
-    end
+    local craft=w.dlg_craft and w.dlg_craft._bench_ui
+    if craft and (craft.open or craft.dismiss_key) then return end
     if not w.trio_standalone then
         w.dlg_state:Show(false)
         w.dlg_repair:Show(false)
@@ -177,7 +182,7 @@ function open(w,target_id)
     w.item_info:Update()
     w.upgr_info:Update()
     w.trio_active = true
-    if w.trio_button then w.trio_button:Show(false) end
+    if w.trio_button then w.trio_button:Enable(false) end
     w.cap_tab:SetText(game.translate_string("st_trio_service_title"))
     w.trio_panel:open(target_id)
 end
@@ -199,7 +204,6 @@ function open_target(inv,id)
             self.trio_standalone=true
             self:SetWndRect(Frect():set(0,0,1024,768))
             local xml=CScriptXmlInit();xml:ParseFile("ui_workshop.xml")
-            self.background=xml:InitStatic("background",self)
             self.dialog=xml:InitStatic("workshop:frame",self)
             -- The stock frame itself paints inactive workshop navigation icons.
             local service_xml=CScriptXmlInit();service_xml:ParseFile("trio_service.xml")
@@ -208,6 +212,7 @@ function open_target(inv,id)
             self.item_info=utils_ui.UIInfoItem(self,500)
             self.upgr_info=utils_ui.UIInfoUpgr(self,500)
             if trio_nearby_equipped then trio_nearby_equipped.attach(self,self.dialog) end
+            attach_panel(self)
         end
         function TrioServiceDialog:Update()
             CUIScriptWnd.Update(self)
@@ -280,6 +285,9 @@ function on_game_start()
         local xml = CScriptXmlInit()
         xml:ParseFile("trio_service.xml")
         self.trio_button = xml:Init3tButton("nav", self.dialog)
+        -- OnMouseAction is iterating dialog's child vector during BUTTON_CLICKED.
+        -- Attaching a new sibling there can invalidate the dispatcher's iterator.
+        attach_panel(self)
         self:Register(self.trio_button, "trio_service_nav")
         self:AddCallback("trio_service_nav", ui_events.BUTTON_CLICKED, function() open(self) end, self)
     end

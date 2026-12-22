@@ -8,12 +8,13 @@
  <ingredient_breakdown x="5" y="5" width="270" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">st_trio_craft_disassemble</text></ingredient_breakdown>
  <ingredient_favorite x="5" y="39" width="270" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c" /></ingredient_favorite>
 
- <condition x="2" y="44" width="51" height="18"><text font="letterica16" align="l" vert_align="c"/></condition>
- <instances x="0" y="0" width="252" height="210">
-  <background x="0" y="0" width="252" height="210" stretch="1"><texture a="250" r="24" g="26" b="24">ui_inGame2_white_rect</texture></background>
-  <grid x="6" y="6" width="240" height="198" vertical_interval="0" />
-  <line x="0" y="0" width="240" height="66" />
-  <tile x="0" y="0" width="58" height="64" stretch="1"><texture>ui_button_ordinary</texture></tile>
-  <icon x="4" y="2" width="50" height="44" stretch="1" />
+ <condition x="4" y="50" width="56" height="21"><text font="letterica16" align="c" vert_align="c"/></condition>
+ <instances x="0" y="0" width="300" height="234">
+  <background x="0" y="0" width="300" height="234" stretch="1"><texture a="250" r="24" g="26" b="24">ui_inGame2_white_rect</texture></background>
+  <grid x="6" y="6" width="288" height="222" vertical_interval="0" />
+  <line x="0" y="0" width="288" height="74" />
+  <tile x="0" y="0" width="70" height="72" stretch="1"><texture>ui_button_ordinary</texture></tile>
+  <icon x="9" y="3" width="52" height="43" stretch="1" />
+  <condition x="2" y="46" width="66" height="22"><text font="letterica16" align="c" vert_align="c"/></condition>
  </instances>
 </w>

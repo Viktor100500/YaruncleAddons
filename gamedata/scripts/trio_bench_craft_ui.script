@@ -6,7 +6,8 @@ end
 local function condition(label,item)
     local value=item and item.cond
     label:Show(value~=nil)
-    if not value then return end
+    if value==nil then return end
+    label:Enable(false)
     label:SetText(string.format("%.0f%%",value*100))
     label:SetTextColor(utils_xml.get_color_con(value*100,true))
 end
@@ -29,8 +30,6 @@ local function enable_native(w,value)
     if value then
         for o,enabled in pairs(s.native_enabled or {}) do o:Enable(enabled) end
         s.native_enabled=nil
-        for o,shown in pairs(s.native_shown or {}) do o:Show(shown) end
-        s.native_shown=nil
         return
     end
     s.native_enabled=s.native_enabled or {}
@@ -42,14 +41,7 @@ local function enable_native(w,value)
     block(w.list_menu); block(w.btn_back); block(w.btn_craft)
     for _,cc in pairs(w.CC) do block(cc.prof) end
     for _,button in ipairs(s.hit) do block(button) end
-    for _,name in ipairs({'trio_button','trio_disassembly_nav'}) do
-        local nav=w.owner[name]
-        if nav then
-            s.native_shown=s.native_shown or {}
-            if s.native_shown[nav]==nil then s.native_shown[nav]=nav:IsShown() end
-            nav:Show(false)
-        end
-    end
+    -- Popups block clicks through to the workshop, but keep its header visible.
     for _,name in ipairs({"btn_tab_state","btn_tab_repair","btn_tab_upgrade","btn_tab_craft","trio_button","trio_disassembly_nav"}) do block(w.owner[name]) end
 end
 -- Only the workshop's background tooltip is suppressed. Window-owned details
@@ -58,11 +50,19 @@ function hide_background(w)
     local hint=w.owner and w.owner.item_info
     if hint then hint:Update(); hint:Show(false) end
 end
--- The same unit conversion as the planner: a single box may require many rounds.
+-- A generic condition() result also exists on food and other stateless items.
+-- Follow the inventory's condition semantics, not the number of IDs in stock.
 function can_choose(w,n)
     local component=w._bench_recipe and w._bench_recipe[n]
-    return component and component[2]*(IsItem("ammo",component[1]) or 1)==1 or false
+    if not component then return false end
+    local sec=component[1]
+    if component[2]*(IsItem("ammo",sec) or 1)~=1 or IsItem("multiuse",sec) then return false end
+    if utils_item.is_degradable(nil,sec) or IsItem("artefact",sec) then return true end
+    local row=w._bench_plan and w._bench_plan.rows[n]
+    local obj=row and row.ids and row.ids[1] and level.object_by_id(row.ids[1])
+    return obj and obj:section()==sec and (IsWeapon(obj) or IsOutfit(obj) or IsHeadgear(obj)) or false
 end
+local tile_width,tile_height=72,74
 local function instances(w,s)
     local xml=s.xml
     s.panel=CUIScriptWnd()
@@ -76,13 +76,12 @@ local function cell(w,parent,index,item)
     local s=w._bench_ui
     local xml=s.xml
     local tile=xml:Init3tButton("instances:tile",parent)
-    tile:SetWndPos(vector2():set(((index-1)%4)*60,0))
+    tile:SetWndPos(vector2():set(((index-1)%4)*tile_width,0))
     local temp=xml:InitStatic("instances:icon",tile)
     local icon=xml:InitStatic("instances:icon",tile)
     temp:Show(false); temp:Enable(false); icon:Enable(false)
     utils_xml.set_icon(item.sec,false,temp,icon)
-    local label=xml:InitTextWnd("condition",tile)
-    label:Enable(false); condition(label,item)
+    condition(xml:InitTextWnd("instances:condition",tile),item)
     local key="bench_instance_"..index
     w:Register(tile,key)
     -- Register by name once. The scroll view owns the replaceable row windows.
@@ -127,12 +126,11 @@ function init(w)
         b:SetWndPos(w.itm_b[n]:GetWndPos())
         b:SetWndSize(vector2():set(w.itm_b[n]:GetWidth(),w.itm_b[n]:GetHeight()))
         s.conditions[n]=xml:InitTextWnd("condition",b)
-        s.conditions[n]:Enable(false); s.conditions[n]:Show(false)
+        s.conditions[n]:Show(false)
         w:Register(b,"bench_component_"..n)
         local row=n
         s.component[n]=function()
-            hide_background(w)
-            if can_choose(w,row) then open(w,row,false) end
+            open(w,row,false)
         end
         w:AddCallback("bench_component_"..n,ui_events.BUTTON_CLICKED,s.component[n],w)
         b:Show(false)
@@ -169,7 +167,7 @@ function paint(w)
         local id=row and row.ids and #row.ids==1 and row.ids[1]
         local cost=id and w._bench_plan.by_id[id]
         local spent=w._bench_reselect and w._bench_reselect[n]
-        condition(label,not spent and cost and cost.item or nil)
+        condition(label,not spent and cost and can_choose(w,n) and cost.item or nil)
     end
     s.name_colors=s.name_colors or {}
     for n=1,4 do
@@ -225,8 +223,8 @@ function open(w,n,disassemble)
     end
     if #s.rows==0 then return end
     s.row,s.disassemble,s.open=n,false,true
-    local width=math.min(4,#s.rows)*60+(#s.rows>12 and 22 or 0)
-    local height=math.min(3,math.ceil(#s.rows/4))*66
+    local width=math.min(4,#s.rows)*tile_width+(#s.rows>12 and 22 or 0)
+    local height=math.min(3,math.ceil(#s.rows/4))*tile_height
     local pos=w.itm_b[n]:GetWndPos()
     s.panel:SetWndPos(vector2():set(math.max(0,pos.x-width-18),math.max(0,math.min(pos.y,540-height))))
     s.panel:SetWndSize(vector2():set(width+12,height+12))
@@ -236,7 +234,7 @@ function open(w,n,disassemble)
     for i,item in ipairs(s.rows) do
         if (i-1)%4==0 then
             line=s.xml:InitStatic("instances:line",s.grid)
-            line:SetWndSize(vector2():set(math.min(4,#s.rows)*60,66))
+            line:SetWndSize(vector2():set(math.min(4,#s.rows)*tile_width,tile_height))
         end
         cell(w,line,i,item)
     end
@@ -302,13 +300,15 @@ function open_disassembly(w,n)
     s.row,s.disassemble,s.open,s.disassembly_open=n,true,true,true
     s.disassembly_changed=false
     s.saved_pages={}
+    -- Show() also resets Enable() in X-Ray. Snapshot buttons before hiding
+    -- them, then restore their enabled state after showing the original page.
+    enable_native(w,false)
     for _,page in pairs({owner.dlg_state,owner.dlg_repair,owner.dlg_upgrade,owner.dlg_craft,owner.trio_panel,owner.info_ico,
-        owner.btn_tab_state,owner.btn_tab_repair,owner.btn_tab_upgrade,owner.btn_tab_craft}) do
+        owner.btn_tab_state,owner.btn_tab_repair,owner.btn_tab_upgrade,owner.btn_tab_craft,
+        owner.trio_button,owner.trio_disassembly_nav}) do
         s.saved_pages[page]=page:IsShown();page:Show(false)
     end
     if owner.cap_tab then owner.cap_tab:Show(false) end
-    enable_native(w,false)
-    if owner.trio_disassembly_nav then owner.trio_disassembly_nav:Enable(false) end
     hide_background(w)
     refresh_disassembly(w)
     if trio_nearby_equipped then trio_nearby_equipped.update(owner) end
@@ -319,11 +319,12 @@ function close_disassembly(w,discard)
     s.disassembly:close()
     s.open,s.disassembly_open,s.disassemble=false,false,false
     local saved=s.saved_pages or {}
-    for page,shown in pairs(saved) do page:Show(not discard and shown or false) end
+    -- The owner's Close hides native pages itself. Don't leave its navigation
+    -- hidden on the next open when closing directly from disassembly.
+    for page,shown in pairs(saved) do page:Show(shown) end
     s.saved_pages=nil
     if w.owner.cap_tab then w.owner.cap_tab:Show(false) end
     enable_native(w,true)
-    if w.owner.trio_disassembly_nav then w.owner.trio_disassembly_nav:Enable(true) end
     hide_background(w)
     if not discard then
         if s.disassembly_changed then

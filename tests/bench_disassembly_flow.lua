@@ -2,7 +2,7 @@
 local function widget()
  local o={enabled=true,shown=true,text=''}
  for _,k in ipairs({'SetWndPos','SetWndSize','SetWndRect','ShowSelectedItem','RemoveAll','AddExistingItem','SetTextColor','SetTextComplexMode','SetEllipsis','AttachChild'}) do o[k]=noop end
- function o:Show(v) self.shown=v end;function o:IsShown() return self.shown end
+ function o:Show(v) self.shown=v;self.enabled=v end;function o:IsShown() return self.shown end
  function o:Enable(v) self.enabled=v end;function o:IsEnabled() return self.enabled end
  function o:SetText(v) self.text=v end;function o:TextControl() return self end
  function o:GetWndPos() return {x=0,y=0} end
@@ -54,9 +54,11 @@ pass('standalone nav opens with no recipe, hides pages/info and returns to same 
  assert(w._bench_ui.disassembly_open and not w:IsShown() and #v.rows==1 and v.context==nil)
  assert(not h.dlg_state:IsShown() and not h.info_ico:IsShown() and not h.cap_tab:IsShown())
  assert(not h.btn_tab_state:IsShown() and not h.btn_tab_craft:IsShown())
+ assert(not h.trio_button:IsShown() and not h.trio_disassembly_nav:IsShown())
  h:Update();assert(not h.native_updates)
  h:OnKeyboard(1,3);assert(not w._bench_ui.open and h.dlg_state:IsShown() and h.info_ico:IsShown())
- assert(h.btn_tab_state:IsShown() and h.btn_tab_craft:IsShown())
+ assert(h.btn_tab_state:IsShown() and h.btn_tab_craft:IsShown() and h.btn_tab_state:IsEnabled())
+ assert(h.trio_button:IsShown() and h.trio_disassembly_nav:IsShown() and h.trio_disassembly_nav:IsEnabled())
  h:Update();assert(h.native_updates==1)
  ui.ingredient_menu(w,1) -- no recipe: leaves navigation alone
  assert(h.trio_disassembly_nav:IsShown())
@@ -67,9 +69,11 @@ pass('inventory service refuses disassembly navigation',function()
 end)
 pass('service page is hidden and restored without reentering or resetting it',function()
  local h,w=owner();h.dlg_state:Show(false);h.trio_active=true;h.trio_panel=widget()
+ h.trio_button:Enable(false)
  local refreshes=0;h.trio_panel.refresh=function(_,reset) assert(reset==false);refreshes=refreshes+1 end
  h.callbacks.trio_disassembly_nav();assert(not h.trio_panel:IsShown())
  ui.close(w);assert(h.trio_active and h.trio_panel:IsShown() and refreshes==1)
+ assert(h.trio_button:IsShown() and not h.trio_button:IsEnabled() and h.trio_disassembly_nav:IsEnabled())
 end)
 pass('recipe context limits output material and back preserves recipe/pins/list position',function()
  object(1,'rounds',1,0,nil,6);object(3,'swiss_knife',1)
