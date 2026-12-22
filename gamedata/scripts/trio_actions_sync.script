@@ -27,7 +27,8 @@ function begin(spec)
         peers:SendPeerAnimItem(spec.clip, seconds, "", spec.item)
     end
     if spec.sound ~= "" then
-        send(table.concat({spec.stamp, spec.id, spec.sound}, "|"))
+        local id = spec.variant == "chair" and "chair"..spec.id or spec.id
+        send(table.concat({spec.stamp, id, spec.sound}, "|"))
     end
 end
 
@@ -115,7 +116,7 @@ local function receive(payload, sender)
     end
     if key == "" or tonumber(stamp) <= (memory and memory.stamp or 0) then return end
     -- choose validates against the same fixed catalogue before opening any sound.
-    local spec = trio_actions_motion.choose(id, key)
+    local spec = trio_actions_motion.audio_spec(id, key)
     if not spec then return end
     if not obj or not obj:alive() then return end
     -- Remember only this avatar lifetime and a bounded packet-delay window.

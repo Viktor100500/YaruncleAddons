@@ -27,6 +27,8 @@ local origin,angle=v(4,2,5),.57
 local seat={id=function()return 42 end,section=function()return "placeable_chair" end,
     position=function()return origin end,angle=function()return v(angle,0,0) end}
 trio_furniture=load_script("trio_furniture")
+axr_main={callback_add=function()end}
+trio_actions_motion=load_script("trio_actions_motion")
 local function at(x,y,z)
     local p=trio_furniture.transform(origin,angle,v(x,y,z))
     return v(p.x,p.y,p.z)
@@ -62,7 +64,9 @@ local active,finish,starts=false,nil,0
 trio_pose={is_posed=function()return active end,ground_idle=function()return false end,
     kind=function()return active and "furniture" end,phase=function()return active and "idle" end,
     start=function(kind,clips,callback)
-        assert(kind=="furniture" and #clips.actions==6 and not active)
+        assert(kind=="furniture" and not active)
+        assert(table.concat(clips.actions,",")=="vodka,sausage,bread,energy,guitar,beer,mineral")
+        for _,id in ipairs(clips.actions) do assert(clips.action_variants[id]=="chair") end
         active,finish,starts=true,callback,starts+1
         return true
     end,
@@ -99,7 +103,7 @@ for _,as_client in ipairs({false,true}) do
     trio_pose.stop("command")
     hips=at(-.18,.64,0)
     assert(fm.occupied(seat) and not fm.acquire(seat) and not sit() and busy==1,"a seated peer really occupies the chair")
-    root,hips=at(-.10,.55,-.016),at(-.10,.66,-.016)
+    root,hips=at(-.11,.01,-.016),at(-.179,.63,0)
     assert(fm.occupied(seat),"the other player's action must not free their seat")
     alive=false
     assert(not fm.occupied(seat),"dead peer does not occupy the seat")

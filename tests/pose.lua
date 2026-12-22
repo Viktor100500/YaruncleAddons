@@ -425,7 +425,10 @@ local catalogue = {
 }
 catalogue.sit_2_idle_0 = catalogue.first
 trio_pose_catalog={get=function(id) return catalogue[id] end}
-trio_actions_motion={list=function() return {"smoke","vodka","guitar"} end,
+trio_actions_motion={list=function(variant)
+    if variant=="chair" then return {"bread","vodka","guitar"} end
+    return {"smoke","vodka","guitar"}
+    end,
     choose=function(id,_,variant) S.chosen=id; S.variant=variant; return {id=id,clip="action",duration=100,clip_ms=100,sound=""} end,
     start=function() return true end, stop=function() end}
 trio_actions_sync={begin=function() end, finish=function() end}
@@ -439,22 +442,22 @@ for _,clips in ipairs({{idle="rest",idle_sec=6},
     stop("cancel")
 end
 local seated={idle="chair",idle_sec=6,exit="rise",exit_sec=.5,
-    actions={"smoke","vodka"},action_variants={smoke="seat_top",vodka="seat_top"}}
+    actions={"bread","vodka","guitar"},action_variants={bread="chair",vodka="chair",guitar="seat_top"}}
 trio_furniture_pose={action_available=function()return true end,action_yaw=function()return 0 end,
  begin_action=function()return true end,end_action=function()return true end}
 reset();local furniture_ends=0
 start("furniture",seated,function() furniture_ends=furniture_ends+1 end)
-seated.actions[1]="guitar";seated.action_variants.smoke="wrong"
-check("furniture whitelist snapshotted",table.concat(action_ids(),",")=="smoke,vodka" and not ground_idle())
+seated.actions[1]="guitar";seated.action_variants.bread="wrong"
+check("furniture whitelist snapshotted",table.concat(action_ids(),",")=="bread,vodka" and not ground_idle())
 check("furniture rejects direct incompatible action",not play_action("guitar"))
-check("furniture starts matching variant",play_action("smoke") and S.variant=="seat_top" and phase()=="action_prepare")
-check("chair HUD survives the turn without starting another action", current_action_id()=="smoke"
-    and table.concat(action_ids(true),",")=="smoke,vodka" and not actions_ready() and not play_action("vodka"))
+check("furniture starts matching variant",play_action("bread") and S.variant=="chair" and phase()=="action_prepare")
+check("chair HUD survives the turn without starting another action", current_action_id()=="bread"
+    and table.concat(action_ids(true),",")=="bread,vodka" and not actions_ready() and not play_action("vodka"))
 tap(207)
 S.now=S.now+1;cb.actor_on_update()
 check("End during action preserves controller",kind()=="furniture" and phase()=="action" and furniture_ends==0)
 check("active action keeps the panel but rejects further commands",#action_ids()==0
-    and table.concat(action_ids(true),",")=="smoke,vodka" and current_action_id()=="smoke"
+    and table.concat(action_ids(true),",")=="bread,vodka" and current_action_id()=="bread"
     and not play_action("vodka") and not select_pose("first"))
 S.now=S.now+101;cb.actor_on_update();S.now=S.now+1;cb.actor_on_update()
 check("action returns to furniture idle without release",kind()=="furniture" and phase()=="idle" and not ground_idle() and furniture_ends==0)

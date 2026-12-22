@@ -113,12 +113,14 @@ for _,lang in ipairs{'rus','eng'} do
  for id,text in xml:gmatch('<string id="([^"]+)"><text>(.-)</text></string>') do translations[lang][id]=text end
 end
 local all_ids=ids
+local chair_ids={'vodka','sausage','bread','energy','guitar','beer','mineral'}
 for _,res in ipairs{{1280,800},{1920,1080}} do
  wh.width,wh.height=res[1],res[2]
  for _,lang in ipairs{'rus','eng'} do
   m.game.translate_string=function(id) return assert(translations[lang][id],id) end
-  for _,count in ipairs{1,7} do
-   m.on_destroy();ids=count==1 and {'smoke'} or all_ids;sitting=true;m.update()
+  for _,choices in ipairs{{'smoke'},all_ids,chair_ids} do
+   local count=#choices
+   m.on_destroy();ids=choices;sitting=true;m.update()
    local hud=m.HUD;local g=hud.geometry;local ratio=(wh.height/wh.width)/.75
    local label=wh.width..' '..lang..' '..count
    -- The accepted seven-action hint box is the minimum text area in both languages.
@@ -267,7 +269,7 @@ local function can_fire()
 end
 for _,pose in ipairs({'idle_0_idle_2','sit_2_idle_0','chair'}) do
  current=pose~='chair' and pose or nil
- ids=pose=='idle_0_idle_2' and {'smoke'} or pose=='chair' and {'vodka','sausage','bread','energy','guitar','smoke'} or all_ids
+ ids=pose=='idle_0_idle_2' and {'smoke'} or pose=='chair' and chair_ids or all_ids
  sitting=true;m.update()
  local panel=m.HUD
  for _,id in ipairs(ids) do

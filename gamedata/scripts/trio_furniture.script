@@ -191,39 +191,35 @@ function leave(p)
  p.placed = false
  return true
 end
--- Measured physical seat tops (OGF link shapes), independent of the normal
--- placement guard. A temporary root is allowed only while the same seat is held.
-local action_seats = {
- placeable_chair={x=-.10,y=.533648,z=-.016,yaw=math.pi/2},
- placeable_stool={x=.069,y=.533728,z=-.020,yaw=math.pi/2},
- child_bench={x=0,y=.520000,z=.069,yaw=math.pi/2},
-}
--- The avatar root is ahead of the chair in the ordinary NPC clip, but
--- sits on the board in an action. A player standing nearby is not a sitter.
+-- The smart-cover idle has root Z=-.500. The paired NPC chair actions
+-- have root Z=0. Compensate along the seat's forward axis, keeping both
+-- feet, the pelvis and the camera at the same height throughout.
+local action_seats = {placeable_chair=true, placeable_stool=true, child_bench=true}
+local function anchor(m,back)
+ return {x=m.offset.x-back*math.sin(m.yaw), y=m.offset.y,
+         z=m.offset.z-back*math.cos(m.yaw)}
+end
+
+-- A reservation or a player standing next to the chair is not a sitter.
 function seated_at(obj,actor)
  local m=models[obj:section()]
  if not m or m.kind~="chair" or not actor:alive() then return false end
  local pos,h=obj:position(),obj:angle().x
  local root=actor:position()
  if distance(root,pos)>1.2 then return false end
- local action=action_seats[obj:section()]
  if distance(root,transform(pos,h,m.offset))>.24
-  and (not action or distance(root,transform(pos,h,action))>.24) then return false end
+  and (not action_seats[obj:section()] or distance(root,transform(pos,h,anchor(m,.5)))>.24) then return false end
  local hip=actor:bone_position("bip01_pelvis")
  if not hip then return false end
- local centre=transform(pos,h,{x=m.offset.x-.569*math.sin(m.yaw),y=.62,z=m.offset.z-.569*math.cos(m.yaw)})
- return math.abs(hip.y-centre.y)<.22 and (hip.x-centre.x)^2+(hip.z-centre.z)^2<.28^2
+ local centre=transform(pos,h,anchor(m,.569))
+ return math.abs(hip.y-centre.y-.619)<.22 and (hip.x-centre.x)^2+(hip.z-centre.z)^2<.28^2
 end
 function action_yaw(p)
- local m=p and action_seats[p.section]
- return m and m.yaw-p.angle.x
+ if p and action_seats[p.section] then return p.yaw end
 end
--- Frozen HF chairs can be invisible to ray_pick. The model, not a ground
--- hit or an unobstructed sweep over the backrest, supplies the action root.
 function action_plan(p)
- local m=p and action_seats[p.section]
- if not m or not p.placed or p.action_target or not valid(p) then return end
- local q=transform(p.position,p.angle.x,{x=m.x,y=m.y+.02,z=m.z})
+ if not p or not action_seats[p.section] or not p.placed or p.action_target or not valid(p) then return end
+ local q=transform(p.position,p.angle.x,anchor(models[p.section],.5))
  return {target=vec(q),actor=p.actor}
 end
 function action_valid(p,a)

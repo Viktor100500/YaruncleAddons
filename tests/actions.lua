@@ -81,14 +81,15 @@ xrr_script_event = {
     register=function(name,fn) assert(name=="trio:sit_audio"); receive=fn end,
     send=function(name,target,payload) assert(not target); events[#events+1]=payload; return true end
 }
+local expected_delay=0
 sound_object = setmetatable({s3d=0,s2d=2}, {__call=function(_,key)
     local function play(s,who,delay,mode)
-        if who then assert(who==actor and delay==0 and mode==sound_object.s2d); s.source=who; s.mode=mode end
+        if who then assert(who==actor and delay==expected_delay and mode==sound_object.s2d); s.source=who; s.mode=mode end
         if fail_sound then error("injected sound failure") end
         s.played=true; audio[#audio+1]=s
     end
     local function positional(s,who,pos,delay,mode)
-        assert(pos and delay==0 and mode==sound_object.s3d)
+        assert(pos and delay==expected_delay and mode==sound_object.s3d)
         s.source=who; s.mode=mode; play(s)
     end
     return {key=key, play=play, play_at_pos=positional, playing=function(s) return s.played end,
@@ -387,7 +388,11 @@ local function knee_checks()
         check(not pose.is_posed() and not prop and not track.played,"forced cleanup "..reason)
     end
     reset(); enter_phase(1)
-    check(not pose.select_pose("sit_1_idle_2"),"variant switch rejected during draw")
+    -- Unlike furniture, the free-pose panel can replace a drawing or
+    -- holstering action in place. Rest still needs an idle first.
+    check(not pose.select_pose("sleep_idle_0"),"rest blocked during draw")
+    check(pose.select_pose("sit_1_idle_2") and pose.ground_idle() and not prop
+        and clips[#clips]=="sit_1_idle_2","free variant change cancels draw")
     pose.toggle();advance(1201)
     check(pose.select_pose("sit_1_idle_2"),"variant switch possible after cancellation")
     advance(76/30*1000+1)
@@ -417,12 +422,51 @@ local function knee_checks()
     fail_clip=false;advance(12000)
     check(pose.ground_idle(),"loop refusal cannot advance to a later phase")
     reset(); enter_phase(4)
-    check(not pose.select_pose("sit_1_idle_1"),"variant switch rejected during holster")
+    check(not pose.select_pose("sleep_idle_0"),"rest blocked during holster")
+    check(pose.select_pose("sit_1_idle_1") and pose.ground_idle() and not prop
+        and clips[#clips]=="sit_1_idle_1","free variant change releases prop during holster")
     pose.stop("cancel")
 end
 
+local function chair_checks()
+    fire("actor_on_net_destroy")
+    live,actor_live,session,peer_id,actor_x,peer_x=true,true,true,2,0,2
+    local props={vodka="vodka",beer="beer",mineral="mineral_water",energy="energy_drink",
+        bread="bread",sausage="kolbasa",guitar="guitar_b"}
+    for _,id in ipairs(motion.list("chair")) do
+        local spec=assert(motion.choose(id,nil,"chair"))
+        local heard,sent,attached,removed=#audio,#events,attachments,removals
+        check(motion.start(actor,spec) and not prop,"bare hands at chair entry "..id)
+        for stage=1,5 do
+            expected_delay=id=="guitar" and 0 or (id=="bread" or id=="sausage") and .45 or 4.3
+            if stage>1 then check(motion.next_phase(actor,spec),"chair phase "..stage) end
+            trio_actions_sync.begin(spec)
+            local p=packets[#packets]
+            local item=(stage>=2 and stage<=4) and props[id] or nil
+            check(prop==item and p.item==item and p.clip==spec.clip and p.d==spec.duration/1000,
+                "same chair item and clip locally and remotely "..id)
+            if stage==3 then
+                check(#events==sent+1 and #audio==heard+1,"chair sound once "..id)
+                receive(events[#events],"7")
+                check(#audio==heard+2 and audio[#audio].source==peer and audio[#audio].key==spec.sound,
+                    "chair observer sound "..id)
+                check(not motion.audio_spec("chair"..id,"invalid"),"reject arbitrary chair sound")
+            end
+            trio_actions_sync.finish(spec,false)
+            if stage==3 then receive(events[#events],"7") end
+        end
+        motion.stop(actor)
+        check(not prop and attachments==attached+1 and removals==removed+1,"one chair prop "..id)
+        check(#audio==heard+2 and #events==sent+2 and not audio[#audio].played and not audio[#audio-1].played,
+            "both chair sounds stopped "..id)
+    end
+    expected_delay=0
+end
+
 local mode=arg and arg[1]
+if mode=="--chair" then chair_checks();print("PASS "..checks.." chair checks");return end
 if mode~="--avatar-regression" and mode~="--knee" and mode~="--knee-loop" then legacy_checks() end
 if mode~="--knee" and mode~="--knee-loop" then avatar_regression() end
 if mode~="--avatar-regression" then knee_checks() end
+if not mode then chair_checks() end
 print("PASS "..checks.." action, cancellation, spatial and callback checks")

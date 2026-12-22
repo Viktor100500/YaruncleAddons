@@ -1,6 +1,6 @@
 -- xrRazom solo host, isolated copy only. A live military save, -dbg and F12.
 -- The three cases use the same patch of ground and native HF objects, one at a time.
-return { save = "trio09_live", timeout = 210, host = function(t)
+return { save = "trio09_live", timeout = 330, host = function(t)
     local function log(fmt, ...) t.log(string.format(fmt, ...)) end
     local function v(x,y,z) return vector():set(x,y,z) end
     local function xyz(p) return string.format("(%.3f,%.3f,%.3f)", p.x,p.y,p.z) end
@@ -188,7 +188,7 @@ return { save = "trio09_live", timeout = 210, host = function(t)
                 tag.." lying across mattress",xyz(hips))
         end
     end
-    local chair_actions = {"vodka", "sausage", "bread", "energy", "guitar", "smoke"}
+    local chair_actions = {"vodka", "sausage", "bread", "energy", "guitar", "beer", "mineral"}
     local function angle_error(a,b) return math.abs(math.atan2(math.sin(a-b),math.cos(a-b))) end
     local function hud_action(id, tag)
         local hud = trio_actions_hud
@@ -245,6 +245,8 @@ return { save = "trio09_live", timeout = 210, host = function(t)
             tag.." action keeps chosen camera "..id)
         t.check(prop:distance_to(o:position())<.01 and rotation:distance_to(o:angle())<.01,
             tag.." furniture anchor unchanged")
+        t.wait(id=="guitar" and 3 or (id=="sausage" or id=="bread") and 2.2 or 6.6)
+        action_contact(o,tag.." main "..id)
         if id=="vodka" or id=="guitar" then shot(tag.."-"..id) end
         if not complete then return end
         t.wait_until(function() return trio_pose.phase()=="idle" end,22,tag.." return after "..id)
@@ -333,8 +335,7 @@ return { save = "trio09_live", timeout = 210, host = function(t)
                 and trio_furniture_motion.occupied(o),tag.." occupied and in idle") then
             t.check(not trio_pose.ground_idle(),tag.." ground pose switching gate closed")
             local expected, count = {}, 0
-            -- This protected ordinary chair has usable support. Expect the player
-            -- contract explicitly; static clips(kind) cannot describe seat geometry.
+            -- Verify the player's exact choices independently of the runtime catalogue.
             for _, action in ipairs(kind=="chair" and chair_actions or {}) do
                 expected[action], count = true, count+1
             end
@@ -403,7 +404,7 @@ return { save = "trio09_live", timeout = 210, host = function(t)
                     t.check(not voice.GUI and trio_pose.phase()=="idle" and trio_furniture_motion.occupied(o),
                         tag.." C voice wheel cancel preserves furniture")
                     -- Five natural returns; guitar is interrupted by explicit exit.
-                    for _, action in ipairs({"vodka","sausage","bread","energy","smoke"}) do
+                    for _, action in ipairs({"vodka","sausage","bread","energy","beer","mineral"}) do
                         chair_action(o,action,tag,true)
                     end
                     chair_action(o,"guitar",tag,false)

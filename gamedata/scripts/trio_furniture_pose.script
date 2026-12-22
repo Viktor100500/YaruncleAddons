@@ -19,7 +19,7 @@ local function ready(chair)
         and not trio_pose.is_posed()
 end
 
--- The action may temporarily lift the actor above the regular furniture root.
+-- Chair actions compensate for the horizontal offset of the regular idle.
 -- Only a position reached by our own placement is eligible for a later return.
 local function owns_position(p)
     return db.actor and rawequal(db.actor, p.actor)
@@ -157,9 +157,9 @@ local function advance(s)
     s.placed = true
     s.clips.heading = s.placement.yaw
     if trio_furniture.action_yaw(s.placement) then
-        s.clips.actions={"vodka","sausage","bread","energy","guitar","smoke"}
+        s.clips.actions=trio_actions_motion.list("chair")
         s.clips.action_variants={}
-        for _,id in ipairs(s.clips.actions) do s.clips.action_variants[id]="seat_top" end
+        for _,id in ipairs(s.clips.actions) do s.clips.action_variants[id]="chair" end
     end
     s.active = trio_pose.start("furniture", s.clips, function(reason) finish(s, reason) end)
     if s.placement.chair then s.token.active = s.active end

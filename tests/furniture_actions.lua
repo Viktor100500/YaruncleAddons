@@ -105,20 +105,33 @@ function ray_pick()
 end
 trio_furniture=module('trio_furniture')
 axr_main={callback_add=function()end}
-sound_object=function()return {length=function()return 6000 end}end
-local actual_actions=module('trio_actions_motion')
-for _,id in ipairs(actual_actions.list())do
- check(not actual_actions.choose(id,nil,'chair'),'legacy chair variant rejected')
- check((actual_actions.choose(id,nil,'seat_top')~=nil)==(id~='pda'),'strict seat_top whitelist '..id)
+sound_object=setmetatable({s2d=2},{__call=function()
+ return {length=function()return 6000 end,play=function()end,stop=function()end}
+end})
+local prop
+function system_ini()
+ return {line_exist=function(_,_,k)return k=='visual' end,r_string=function(_,id)return id end}
 end
-check(not actual_actions.choose('bread',nil,'arbitrary'),'unknown variant rejected')
+function actor:add_attachment(_,id)
+ assert(not prop);prop=id;record('prop')
+ return {set_parent_bone=function()end}
+end
+function actor:remove_attachment()prop=nil;record('prop_stop')end
+trio_actions_motion=module('trio_actions_motion')
+local choices='vodka,sausage,bread,energy,guitar,beer,mineral'
+local items={vodka='vodka',sausage='kolbasa',bread='bread',energy='energy_drink',guitar='guitar_b',beer='beer',mineral='mineral_water'}
+local families={vodka='drink',sausage='eat',bread='eat',energy='drink',guitar='guitar',beer='drink',mineral='drink'}
+for _,id in ipairs(trio_actions_motion.list())do
+ check(not trio_actions_motion.choose(id,nil,'seat_top'),'reject ground clip on a seat '..id)
+ check((trio_actions_motion.choose(id,nil,'chair')~=nil)==(items[id]~=nil),'strict chair whitelist '..id)
+end
+check(not trio_actions_motion.choose('beer') and not trio_actions_motion.choose('mineral'),'chair-only drinks')
+check(not trio_actions_motion.choose('bread',nil,'arbitrary'),'unknown variant rejected')
 local held,releases=false,0
 trio_furniture_motion=module('trio_furniture_motion')
 function trio_furniture_motion.acquire()held=true;return {}end
 function trio_furniture_motion.is_held()return held end
 function trio_furniture_motion.release()held=false;releases=releases+1 end
-trio_actions_motion={list=actual_actions.list,choose=actual_actions.choose,
- start=function()record("prop");return true end,stop=function()record("prop_stop")end}
 trio_actions_sync={begin=function(s)record('send');if throw_send then error('send')end sends[#sends+1]=s.clip end,finish=function()record('finish')end}
 trio_pose_motion={clips=function()return {}end,available=function()return true end,
  play_local=function(c,phase)if reject then record('clip_refused');return false end;record('clip:'..tostring(phase));local_clip=c[phase or 'enter'];return true end,
@@ -141,6 +154,17 @@ local function setup(kind)
  check(trio_pose.phase()=='idle','normal sit idle '..kind)
 end
 local function near(a,b)return a:distance_to(b)<.001 end
+local function complete(id)
+ local prefix='animpoint_sit_normal_'..families[id]..'_'
+ local main=id=='guitar' and 'idle_1' or 'idle_rnd_2'
+ for i,suffix in ipairs({'in_1','in_2',main,'out_1','out_2'})do
+  check(local_clip==prefix..suffix and sends[#sends]==local_clip,'NPC clip on both sides '..id..' '..suffix)
+  check(prop==(i>=2 and i<=4 and items[id] or nil),'NPC item timing '..id..' '..suffix)
+  check(trio_pose.current_action_id()==id and held and not trio_pose.actions_ready(),'one active action '..id)
+  tick(12000)
+ end
+ settle()
+end
 local function no_announcement(label)
  for _,e in ipairs(trace)do check(e.k~='send' and e.k~='finish',label..': never began network action')end
 end
@@ -153,7 +177,8 @@ for _,kind in ipairs({'placeable_chair','placeable_stool','child_bench'})do
  -- Simulate a view change after seating. Free-look must leave body independent.
  tick();camera_h[cam]=custom and .62 or -.2;tick()
  local normal=V(pos);local normal_heading=heading
- local ids=trio_pose.action_ids();check(#ids==6,'six measured actions '..kind)
+ local ids=trio_pose.action_ids();check(table.concat(ids,',')==choices,'seven chair actions '..kind)
+ check(not trio_pose.play_action('smoke') and not trio_pose.play_action('pda'),'no ground fallback')
  for _,id in ipairs(ids)do
   trace={};local moves=transform_calls
   local view_h,view_p=custom and orbit_h or camera_h[cam],custom and orbit_p or camera_p[cam]
@@ -162,22 +187,22 @@ for _,kind in ipairs({'placeable_chair','placeable_stool','child_bench'})do
   settle()
   check(math.abs((custom and orbit_h or camera_h[cam])-view_h)<.001,'user yaw preserved during action')
   check(math.abs((custom and orbit_p or camera_p[cam])-view_p)<.001,'user pitch preserved during action')
-  local expected=math.pi/2-rotation
+  local expected=trio_furniture.models[kind].yaw-rotation
   local first_move,first_clip
   for i,e in ipairs(trace)do
    if e.k=='move' and not first_move then first_move=i;check(math.abs(e.h-expected)<.001,'body aligned before first move')end
    if e.k=='clip:action' then first_clip=i;check(math.abs(e.h-expected)<.001,'body aligned before clip')end
   end
   check(first_move and first_clip and first_move<first_clip,'move before skeletal action')
-  check(pos.y>.53 and pos.y<.56,'root above true seat')
+  check(near(pos,V(normal.x-.5*math.sin(expected),normal.y,normal.z-.5*math.cos(expected))),
+        'half-metre root compensation at unchanged elevation')
   check(trio_pose.phase()=='action','action phase')
   check(sends[#sends]==local_clip,'same local/peer clip')
   check(held,'reservation during action')
   if custom then event('on_before_mouse_move',23,-7,false,{ret_value=false});tick();view_h,view_p=orbit_h,orbit_p
   else camera_h[cam],camera_p[cam]=.81,-.44;view_h,view_p=.81,-.44 end
   trace={}
-  tick(id=='smoke' and 20000 or id=='guitar' and 6100 or 3400)
-  settle()
+  complete(id)
   check(trio_pose.phase()=='idle' and near(pos,normal),'normal root restored '..id)
   check(math.abs(heading-normal_heading)<.001,'normal yaw restored')
   check(math.abs((custom and orbit_h or camera_h[cam])-view_h)<.001,'latest user yaw preserved after return')
@@ -187,12 +212,12 @@ for _,kind in ipairs({'placeable_chair','placeable_stool','child_bench'})do
  -- A frozen HF prop may be visible but absent from all floor/seat ray results.
  local nr=rays
  blocked=true;support_lost=true;trace={}
- check(#trio_pose.action_ids()==6 and rays==nr,'no seat rays in HUD availability')
+ check(#trio_pose.action_ids()==7 and rays==nr,'no seat rays in HUD availability')
  check(trio_pose.play_action('bread'),'visible chair accepts action through clutter')
  settle()
  check(trio_pose.phase()=='action','clutter does not reject an action after the turn')
- tick(3400);settle()
- check(near(pos,normal) and trio_pose.phase()=='idle' and #trio_pose.action_ids()==6,'return to same anchor and choices')
+ complete('bread')
+ check(near(pos,normal) and trio_pose.phase()=='idle' and #trio_pose.action_ids()==7,'return to same anchor and choices')
  blocked=false;support_lost=false
  trace={};reject=true;check(trio_pose.play_action('bread'),'clip rejection preparation');settle();settle();check(near(pos,normal),'clip failure rollback');no_announcement('local clip refusal');reject=false
  throw_send=true;check(trio_pose.play_action('bread'),'send rejection preparation');settle();settle();check(near(pos,normal),'send failure rollback');throw_send=false
@@ -206,14 +231,14 @@ rotation=0;camera_mode(false)
 setup('placeable_fchair');check(#trio_pose.action_ids()==0,'unverified armchair hidden');trio_pose.stop('cancel')
 for _,why in ipairs({'wounded','vehicle','external','missing','reservation','death','other_actor','camera','air'})do
  setup('placeable_chair');check(trio_pose.play_action('guitar'),'start interrupt '..why);settle()
- local elevated=V(pos)
+ local action_root=V(pos)
  if why=='wounded' then wounded=true elseif why=='vehicle' then vehicle=true elseif why=='external' then pos=V(5,2,5)
  elseif why=='missing' then missing=true elseif why=='reservation' then held=false elseif why=='death' then dead=true elseif why=='other_actor' then db.actor=setmetatable({}, {__index=actor}) elseif why=='camera' then cam=1 elseif why=='air' then moving=0x100 end
  tick();settle();tick(3000)
  check(not trio_pose.is_posed() and not held,'interrupt cleanup '..why)
  if why=='camera' then check(cam==1,'foreign camera retained') end
  if why=='external' then check(pos.x==5 and pos.y==2,'external relocation preserved')
- elseif why=='wounded' or why=='vehicle' or why=='death' or why=='missing' or why=='other_actor' or why=='air' then check(near(pos,elevated),'unsafe actor never relocated '..why) end
+ elseif why=='wounded' or why=='vehicle' or why=='death' or why=='missing' or why=='other_actor' or why=='air' then check(near(pos,action_root),'unsafe actor never relocated '..why) end
 end
 check(releases==28,'one release per seat lifecycle')
 -- Cancellation during preparation never starts a prop/clip/network action.

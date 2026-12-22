@@ -2,7 +2,7 @@
 -- Hold LMB, move onto an action, release to choose. Outside a button cancels.
 -- Fire ownership outlives the panel and, if held, the pose itself.
 local XML = 'trio_actions_panel.xml'
-local ICONS = { vodka='vodka', sausage='kolbasa', smoke='cigarettes',
+local ICONS = { vodka='vodka', sausage='kolbasa', smoke='cigarettes', beer='beer', mineral='mineral_water',
     guitar='guitar_a', bread='bread', energy='energy_drink', pda='device_pda_1' }
 HUD = nil
 local choosing = false

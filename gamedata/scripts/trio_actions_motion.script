@@ -1,6 +1,6 @@
--- Cosmetic ground-sitting NPC actions. No inventory, consumption or world objects.
+-- Cosmetic NPC actions. No inventory, consumption or world objects.
 -- The caller owns pose/camera, play_cycle, repetition and peer announcements.
--- Durations come from the active xrRazom OMF, frames / 30 fps, speed 1.
+-- Durations come from the active xrRazom OMF, frames / (30 fps * clip speed).
 local attachment_name = "trio_actions_prop"
 local active
 local last_stamp = 0
@@ -8,7 +8,8 @@ local last_stamp = 0
 -- Declared while scripts load, before consumers register their on_game_start.
 axr_main.callback_add("trio_guitar_start")
 local ids = {"vodka", "sausage", "bread", "energy", "guitar", "smoke", "pda"}
-local stage_fields = {"clip", "duration", "clip_ms", "item", "sound", "loop"}
+local chair_ids = {"vodka", "sausage", "bread", "energy", "guitar", "beer", "mineral"}
+local stage_fields = {"clip", "duration", "clip_ms", "item", "sound", "loop", "delay"}
 local function select_phase(spec, index)
     for _, key in ipairs(stage_fields) do spec[key] = spec.phases[index][key] end
     spec.phase_index = index
@@ -23,20 +24,59 @@ local actions = {
     pda = {clip="item_5_attack_1_0", duration=6767, item="pda_for_nps"},
 }
 
-function list()
+-- state_mgr_animation_list_animpoint: only motions with a transition from
+-- animpoint_sit_normal. The chair guitar is held by the left hand.
+local chair_actions = {
+    vodka = {family="drink", item="vodka", sound=actions.vodka.sound},
+    sausage = {family="eat", item="kolbasa", sound=actions.sausage.sound, min_distance=1, max_distance=6},
+    bread = {family="eat", item="bread", sound=actions.bread.sound, min_distance=1, max_distance=6},
+    energy = {family="drink", item="energy_drink", sound=actions.energy.sound},
+    guitar = {family="guitar", item="guitar_b"},
+    beer = {family="drink", item="beer", sound=actions.vodka.sound},
+    mineral = {family="drink", item="mineral_water", sound=actions.vodka.sound},
+}
+
+function list(variant)
     local result = {}
-    for i, id in ipairs(ids) do result[i] = id end
+    for i, id in ipairs(variant == "chair" and chair_ids or ids) do result[i] = id end
     return result
+end
+
+local function chair_phases(spec)
+    local prefix = "animpoint_sit_normal_" .. spec.family .. "_"
+    local function stage(name, frames, speed, item)
+        local ms = frames * 1000 / (30 * speed)
+        return {clip=prefix..name, duration=ms, clip_ms=ms, item=item or "", sound="", loop=false}
+    end
+    local item = spec.item
+    local phases
+    if spec.family == "guitar" then
+        phases = {stage("in_1",31,.8), stage("in_2",51,.8,item), stage("idle_1",181,.7,item),
+                  stage("out_1",46,.8,item), stage("out_2",28,.8)}
+        phases[3].duration, phases[3].loop = spec.duration, true
+    elseif spec.family == "eat" then
+        phases = {stage("in_1",31,1), stage("in_2",31,.8,item), stage("idle_rnd_2",301,1,item),
+                  stage("out_1",31,.8,item), stage("out_2",31,.8)}
+        phases[3].delay = .45
+    else
+        phases = {stage("in_1",31,.9), stage("in_2",31,.8,item), stage("idle_rnd_2",301,.9,item),
+                  stage("out_1",31,.9,item), stage("out_2",31,.9)}
+        -- The NPC raises the bottle several seconds into the drinking cycle.
+        phases[3].delay = 4.3
+    end
+    phases[3].sound = spec.sound
+    return phases
 end
 
 -- Called ONCE by the sender; serialize the chosen sound, never randomize at peers.
 function choose(id, sound_key, variant)
-    local action = actions[id]
+    local catalog = variant == "chair" and chair_actions or actions
+    local action = catalog[id]
     if not action then return nil, "unknown_action" end
     -- Variants are fixed clip sets, never caller-supplied paths or animation names.
     if variant ~= nil and not (variant == "standing" and id == "smoke"
         or variant == "sit_knee" and id == "guitar"
-        or variant == "seat_top" and id ~= "pda") then
+        or variant == "chair") then
         return nil, "incompatible_variant"
     end
     local result = {id=id, loop=false, sound="", variant=variant}
@@ -65,7 +105,10 @@ function choose(id, sound_key, variant)
     end
     if sound_key ~= nil and result.sound ~= sound_key then return nil, "invalid_sound" end
     result.clip_ms = result.clip_ms or result.duration
-    if variant == "sit_knee" then
+    if variant == "chair" then
+        result.phases = chair_phases(result)
+        select_phase(result, 1)
+    elseif variant == "sit_knee" then
         result.variant = variant
         local function transition(clip, frames, item)
             return {clip=clip, duration=frames/30*1000, clip_ms=frames/30*1000,
@@ -82,6 +125,16 @@ function choose(id, sound_key, variant)
         select_phase(result, 1)
     end
     return result
+end
+
+-- Audio-only events identify the chair family so observers use the same
+-- timing. Never accept a delay, clip, item or duration from a packet.
+function audio_spec(id, key)
+    local chair_id = id:match("^chair(%a+)$")
+    if not chair_id then return choose(id, key) end
+    local spec = choose(chair_id, key, "chair")
+    if spec then select_phase(spec, 3) end
+    return spec
 end
 
 -- INI's Lua API exports r_string (r_fvector3 is a C++ method, not Lua).
@@ -132,9 +185,9 @@ function play_sound(actor, spec, local_listener)
     local snd = sound_object(spec.sound)
     local ok, err = pcall(function()
         if local_listener then
-            snd:play(actor, 0, sound_object.s2d)
+            snd:play(actor, spec.delay or 0, sound_object.s2d)
         else
-            snd:play_at_pos(actor, actor:position(), 0, sound_object.s3d)
+            snd:play_at_pos(actor, actor:position(), spec.delay or 0, sound_object.s3d)
             if spec.max_distance then
                 snd.min_distance = spec.min_distance
                 snd.max_distance = spec.max_distance
@@ -165,7 +218,8 @@ end
 -- Does NOT play the skeletal clip or send packets. Call stop on finish AND cancel.
 -- Hold returned success before exposing the animation to observers.
 function start(actor, spec)
-    if not actor or not spec or not actions[spec.id] then return false, "invalid_action" end
+    local catalog = spec and spec.variant == "chair" and chair_actions or actions
+    if not actor or not spec or not catalog[spec.id] then return false, "invalid_action" end
     stop(actor)
     if spec.phases then select_phase(spec, 1) end
     spec.announced = nil

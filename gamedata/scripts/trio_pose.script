@@ -607,12 +607,12 @@ function action_ids(for_display)
     if not showing and st.kind=="furniture" and not (trio_furniture_pose
         and trio_furniture_pose.action_available()) then return {} end
     local result = {}
-    for _, id in ipairs(trio_actions_motion.list()) do
+    for _, id in ipairs(trio_actions_motion.list(st.kind == "furniture" and "chair" or nil)) do
         local include = allowed == nil
         for _, candidate in ipairs(allowed or {}) do if candidate == id then include = true; break end end
         -- Furniture must opt in to both an action and its compatible clip family.
         if st.kind == "furniture" and not (allowed and st.clips.action_variants
-           and st.clips.action_variants[id]) then include = false end
+           and st.clips.action_variants[id] == "chair") then include = false end
         if include then result[#result + 1] = id end
     end
     return result

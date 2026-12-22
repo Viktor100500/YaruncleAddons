@@ -11,6 +11,10 @@
 <string id="st_trio_actions_tip_energy"><text>Отпустите ЛКМ, чтобы выпить энергетик. Без расхода.</text></string>
 <string id="st_trio_actions_guitar"><text>Гитара</text></string>
 <string id="st_trio_actions_tip_guitar"><text>Отпустите ЛКМ, чтобы сыграть на гитаре. Без расхода.</text></string>
+<string id="st_trio_actions_beer"><text>Пиво</text></string>
+<string id="st_trio_actions_tip_beer"><text>Отпустите ЛКМ, чтобы выпить пива. Без расхода.</text></string>
+<string id="st_trio_actions_mineral"><text>Минералка</text></string>
+<string id="st_trio_actions_tip_mineral"><text>Отпустите ЛКМ, чтобы выпить минералки. Без расхода.</text></string>
 <string id="st_trio_actions_smoke"><text>Курить</text></string>
 <string id="st_trio_actions_tip_smoke"><text>Отпустите ЛКМ, чтобы покурить. Без расхода.</text></string>
 <string id="st_trio_actions_pda"><text>КПК</text></string>
