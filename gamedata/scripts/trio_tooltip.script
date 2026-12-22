@@ -48,16 +48,31 @@ function shortened(full,raw)
     local stop=raw:find('\\n',1,true) or raw:find('\n',1,true) or (#raw+1)
     local lore=raw:sub(1,stop-1)
     local plain=lore:gsub('%%c%[.-%]','')
-    local words={}
+    local words,count={},0
     for word in plain:gmatch('%S+') do
         words[#words+1]=word
-        if #words==5 then break end
+        -- PP-2000 has a standalone dash between the name and the prose.
+        if word~='-' and word~='\150' and word~='\151' then count=count+1 end
+        if count==5 then break end
     end
-    if #words==0 then return full end
+    if count==0 then return full end
     -- A sentence may end at word five; keep its closing quotes, not its dots.
-    words[#words]=words[#words]:gsub('%.+$','')
+    words[#words]=words[#words]:gsub('[.,]+$','')
+    local color='%c[default]'
+    for tag in full:sub(1,first+#lore-1):gmatch('%%c%[[^%]]*%]') do color=tag end
     return full:sub(1,first-1)..table.concat(words,' ')..game.translate_string('st_trio_tooltip_ellipsis')..'\\n'..
-        game.translate_string('st_trio_tooltip_toggle')..raw:sub(stop)..full:sub(last+1)
+        '%c[yellow]'..game.translate_string('st_trio_tooltip_toggle')..color..raw:sub(stop)..full:sub(last+1)
+end
+
+-- Only this localized heading, both in text-only hints and Details. The
+-- native icon caption is already stripped of color tags by SyncRecipesText.
+local function craft_text(text)
+    if type(text)~='string' or not text:find('\149',1,true) then return text end
+    local header=game.translate_string('st_craft_used_for')
+    local first,last=text:find(header,1,true)
+    if not first then return text end
+    local label=header:gsub(' *\149 *','',1)
+    return text:sub(1,first-1)..label..text:sub(last+1)
 end
 
 local function hide(self)
@@ -68,53 +83,65 @@ local function hide(self)
     end
 end
 
--- Native container bounds can be the full description height, especially after
--- MoveRecipesRightVertical. Its actual cell profile is the authoritative size.
-local function block(self,name,ccname,y)
+-- The outer container can be as tall as the whole card. Use the bottom
+-- of the last occupied row, including tall icons, not the last input item.
+local function content_height(cc)
+    local bottom=0
+    for _,ci in pairs(cc.cell or {}) do
+        if ci:IsShown() then
+            bottom=math.max(bottom,ci.cell:GetWndPos().y+ci.cell:GetHeight())
+        end
+    end
+    return bottom>0 and bottom or cc.prof:GetHeight()
+end
+local function block(self,name,ccname,y,gap)
     local w,caption=self[name],self[name..'_txt']
     local cc=self.CC and self.CC[ccname]
     if not (w and w:IsShown()) or (cc and (cc.row_end or 0)==0) then
         if caption then caption:Show(false) end
         return y
     end
-    local p=w:GetWndPos()
+    local x=ccname=='part' and self.desc:GetWndPos().x or w:GetWndPos().x
     if caption and caption:IsShown() then
+        if ccname=='part' then caption:SetTextAlignment(0) end
         caption:AdjustHeightToText()
-        caption:SetWndPos(point(p.x,y))
+        caption:SetWndPos(point(x,y))
         y=y+caption:GetHeight()+4
     end
-    w:SetWndPos(point(p.x,y))
+    w:SetWndPos(point(x,y))
     local height=w:GetHeight()
     if cc then
         cc.prof:SetWndPos(point(0,0))
-        height=cc.prof:GetHeight()
+        height=content_height(cc)
+        if height>cc.prof:GetHeight() then
+            cc.prof:SetWndSize(point(cc.prof:GetWidth(),height))
+            cc.scroll:SetWndSize(point(cc.scroll:GetWidth(),height))
+        end
         w:SetWndSize(point(w:GetWidth(),height))
     end
-    return y+height+GAP
+    return y+height+gap
 end
-local function pack(self,s)
+local function pack(self,s,gap)
+    gap=gap or GAP
     local p=self.desc:GetWndPos()
-    local y=p.y+self.desc:GetHeight()+GAP
+    local y=p.y+self.desc:GetHeight()+gap
     local stats=self.stats_dialog
-    local stats_y=y
     if stats and stats:IsShown() then
         local q=stats:GetWndPos();stats:SetWndPos(point(q.x,y))
-        y=y+stats:GetHeight()+GAP
+        y=y+stats:GetHeight()+gap
     end
     if self.ammo and self.ammo:IsShown() then
         local q=self.ammo:GetWndPos();self.ammo:SetWndPos(point(q.x,y))
-        y=y+self.ammo:GetHeight()+GAP
+        y=y+self.ammo:GetHeight()+gap
     end
-    local side=self.parts and stats and stats:IsShown() and not (self.ammo and self.ammo:IsShown())
-        and self.parts:GetWndPos().x>=stats:GetWndPos().x+stats:GetWidth()
-    y=math.max(y,block(self,'parts','part',side and stats_y or y))
-    y=block(self,'recipes','recipes',y)
-    y=block(self,'cooking','cooking',y)
+    y=block(self,'parts','part',y,gap)
+    y=block(self,'recipes','recipes',y,gap)
+    y=block(self,'cooking','cooking',y,gap)
     if s.parts:IsShown() then
         s.caption:SetWndPos(point(12,y));s.caption:AdjustHeightToText()
         y=y+s.caption:GetHeight()+4
         s.parts:SetWndPos(point(12,y))
-        y=y+s.parts:GetHeight()+GAP
+        y=y+s.parts:GetHeight()+gap
     end
     self.frame:SetWndSize(point(self.frame:GetWidth(),y))
     return y
@@ -129,6 +156,7 @@ function layout(self)
     if s.overflow and not s.expanded then
         restore(s);self.desc:SetText(s.shorttext);self.desc:AdjustHeightToText()
         s.height=pack(self,s)
+        if s.height>H-PAD*2 then s.height=pack(self,s,2) end
     else s.height=fullheight end
     local c=GetCursorPosition()
     local w=self.frame:GetWidth()
@@ -166,6 +194,31 @@ function install()
     if class._trio_tooltip_installed then return end
     class._trio_tooltip_installed=true
     local init,update,reset,show=class.__init,class.Update,class.Reset,class.Show
+    -- GAMMA has already laid out the full-width grid with its condition labels
+    -- here. Its overflow fallback would re-create that grid at width 100
+    -- before we even get to measure the shortened description.
+    local move_right=class.MovePartsRightVertical
+    if move_right then
+        class.MovePartsRightVertical=function(self,...)
+            if not self._trio_tooltip then return move_right(self,...) end
+        end
+    end
+    local recipes=class.SyncRecipesText
+    if recipes then
+        class.SyncRecipesText=function(self,vertical,cont,text)
+            recipes(self,vertical,cont,text)
+            if cont=='recipes' and text=='st_craft_used_for' then
+                self.recipes_txt:SetText((self.recipes_txt:GetText():gsub('^%s*\149%s*','',1)))
+            end
+        end
+    end
+    local sheet=ui_itm_details and ui_itm_details.UIItemSheet
+    if sheet and sheet.AddText then
+        local add=sheet.AddText
+        sheet.AddText=function(self,xml,path,offset,text,...)
+            return add(self,xml,path,offset,craft_text(text),...)
+        end
+    end
     class.__init=function(self,...)
         init(self,...)
         local xml=CScriptXmlInit();xml:ParseFile('ui_trio_tooltip.xml')
@@ -192,6 +245,7 @@ function install()
         if not s or not self:IsShown() then return end
         local key=self.id and ('id:'..tostring(self.id)) or ('sec:'..tostring(self.section))
         capture(self,s)
+        s.fulltext=craft_text(s.fulltext)
         if key~=s.key then
             s.key=key;s.expanded=false;s.key_down={}
             local list=composition(self.section)
@@ -202,7 +256,7 @@ function install()
             s.cc.scroll:SetWndSize(point(width,20))
             s.cc:SetGridSpecs(35,5);s.cc:Reinit(list);s.cc:AdjustHeightToCell()
             s.cc.prof:SetWndPos(point(0,0))
-            s.parts:SetWndSize(point(width,s.cc.prof:GetHeight()))
+            s.parts:SetWndSize(point(width,content_height(s.cc)))
         end
         local descid=ini_sys:r_string_ex(self.section,'description')
         local raw=descid and game.translate_string(descid)

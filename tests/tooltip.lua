@@ -9,15 +9,17 @@ local function wnd(w,h,text)
  GetWidth=function(s)return s.w end,GetHeight=function(s)return s.h end,
  SetWndSize=function(s,p)s.w,s.h=p.x,p.y end,Show=function(s,v)s.shown=v end,IsShown=function(s)return s.shown end,
  SetText=function(s,t)s.text=t end,GetText=function(s)return s.text end,
+ SetTextAlignment=function(s,a)s.align=a end,
  AdjustHeightToText=function(s)
   local lines=0
-  for line in (s.text..'\\n'):gmatch('(.-)\\n') do lines=lines+math.max(1,math.ceil(#line/50)) end
+  for line in (s.text:gsub('%%c%[.-%]','')..'\\n'):gmatch('(.-)\\n') do lines=lines+math.max(1,math.ceil(#line/50)) end
   s.h=20*lines
  end,IsCursorOverWindow=function()return true end}
 end
 local raw=('one two three four five six seven eight nine ten '):rep(60)
 local features='\\n%c[255,100,200,100]Features: complete technical values\\nPower 100%'
 local descriptions={long=raw..features,short='A short sleeping bag.'}
+descriptions.st_craft_used_for='%c[d_orange] \149 %c[pda_white]Used for crafting:%c[ui_gray_2]'
 game={translate_string=function(k)return ({st_trio_tooltip_ellipsis='...',st_trio_tooltip_toggle='Expand / hide - PgDn'})[k] or descriptions[k] or k end}
 ini_sys={r_string_ex=function(_,sec,k)
  if k=='description' then return sec end
@@ -31,14 +33,19 @@ check(#composition('quest')==0 and #composition('long')==0,'empty/quest sections
 check(#composition('scope')==3,'parent section uses same source as Details')
 local full='Condition 67%\\n'..descriptions.long..'\\nGenerated suffix'
 local short=shortened(full,descriptions.long)
-check(short=='Condition 67%\\none two three four five...\\nExpand / hide - PgDn'..features..'\\nGenerated suffix','only five lore words; header/features/generated footer byte intact')
+local hint='%c[yellow]Expand / hide - PgDn%c[default]'
+check(short=='Condition 67%\\none two three four five...\\n'..hint..features..'\\nGenerated suffix','only five lore words; header/features/generated footer byte intact')
+local gun='Model-2 - compact 9-mm automatic weapon, built in 1999'
+check(shortened('%c[ui_gray_2]'..gun..'\\nNext',gun)==
+ '%c[ui_gray_2]Model-2 - compact 9-mm automatic weapon...\\n%c[yellow]Expand / hide - PgDn%c[ui_gray_2]\\nNext',
+ 'standalone dash is not a word and yellow ends at the end of the prompt')
 check(shortened(full,'missing')==full,'unknown formatter never truncates technical data')
 -- Synthetic prose with the game's single-byte quote/ellipsis encoding.
 local punctuated='one two three four \171five\187. six seven'..features
 local translate=game.translate_string
 game.translate_string=function(k)return k=='st_trio_tooltip_ellipsis' and '\133' or translate(k)end
 check(shortened('Header\\n'..punctuated..'\\nFooter',punctuated)==
- 'Header\\none two three four \171five\187\133\\nExpand / hide - PgDn'..features..'\\nFooter',
+ 'Header\\none two three four \171five\187\133\\n'..hint..features..'\\nFooter',
  'sentence dot removed before one ellipsis; closing quote, header and technical suffix retained')
 game.translate_string=translate
 local callback
@@ -74,6 +81,15 @@ utils_ui={UICellContainer=ccclass,UIInfoItem={
  Show=function(s,v)s.dialog:Show(v)end,IsShown=function(s)return s.dialog:IsShown()end}}
 DIK_keys={DIK_NEXT=209,DIK_PRIOR=201};ui_events={WINDOW_KEY_PRESSED=1,WINDOW_KEY_RELEASED=0,WINDOW_KEY_HOLD=2}
 GetCursorPosition=function()return {x=1010,y=750}end
+local sheet={AddText=function(_,xml,path,offset,text)return text,offset end}
+ui_itm_details={UIItemSheet=sheet}
+function utils_ui.UIInfoItem:MovePartsRightVertical()
+ self.parts.x,self.parts.w,self.parts_txt.align=300,100,2
+end
+function utils_ui.UIInfoItem:SyncRecipesText(vertical,cont,header)
+ local text=game.translate_string(header):gsub('%%c%[.-%]',''):gsub('^%s*','')
+ self[cont..'_txt']:SetText(text)
+end
 install()
 local c=utils_ui.UIInfoItem
 local info=setmetatable({},{__index=c});info:__init();info:Update(nil,'short')
@@ -133,4 +149,40 @@ info:Update(nil,'short');check(not s.expanded and not s.overflow and info.desc.t
 check(key(cc,209,1)=='native','fitting hint does not intercept page keys')
 info:Update(nil,'long');info.owner={IsShown=function()return false end};callback()
 check(not info:IsShown() and not s.parts:IsShown() and not s.expanded,'owner close clears state')
+-- The original full-height overflow fallback would put the grid in a
+-- narrow right column. Preserve all five cells and measure an uneven row.
+local guninfo=setmetatable({},{__index=c});guninfo:__init()
+guninfo.recipes:Show(false)
+guninfo.stats_dialog:Show(true);guninfo.stats_dialog.h=360
+guninfo.ammo=wnd(350,110)
+guninfo.parts,guninfo.parts_txt=wnd(456,1000),wnd(456,35,'Parts')
+local parts=container();guninfo.CC.part=parts;parts.row_end=2;parts.prof.h=40
+parts.cell={}
+for i=1,6 do
+ local w=wnd(32,i==3 and 76 or 35);w.y=i==6 and 900 or 5
+ parts.cell[i]={cell=w,IsShown=function(row)return row.cell.shown end}
+ if i==6 then w:Show(false) end
+end
+guninfo:MovePartsRightVertical()
+guninfo:Update(nil,'long')
+local gs=guninfo._trio_tooltip
+check(gs.overflow and not gs.expanded and guninfo.desc.text:find(hint,1,true),'folded, only prompt yellow')
+check(guninfo.parts.x==guninfo.desc.x and guninfo.parts_txt.x==guninfo.desc.x and
+ guninfo.parts.w==456 and guninfo.parts_txt.align==0,'left aligned, wide native parts grid')
+check(guninfo.parts.h==81 and guninfo.parts.y+81<=guninfo.frame.h and
+ guninfo.dialog.y+guninfo.frame.h<=768,'tallest visible part is above the bottom of the screen')
+check(guninfo.ammo.y>=guninfo.stats_dialog.y+360 and guninfo.parts_txt.y>=guninfo.ammo.y+110,'no stats/ammo overlap')
+local h0=gs.height
+check(toggle(guninfo) and gs.height>768 and not guninfo.desc.text:find('PgDn',1,true),'expanded prose can exceed screen')
+check(toggle(guninfo) and gs.height==h0 and guninfo.parts.h==81,'re-folded geometry stable')
+local heading=descriptions.st_craft_used_for
+local other='\149 Other'
+local tx,offset=sheet:AddText(nil,'caption',15,other..heading..other)
+check(tx==other..'%c[d_orange]%c[pda_white]Used for crafting:%c[ui_gray_2]'..other and offset==15,
+ 'only the exact localized crafting heading changes; markers on both sides preserved')
+local x0=guninfo.recipes_txt.x
+guninfo:SyncRecipesText(false,'recipes','st_craft_used_for')
+check(guninfo.recipes_txt.text=='Used for crafting:' and guninfo.recipes_txt.x==x0,'same left alignment, no crafting bullet')
+guninfo:SyncRecipesText(false,'recipes',other)
+check(guninfo.recipes_txt.text==other,'unlocks and other bullets untouched')
 print('PASS tooltip '..n..' focused checks')
