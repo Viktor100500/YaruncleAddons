@@ -1,0 +1,157 @@
+-- What taking an item apart gives and costs. Follows the native rules of
+-- item_parts, ammo_maker and DIT; no UI, nothing is cached here.
+local tool_limits={leatherman_tool="leatherman_limit",swiss_knife="swiss_limit",grooming="grooming_limit"}
+
+local function row(sec,kind,n,extra)
+    local r={sec=sec,kind=kind,cond=nil,chance=1,min=n,max=n,expect=n,random=false,removable=false}
+    for k,v in pairs(extra or {}) do r[k]=v end
+    return r
+end
+local function chance_base()
+    return itms_manager.ini_parts:r_float_ex("settings","disassembly_chance") or 40
+end
+local function is_barrel(sec)
+    return arti_jamming and arti_jamming.is_barrel(sec) and true or false
+end
+-- Native display order, barrel first.
+local function part_keys(parts,skip,skip_2)
+    local keys={}
+    for k in pairs(parts) do
+        if k~=skip and k~=skip_2 and IsItem("part",k) then keys[#keys+1]=k end
+    end
+    local sort=zzzz_arti_jamming_repairs and zzzz_arti_jamming_repairs.sort_parts
+    table.sort(keys,function(a,b)
+        local x,y=is_barrel(a),is_barrel(b)
+        if x~=y then return x end
+        if sort then return sort(parts,a,b) end
+        return a<b
+    end)
+    return keys
+end
+local function parts_rows(rows,obj,weapon)
+    local sec=obj:section()
+    local parts=item_parts.get_parts_con(obj,nil,true) or {}
+    local parent=weapon and ini_sys:r_string_ex(sec,"parent_section")
+    local strip=weapon and arti_jamming and zzzz_arti_jamming_repairs and zzzz_arti_jamming_repairs.act_fieldstrip
+    local chance=math.min(1,(chance_base()+obj:condition()*100)/100)
+    for _,k in ipairs(part_keys(parts,sec,parent)) do
+        local v=parts[k]
+        local c=v>0 and chance or 0
+        rows[#rows+1]=row(k,"part",v>0 and 1 or 0,{cond=v>=0 and v/100 or -1,chance=c,expect=c,
+            min=c>=1 and 1 or 0,random=c>0 and c<1,removable=v>0 and strip and not is_barrel(k) and true or false})
+    end
+end
+local function weapon_rows(rows,obj)
+    parts_rows(rows,obj,true)
+    local sec=obj:section()
+    local scope_suffix=utils_item.has_scope(sec)
+    local addons={}
+    if scope_suffix then
+        addons[#addons+1]=scope_suffix
+        sec=sec:gsub("_"..scope_suffix,"")
+    end
+    -- disassembly_weapon_spare_parts: every listed section gets its own rolls.
+    local tries=math.floor(ini_sys:r_float_ex(sec,"inv_weight") or 2)
+    if (ini_sys:r_float_ex(sec,"single_handed") or 1)==1 then tries=1 end
+    local chance=chance_base()/200
+    for _,spare in ipairs(utils_data.collect_section(itms_manager.ini_parts,"weapons_spare_parts") or {}) do
+        if tries>0 then
+            rows[#rows+1]=row(spare,"scrap",tries,{min=0,expect=tries*chance,chance=chance,random=true})
+        end
+    end
+    local function read(section,key) return utils_data.read_from_ini(nil,section,key,"string",nil) end
+    if obj:weapon_scope_status()==2 and utils_item.addon_attached(obj,"sc") then
+        addons[#addons+1]=read(read(sec,"scopes_sect"),"scope_name")
+    end
+    if obj:weapon_silencer_status()==2 and utils_item.addon_attached(obj,"sl") then
+        addons[#addons+1]=read(sec,"silencer_name")
+    end
+    if obj:weapon_grenadelauncher_status()==2 and utils_item.addon_attached(obj,"gl") then
+        addons[#addons+1]=read(sec,"grenade_launcher_name")
+    end
+    for _,addon in ipairs(addons) do rows[#rows+1]=row(addon,"addon",1) end
+    local rounds=obj:get_ammo_in_magazine() or 0
+    if rounds>0 then
+        local ammo=utils_item.get_ammo(obj:section(),obj:id())[obj:get_ammo_type()+1]
+        if ammo then rows[#rows+1]=row(ammo,"mag",rounds) end
+    end
+end
+function details(obj)
+    local rows={}
+    if not obj then return rows end
+    local sec=obj:section()
+    if IsItem("ammo",sec) then
+        local out,_,salvage=trio_bench_craft_logic.outputs(obj)
+        local rounds=obj:ammo_get_count()
+        for _,o in ipairs(out) do
+            local max=rounds*o.amount
+            rows[#rows+1]=row(o.sec,"ammo",max,{min=0,expect=max*salvage,chance=salvage,random=true})
+        end
+    elseif IsWeapon(obj) then weapon_rows(rows,obj)
+    elseif IsOutfit(obj) or IsHeadgear(obj) then parts_rows(rows,obj,false)
+    else
+        local by_sec={}
+        for _,o in ipairs(trio_bench_craft_logic.outputs(obj)) do
+            local r=by_sec[o.sec]
+            if r then r.min,r.max,r.expect=r.min+1,r.max+1,r.expect+1
+            else r=row(o.sec,"item",o.amount);by_sec[o.sec]=r;rows[#rows+1]=r end
+        end
+    end
+    return rows
+end
+function amount_text(r)
+    if r.max<=0 or (not r.random and r.max==1) then return "" end
+    if not r.random then return tostring(r.max) end
+    if r.max<=6 then return "0-"..r.max end
+    return "~"..math.floor(r.expect+0.5)
+end
+function yield(rows,sec)
+    local n=0
+    for _,r in ipairs(rows) do if r.sec==sec then n=n+r.expect end end
+    return n
+end
+function wear(obj,tool_sec)
+    local sec=obj:section()
+    if IsItem("ammo",sec) then
+        return tonumber(trio_bench_craft_logic.ammo_table():r_value(sec,"degrade")) or 0.0001
+    end
+    return GetItemList("disassemble")[tool_sec] or 0
+end
+function tool_limit(sec)
+    local key=tool_limits[sec]
+    return (tonumber(key and dit_mcm and dit_mcm.get_config(key)) or 10)/100
+end
+-- DIT's is_breaking. It reads the disassembly table for ammo too, so callers
+-- pass that value here, not the ammo_maker degradation.
+function tool_ok(tool,cost)
+    if not (dit_mcm and dit_mcm.get_config("consume_warning")) or not tool_limits[tool.sec] then return true end
+    return (cost or 0)<tool.cond-tool_limit(tool.sec)
+end
+function snapshot(actor)
+    local items={}
+    actor:iterate_inventory(function(_,o)
+        local sec=o:section()
+        local ammo,multi=IsItem("ammo",sec),IsItem("multiuse",sec)
+        items[o:id()]={sec=sec,cond=o:condition(),single=not ammo and not multi and utils_item.is_degradable(nil,sec) and true or false,
+            n=ammo and o:ammo_get_count() or multi and o:get_remaining_uses() or 1}
+    end,nil)
+    return items
+end
+-- Condition items one by one, everything else as a total per section: rounds
+-- may merge into a box that was already there.
+function diff(before,after)
+    local rows,total={},{}
+    for id,a in pairs(after) do
+        if not a.single then total[a.sec]=(total[a.sec] or 0)+a.n
+        elseif not before[id] then rows[#rows+1]={sec=a.sec,n=1,cond=a.cond,id=id} end
+    end
+    for _,b in pairs(before) do
+        if not b.single and total[b.sec] then total[b.sec]=total[b.sec]-b.n end
+    end
+    table.sort(rows,function(a,b) if a.sec~=b.sec then return a.sec<b.sec end return a.id<b.id end)
+    local rest={}
+    for sec,n in pairs(total) do if n>0 then rest[#rest+1]={sec=sec,n=n} end end
+    table.sort(rest,function(a,b) return a.sec<b.sec end)
+    for _,r in ipairs(rest) do rows[#rows+1]=r end
+    return rows
+end

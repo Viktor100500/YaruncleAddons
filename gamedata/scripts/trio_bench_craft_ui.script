@@ -268,9 +268,7 @@ function refresh_disassembly(w,changed)
     if not s or not s.disassembly_open then return end
     if changed then s.disassembly_changed=true end
     local inv=trio_bench_craft_logic.scan(w.stashId or w.owner.stashId)
-    local recipe=w._bench_recipe
-    local sec=s.row and recipe and recipe[s.row] and recipe[s.row][1]
-    local rows=trio_bench_craft_logic.salvage(inv,sec)
+    local rows=trio_bench_craft_logic.salvage(inv)
     if trio_nearby_equipped then
         local filtered={}
         for _,row in ipairs(rows) do
@@ -278,13 +276,20 @@ function refresh_disassembly(w,changed)
         end
         rows=filtered
     end
+    local stock={}
+    for _,r in pairs(inv.items) do stock[r.sec]=(stock[r.sec] or 0)+(r.rounds or r.uses or 1) end
+    local recipe=w._bench_recipe
     local context
-    if sec then
-        local count=0
-        for _,r in pairs(inv.items) do if r.sec==sec then count=count+(r.rounds or r.uses or 1) end end
-        context={recipe=ui_item.get_sec_name(recipe.sec),material=ui_item.get_sec_name(sec),missing=math.max(0,recipe[s.row][2]*(IsItem("ammo",sec) or 1)-count)}
+    -- Only a page opened from a component shows the recipe.
+    if s.row and recipe and recipe[s.row] then
+        local components={}
+        for n=1,4 do
+            local c=recipe[n]
+            if c then components[#components+1]={sec=c[1],need=c[2]*(IsItem("ammo",c[1]) or 1),have=stock[c[1]] or 0} end
+        end
+        context={sec=recipe.sec,filter=recipe[s.row][1],components=components}
     end
-    s.disassembly:open(rows,context)
+    s.disassembly:open(rows,context,stock)
 end
 function open_disassembly(w,n)
     local owner=w.owner
@@ -300,14 +305,16 @@ function open_disassembly(w,n)
     s.row,s.disassemble,s.open,s.disassembly_open=n,true,true,true
     s.disassembly_changed=false
     s.saved_pages={}
-    -- Show() also resets Enable() in X-Ray. Snapshot buttons before hiding
-    -- them, then restore their enabled state after showing the original page.
-    enable_native(w,false)
-    for _,page in pairs({owner.dlg_state,owner.dlg_repair,owner.dlg_upgrade,owner.dlg_craft,owner.trio_panel,owner.info_ico,
-        owner.btn_tab_state,owner.btn_tab_repair,owner.btn_tab_upgrade,owner.btn_tab_craft,
-        owner.trio_button,owner.trio_disassembly_nav}) do
+    -- Only the page under the header is replaced; the header stays usable.
+    for _,page in pairs({owner.dlg_state,owner.dlg_repair,owner.dlg_upgrade,owner.dlg_craft,owner.trio_panel}) do
         s.saved_pages[page]=page:IsShown();page:Show(false)
     end
+    -- The service button is dark on its own page, but it has to leave this one.
+    if owner.trio_button then
+        s.service_enabled=owner.trio_button:IsEnabled()
+        owner.trio_button:Enable(true)
+    end
+    if owner.trio_disassembly_nav then owner.trio_disassembly_nav:Enable(false) end
     if owner.cap_tab then owner.cap_tab:Show(false) end
     hide_background(w)
     refresh_disassembly(w)
@@ -318,13 +325,16 @@ function close_disassembly(w,discard)
     if not s or not s.disassembly_open then return end
     s.disassembly:close()
     s.open,s.disassembly_open,s.disassemble=false,false,false
+    w._bench_recheck,w._bench_result=nil,nil
+    if zzzzzzzzzz_trio_bench_craft.release then zzzzzzzzzz_trio_bench_craft.release() end
     local saved=s.saved_pages or {}
     -- The owner's Close hides native pages itself. Don't leave its navigation
     -- hidden on the next open when closing directly from disassembly.
     for page,shown in pairs(saved) do page:Show(shown) end
     s.saved_pages=nil
+    if w.owner.trio_button then w.owner.trio_button:Enable(s.service_enabled) end
+    if w.owner.trio_disassembly_nav then w.owner.trio_disassembly_nav:Enable(true) end
     if w.owner.cap_tab then w.owner.cap_tab:Show(false) end
-    enable_native(w,true)
     hide_background(w)
     if not discard then
         if s.disassembly_changed then
@@ -343,12 +353,18 @@ function disassembly_error(w,reason)
         s.disassembly:error(reason and tr(reason) or '')
     end
 end
+function disassembly_result(w,result)
+    local s=w._bench_ui
+    if s and s.disassembly_open then s.disassembly:result(result) end
+end
 function attach_disassembly(owner)
     if owner.trio_standalone or not owner.dlg_craft then return end
     local w=owner.dlg_craft;local s=w._bench_ui
     if s.disassembly then return end
     s.disassembly=trio_bench_disassembly.create(owner,function(row)
         zzzzzzzzzz_trio_bench_craft.disassemble(w,row)
+    end,function(row,parts)
+        zzzzzzzzzz_trio_bench_craft.strip(w,row,parts)
     end,function() if not w._bench_tx and not w._bench_recheck then close_disassembly(w) end end)
     local xml=CScriptXmlInit();xml:ParseFile('trio_bench_disassembly.xml')
     owner.trio_disassembly_nav=xml:Init3tButton('nav',owner.dialog)

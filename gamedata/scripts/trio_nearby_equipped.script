@@ -46,11 +46,10 @@ function attach(w,parent,x,y)
     if w._trio_equipped_check then return end
     local xml=CScriptXmlInit()
     xml:ParseFile("trio_nearby.xml")
-    w._trio_filters_bg=xml:InitStatic("target_filters_bg",w)
     for _,key in ipairs({"equipped","inventory"}) do
-        -- The extended footer stays in the same place across native pages.
-        local check=xml:InitCheck(key,w)
-        local label=xml:Init3tButton(key.."_label",w)
+        -- The frame header stays in the same place across all pages.
+        local check=xml:InitCheck(key,parent)
+        local label=xml:Init3tButton(key.."_label",parent)
         w["_trio_"..key.."_check"],w["_trio_"..key.."_label"]=check,label
         w:Register(check,"trio_"..key)
         w:Register(label,"trio_"..key.."_label")
@@ -73,7 +72,6 @@ function update(w)
     local visible=not w.trio_standalone or service
     local salvage=w.dlg_craft and w.dlg_craft._bench_ui and w.dlg_craft._bench_ui.disassembly_open
     local enabled=(native or service or salvage) and not blocked(w) or false
-    w._trio_filters_bg:Show(visible)
     for _,key in ipairs({"equipped","inventory"}) do
         for _,part in ipairs({"check","label"}) do
             local control=w["_trio_"..key.."_"..part]

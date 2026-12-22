@@ -4,14 +4,10 @@
         <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">trio_nearby_entry</text>
         <texture>ui_button_ordinary</texture>
     </furniture_entry>
-    <!-- Continue the native frame below the page hints using its own bottom edge. -->
-    <target_filters_bg x="124" y="704" width="775" height="54" stretch="1">
-        <texture x="0" y="615" width="969" height="54">ui\items\ui_workshop</texture>
-    </target_filters_bg>
-    <equipped x="305" y="716" width="35" height="23" stretch="1"><texture>ui_inGame2_checkbox</texture></equipped>
-    <equipped_label x="345" y="716" width="170" height="23"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_equipped</text></equipped_label>
-    <inventory x="525" y="716" width="35" height="23" stretch="1"><texture>ui_inGame2_checkbox</texture></inventory>
-    <inventory_label x="565" y="716" width="170" height="23"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_inventory</text></inventory_label>
+    <equipped x="650" y="17" width="30" height="18" stretch="1"><texture>ui_inGame2_checkbox</texture></equipped>
+    <equipped_label x="676" y="17" width="96" height="18"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_equipped</text></equipped_label>
+    <inventory x="650" y="35" width="30" height="18" stretch="1"><texture>ui_inGame2_checkbox</texture></inventory>
+    <inventory_label x="676" y="35" width="96" height="18"><text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">trio_nearby_inventory</text></inventory_label>
     <!-- Local to the native left header; the existing 04 search row starts y119. -->
     <sources x="17" y="19" width="235" height="20" stretch="1" list_length="4" always_show_scroll="0">
         <list_font r="215" g="215" b="215" font="letterica16"/>

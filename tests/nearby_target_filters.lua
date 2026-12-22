@@ -70,12 +70,12 @@ end
 CScriptXmlInit=function() return {ParseFile=function() end,InitCheck=function(_,k,p) return control(k,p) end,Init3tButton=function(_,k,p) return control(k,p) end,InitStatic=function(_,k,p) return control(k,p) end} end
 ui_events={BUTTON_CLICKED=1}
 local function host(standalone)
- local h={trio_standalone=standalone,callbacks={},Update=function() end}
+ local h={trio_standalone=standalone,callbacks={},dialog={frame=true},Update=function() end}
  function h:Register() end;function h:AddCallback(key,_,fn) self.callbacks[key]=fn end
- eq.attach(h,{frame=true});return h
+ eq.attach(h,h.dialog);return h
 end
 local h=host(false);eq.update(h)
-check(controls.equipped.parent==h and controls.inventory.parent==h and controls.target_filters_bg.parent==h,'footer and background belong to full-screen root, outside frame clipping')
+check(controls.equipped.parent==h.dialog and controls.equipped_label.parent==h.dialog and controls.inventory.parent==h.dialog and controls.inventory_label.parent==h.dialog and not controls.target_filters_bg,'header filters belong to the frame, without a footer strip')
 check(controls.equipped.shown and not controls.equipped.enabled and not controls.inventory_label.enabled,'non-target tabs keep disabled filters at same position')
 h.trio_active=true;h.trio_panel={refresh=function() end};eq.update(h)
 h.callbacks.trio_inventory_label();h.callbacks.trio_equipped_label()
@@ -89,7 +89,7 @@ for _,lock in ipairs({'service','repair','upgrade','craft_tx','craft_modal'}) do
  check(not controls.equipped.enabled and not controls.inventory_label.enabled and eq.inventory(h) and eq.only(h),'both callbacks and controls blocked during '..lock)
 end
 local solo=host(true);solo:Update()
-check(not controls.equipped.shown and not controls.target_filters_bg.shown,'standalone hides filters without active service')
+check(not controls.equipped.shown and not controls.inventory_label.shown,'standalone hides filters without active service')
 check(eq.inventory(solo) and not eq.only(solo) and controls.inventory.checked,'inventory service opens with backpack targets only')
 eq.set_inventory(solo,false);eq.reset(solo)
 check(eq.inventory(solo) and not eq.inventory({}),'inventory reentry resets independently of workshop')

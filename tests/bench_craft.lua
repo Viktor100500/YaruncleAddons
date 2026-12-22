@@ -60,7 +60,8 @@ function alife_create_item(sec,owner,data) outputs[#outputs+1]={sec=sec,owner=ow
 game={translate_string=function(s) return s end}
 zz_item_artefact={arti_min_eff=20,arti_max_eff=90}
 ui_mcm={get=function() return true end}
-ui_workshop={UIWorkshop={InitCallBacks=noop,Update=function(self) self.native_updates=(self.native_updates or 0)+1 end,OnKeyboard=function(self) self.native_keys=(self.native_keys or 0)+1 end,Close=function(self) self.closed=true end},workshop_toolkits={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'},UIWorkshopCraft={InitControls=noop,On_CC_Mouse1=noop,Reset=noop,ListItems=noop,Update=noop,OnKeyboard=noop,Close=noop},UIWorkshopRepair={},UIWorkshopUpgrade={}}
+ui_workshop={UIWorkshop={InitCallBacks=noop,Update=function(self) self.native_updates=(self.native_updates or 0)+1 end,OnKeyboard=function(self) self.native_keys=(self.native_keys or 0)+1 end,Close=function(self) self.closed=true end,
+ OnButton_state=function(self) self.native_tab='state' end,OnButton_craft=function(self) self.native_tab='craft' end},workshop_toolkits={'itm_basickit','itm_advancedkit','itm_expertkit','itm_drugkit','itm_ammokit','itm_artefactskit'},UIWorkshopCraft={InitControls=noop,On_CC_Mouse1=noop,Reset=noop,ListItems=noop,Update=noop,OnKeyboard=noop,Close=noop},UIWorkshopRepair={},UIWorkshopUpgrade={}}
 CreateTimeEvent=noop; random_number=function() return 1 end
 game_statistics={increment_statistic=noop}; game_achievements={has_achievement=function() return false end}
 actor_effects={play_item_fx=noop}; news_manager={send_tip=noop}
@@ -72,6 +73,7 @@ function time_continual() return clock end
 function printf() end
 trio_service_logic=env(work..'trio_service_logic.script')
 trio_bench_craft_logic=env(work..'trio_bench_craft_logic.script')
+trio_disassembly_model=env(work..'trio_disassembly_model.script')
 trio_bench_craft_ui={paint=noop,close=noop,reset=noop,hide_background=noop}
 local gar=env(scripts..'zz_ui_workshop_keep_crafting_window_open.script')
 craft_use_low_cond=env(scripts..'craft_use_low_cond.script')
@@ -89,6 +91,7 @@ local real_aggregation=agg_env.ammo_aggregation
 item_weapon={ammo_aggregation=real_aggregation}
 function IsInvbox(o) return o and (o:id()==90 or o:id()==91) end
 function actor:drop_item() end
+zzzzzzzz_trio_service={open=function(w) w.service_opened=true end}
 local hook=env(work..'zzzzzzzzzz_trio_bench_craft.script'); hook.on_game_start()
 local logic=trio_bench_craft_logic
 local function reset()
@@ -458,10 +461,10 @@ pass('recipe left/right clicks separate instance choice, disassembly and shared 
  w.owner.dialog=widget();w.owner.cap_tab=widget();w.owner.Register=noop;w.owner.AddCallback=noop
  w.owner.dlg_craft=w;w.IsShown=function() return true end;w.Show=noop
  local old_view,old_hook=trio_bench_disassembly,zzzzzzzzzz_trio_bench_craft
- trio_bench_disassembly={create=function() return {panel=widget(),open=function(_,rows,context) assert(context.material=='rag') end,close=noop} end}
+ trio_bench_disassembly={create=function() return {panel=widget(),open=function(_,rows,context) assert(context.filter=='rag' and context.components[1].need==1) end,close=noop} end}
  zzzzzzzzzz_trio_bench_craft={refresh=noop}
  callbacks.bench_menu_breakdown()
- assert(st.open and st.disassemble and st.row==1 and material=='rag')
+ assert(st.open and st.disassemble and st.row==1 and material==nil) -- the page filters by itself
  assert(st.disassembly_open and not chooser.shown and not st.menu.shown and st.disassembly.panel)
  ui.close(w)
  trio_bench_disassembly,zzzzzzzzzz_trio_bench_craft=old_view,old_hook

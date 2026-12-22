@@ -145,9 +145,13 @@ function preview(p,result)
     return {mode="exact",condition=value}
 end
 local ammo_parts
+function ammo_table()
+    ammo_parts=ammo_parts or ini_file_ex("parts\\importer.ltx")
+    return ammo_parts
+end
 function outputs(obj)
     local sec=obj:section()
-    ammo_parts=ammo_parts or ini_file_ex("parts\\importer.ltx")
+    local ammo_parts=ammo_table()
     local result={}
     if IsItem("ammo",sec) then
         -- Only importer-backed ammunition has an ammo_maker breakdown path.
@@ -196,9 +200,9 @@ local function tool_inventory(inv)
     end
     return rows
 end
+local tool_order={grooming=1,swiss_knife=2,leatherman_tool=3}
 local function suitable_tools(inv,obj,available)
     local rows={}
-    local costs=GetItemList("disassemble")
     local outfit_knife=not dit_mcm or dit_mcm.get_config("outfit_knife")~=false
     for _,entry in ipairs(available) do
         local r,o=entry.item,entry.obj
@@ -209,10 +213,10 @@ local function suitable_tools(inv,obj,available)
             rows[#rows+1]=r
         end
     end
-    -- Keep the former recommendation, with ID as a deterministic final tie.
+    -- Cheapest kit first (the page's order); condition and ID break ties.
     -- DIT break warnings remain owned by func_disassembly, not this list.
     table.sort(rows,function(a,b)
-        local ap,bp=costs[a.sec] or math.huge,costs[b.sec] or math.huge
+        local ap,bp=tool_order[a.sec] or math.huge,tool_order[b.sec] or math.huge
         if ap~=bp then return ap<bp end
         if a.cond~=b.cond then return a.cond>b.cond end
         return a.id<b.id
