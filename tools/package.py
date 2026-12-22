@@ -16,7 +16,7 @@ def git(*args):
 def package(version):
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-rc\.\d+)?", version):
         sys.exit("Expected X.Y.Z or X.Y.Z-rc.N")
-    if git("status", "--porcelain", "--", "gamedata"):
+    if git("status", "--porcelain", "--", "gamedata", "tools/status_art.py"):
         sys.exit("Commit or set aside pending gamedata changes first")
     commit = git("rev-parse", "HEAD").decode().strip()
     entries = []
@@ -36,13 +36,19 @@ def package(version):
         entries.append((name, oid))
     if not entries:
         sys.exit("No committed gamedata files, refusing empty release")
+    # Generate the original status artwork from committed source, never from game files.
+    from status_art import textures
+    generated = textures()
+    if seen.intersection(name.casefold() for name in generated):
+        sys.exit("Generated HUD texture would overwrite a committed file")
+    entries.extend((name, None) for name in sorted(generated))
     out = root / "dist" / version
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"YaruncleAddons-{version}.zip"
     manifest = []
     with ZipFile(archive, "w") as z:
         for name, oid in entries:
-            data = git("cat-file", "blob", oid)
+            data = generated[name] if oid is None else git("cat-file", "blob", oid)
             info = ZipInfo(name)
             info.create_system = 3
             info.external_attr = 0o100644 << 16

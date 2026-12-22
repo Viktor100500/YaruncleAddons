@@ -1,0 +1,133 @@
+-- PT2-31. Change only the presentation of GAMMA's existing controls.
+-- BHS still owns display modes, preview, temporary recovery and all values.
+-- Coordinates here are pixels in the approved 1728 x 1117 reference frame.
+local layouts = {}
+local ratios = { "", "_43", "_1610" }
+local slots = {
+    head = {11,30}, torso = {129,30},
+    -- The BHS background labels the screen-left slots RA/RL.
+    -- Retain its slot order, including both layers of every limb.
+    leftarm = {11,68}, rightarm = {129,68},
+    leftleg = {11,106}, rightleg = {129,106},
+}
+
+local function first(xml, path)
+    return xml:query(path)[1]
+end
+
+local function move(xml, path, attrs)
+    local node = first(xml, path)
+    if node then xml:setElementAttr(node, attrs) end
+    return node
+end
+
+local function texture(xml, path, id)
+    local parent = first(xml, path)
+    if not parent then return end
+    local node = first(xml, path .. " > texture")
+    if not node then node = xml:insertElement({name="texture"}, parent) end
+    xml:setText(node, id)
+end
+
+local function meter(xml, path)
+    move(xml, path .. " > progress", {stretch=1})
+    texture(xml, path .. " > progress", "ui_hud_bhs_bar")
+end
+
+-- Uniform screen pixels inside X-Ray's non-square 1024 x 768 canvas.
+local function geometry(w, h)
+    local sy = 768 / 1117
+    local sx = sy * (1024/768) * h/w
+    local function rect(x, y, width, height)
+        return {x=(9+x)*sx, y=768-(193-y)*sy, width=width*sx, height=height*sy}
+    end
+    return rect, sx, sy
+end
+
+layouts["ui_custom_msgs.xml"] = function(xml, rect)
+    for _, suffix in ipairs(ratios) do
+        local panel = "body_health_system" .. suffix
+        if move(xml, panel, rect(0,0,206,179)) then
+            texture(xml, panel, [[ui\trio_status_panel]])
+            local function anchor(name, box)
+                move(xml, name .. suffix, box)
+                move(xml, name .. "_bg" .. suffix, box)
+            end
+            anchor("bhs_health_bar", rect(81,5,44,114))
+            -- Stock red silhouette under the live health fill.
+            texture(xml, "bhs_health_bar" .. suffix, "ui_hud_bhs_health_bg")
+            anchor("bhs_stamina_bar", rect(34,163.5,162,4))
+            for part, pos in pairs(slots) do
+                local name = "bhs_health_" .. part .. "_bar"
+                local box = rect(pos[1],pos[2],66,5)
+                anchor(name, box)
+                move(xml, name .. "_green" .. suffix, box)
+            end
+        end
+    end
+end
+
+layouts["ui_body_health.xml"] = function(xml, rect, sx, sy)
+    for _, suffix in ipairs(ratios) do
+        local function size(name, w, h)
+            move(xml, name .. suffix, {width=w*sx, height=h*sy})
+        end
+        size("bhs_health",44,114)
+        size("bhs_health_bodypart",66,5)
+        size("bhs_health_bodypart_green",66,5)
+        size("bhs_stamina",162,4)
+        meter(xml, "bhs_stamina" .. suffix)
+    end
+end
+
+local function main(xml, rect)
+    local path = "hud_states > progress_bar_psy"
+    if move(xml, path, rect(34,129.5,162,4)) then meter(xml, path) end
+end
+layouts["maingame.xml"] = main
+layouts["maingame_16.xml"] = main
+layouts["maingame_21.xml"] = main
+
+layouts["ui_sidhud_component.xml"] = function(xml, rect, sx, sy)
+    -- Keep the icon and track inside the MCM-controlled radiation window.
+    local path = "sidhud > rad_health"
+    local parent = first(xml, "sidhud")
+    if not parent then return end
+    local origin = xml:getElementAttr(parent)
+    local box = rect(10,141,188,15)
+    box.x = box.x - tonumber(origin.x or 0)
+    box.y = box.y - tonumber(origin.y or 0)
+    box.stretch = 1
+    if not move(xml, path, box) then return end
+    texture(xml, path, [[ui\trio_status_rad]])
+    move(xml, path .. " > value", {x=24*sx,y=5.5*sy,width=162*sx,height=4*sy})
+    move(xml, path .. " > value > progress", {stretch=1})
+end
+
+layouts["ui_hud.xml"] = function(xml, rect, sx)
+    -- Minimalist HUD subtracts 60 UI units in alticons.InitControls.
+    -- Moving the parent keeps conditional slots, dose and timers together.
+    move(xml, "indicators", {x=60+221*sx})
+end
+
+local function patch(filename, xml)
+    local layout = layouts[filename:match("^ui\\([^\\]+)$")]
+    if not layout then return end
+    if axr_main.config:r_value("mcm","body_health_system/TEXT_BASED_PATCH",1,false) then return end
+    local d = device()
+    if d and d.width > 0 and d.height > 0 then
+        layout(xml, geometry(d.width, d.height))
+    end
+end
+
+function on_xml_read()
+    -- A source checkout without its generated artwork, or another HUD,
+    -- should retain stock positioning instead of losing its labels.
+    local fs = getFS()
+    if fs:exist("$game_config$", [[ui\ui_body_health.xml]])
+       and fs:exist("$game_config$", [[ui\ui_sidhud_component.xml]])
+       and fs:exist("$game_textures$", [[ui\trio_status_panel.dds]])
+       and fs:exist("$game_textures$", [[ui\trio_status_rad.dds]]) then
+        RegisterScriptCallback("on_xml_read", patch)
+    end
+end
