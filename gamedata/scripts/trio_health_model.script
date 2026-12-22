@@ -1,142 +1,276 @@
--- Read-only view of the live BHS and consumable configuration. No healing here.
-parts = {"head","torso","leftarm","rightarm","leftleg","rightleg"}
-local kinds = {i_medical="medicine",i_food="food",i_drink="drink",i_mutant_cooked="food",i_mutant_raw="food"}
-effect_keys = {"eat_health","eat_satiety","eat_thirstiness","eat_sleepiness","eat_alcohol","eat_radiation",
- "boost_health_restore","boost_bleeding_restore","boost_radiation_restore","boost_radiation_protection",
- "boost_telepat_protection","boost_chemburn_protection","boost_wound_immunity","boost_fire_wound_immunity",
- "boost_strike_immunity","boost_explosion_immunity","boost_burn_immunity","boost_shock_immunity","boost_power_restore","boost_max_weight"}
-function number(sec,key)
- return ini_sys:r_float_ex(sec,key) or 0
+-- Read-only view of the live actor, BHS and consumable configuration, plus the forecast maths.
+-- No healing here: nothing in this file writes HP, charges or any actor state.
+parts={"head","torso","rightarm","leftarm","rightleg","leftleg"} -- figure order, screen left = actor's right
+MAX={11,11,5,5,5,5}
+GROUP={1,2,3,3,4,4}
+effect_keys={"eat_health","eat_satiety","eat_thirstiness","eat_sleepiness","eat_alcohol","eat_radiation",
+ "boost_time","boost_health_restore","boost_bleeding_restore","boost_radiation_restore","boost_power_restore",
+ "boost_radiation_protection","boost_telepat_protection","boost_chemburn_protection","boost_wound_immunity","boost_max_weight"}
+-- defence bar: stat key, booster config key, booster type in BoosterForEach, fallback percent per unit, outfit stat
+DEF={
+ def_phys={"boost_wound_immunity",16,100,"wound_protection"},
+ def_rad={"boost_radiation_protection",5,14285.7,"radiation_protection"},
+ def_psy={"boost_telepat_protection",6,247.5,"telepatic_protection"},
+ def_chem={"boost_chemburn_protection",7,1250,"chemical_burn_protection"},
+}
+VITALS={"hp","st","food","thirst","psy","sleep","dizz","rad","bleed"}
+BADUP={thirst=true,sleep=true,dizz=true,rad=true,bleed=true} -- a higher raw value is worse
+INV={thirst=true,sleep=true} -- drawn as what is left
+
+local function try(f,...)
+ local ok,a,b=pcall(f,...)
+ if ok then return a,b end
 end
-function uses(obj)
- return utils_item.get_item_remaining_uses(obj)
+local function clamp(v,lo,hi) if v<lo then return lo elseif v>hi then return hi end return v end
+
+local cache={}
+function reset_cache() cache={} end
+function number(sec,key) return ini_sys:r_float_ex(sec,key) or 0 end
+local function bhs(tab,sec)
+ local b=zzz_player_injuries
+ return b and b[tab] and b[tab][sec]
 end
-function owned(obj)
- local a=db and db.actor
- local parent=obj and obj:parent()
- return a and parent and parent:id()==a:id() or false
-end
-function record(obj)
- if not owned(obj) then return end
- local sec=obj:section()
- local kind=ini_sys:r_string_ex(sec,"kind")
- if not IsItem("consumable",sec) then return end
- local category=kinds[kind]
- local count=uses(obj)
- if not count or count<=0 then return end
- local effects,protect={},false
+-- static description of a section; nil when it is not something one consumes
+function info(sec)
+ local c=cache[sec]
+ if c~=nil then return c or nil end
+ cache[sec]=false
+ if not try(IsItem,"consumable",sec) then return end
+ local e,any={},false
  for _,k in ipairs(effect_keys) do
   local v=number(sec,k)
-  if v~=0 then effects[k]=v end
-  if k:find("protection",1,true) or k:find("immunity",1,true) then protect=protect or v>0 end
+  if v~=0 then e[k]=v;any=true end
  end
- if not category then
-  local b=zzz_player_injuries
-  local treatment=b and ((b.medkits and b.medkits[sec]) or (b.healhelp and b.healhelp[sec]))
-  if not treatment and not next(effects) then return end
-  category="medicine"
- end
- return {id=obj:id(),sec=sec,uses=count,condition=obj:condition(),category=category,protect=protect,
-  effects=effects,duration=number(sec,"boost_time"),name=ui_item.get_obj_name(obj)}
+ if not any and not bhs("medkits",sec) and not bhs("healhelp",sec) and sec~="drug_anabiotic" then return end
+ c={sec=sec,e=e}
+ cache[sec]=c
+ return c
 end
-function resolve(r)
- if not r then return end
- local obj=level.object_by_id(r.id)
- if not IsItem("consumable",r.sec) or not owned(obj) or obj:section()~=r.sec or uses(obj)~=r.uses or obj:condition()~=r.condition then return end
- return obj
-end
-function snapshot()
- local a=db.actor
- local b=zzz_player_injuries
- local s={parts={},health=a.health,power=a.power,satiety=a.satiety,radiation=a.radiation,bleeding=a.bleeding,
-  thirst=actor_status_thirst and actor_status_thirst.get_water_deprivation(false),
-  sleep=actor_status_sleep and actor_status_sleep.get_sleep_deprivation(false),
-  psy=arszi_psy and arszi_psy.get_psy_health(),boosters={}}
- if b and b.health and b.maxhp and b.timedhp then
-  for _,k in ipairs(parts) do
-   local hp=math.max(0,math.min(b.maxhp[k],b.health[k]))
-   local temp=math.max(0,math.min(hp,b.timedhp[k]))
-   s.parts[k]={hp=hp,max=b.maxhp[k],temp=temp,base=hp-temp}
-  end
-  local active=false
-  for _,p in pairs(s.parts) do active=active or p.temp>0 end
-  if active and b.medkits and b.medkits.lastregen and b.medkits.timedhealth then
-   s.decay_ms=math.max(0,b.medkits.lastregen+b.medkits.timedhealth-time_global())
-   s.interval_ms=b.medkits.timedhealth
-  end
+
+-- change of one vital from one dose, in points of 100
+function gain(sec,k)
+ local c=info(sec)
+ if not c then return 0 end
+ local e,t=c.e,c.e.boost_time or 0
+ local function v(key) return e[key] or 0 end
+ if k=="hp" then return v("boost_health_restore")*t*100+v("eat_health")*100
+ elseif k=="st" then return v("boost_power_restore")*t*100
+ elseif k=="food" then return v("eat_satiety")*100
+ elseif k=="thirst" then return v("eat_thirstiness")*10 -- actor_status_thirst: x1000 of 10000
+ elseif k=="sleep" then return v("eat_sleepiness")*20 -- GAMMA: x2000 of 10000
+ elseif k=="dizz" then return v("eat_alcohol")*100
+ elseif k=="rad" then return v("eat_radiation")*100-v("boost_radiation_restore")*t*100
+ elseif k=="bleed" then return -v("boost_bleeding_restore")*t*100
+ elseif k=="psy" then
+  if sec=="drug_anabiotic" then return 100 end
+  return math.min(100,v("boost_telepat_protection")*1029)
  end
- local c=a:cast_Actor():conditions()
- c:BoosterForEach(function(kind,seconds,value) s.boosters[#s.boosters+1]={kind=kind,seconds=seconds,value=value} end)
+ return 0
+end
+function booster_scale(key,fallback)
+ local t=utils_ui and utils_ui.stats_table and utils_ui.stats_table.booster
+ local m=t and t[key] and t[key].magnitude
+ return (tonumber(m) or fallback)/100
+end
+-- share of a full protection bar that the item adds
+function item_def(sec,k)
+ local c=info(sec)
+ local d=DEF[k]
+ if not c or not d then return 0 end
+ return (c.e[d[1]] or 0)*booster_scale(d[1],d[3])
+end
+-- positive = the item improves this value, whatever else it does
+function worth(sec,k)
+ if k=="w" then local c=info(sec);return c and c.e.boost_max_weight or 0 end
+ if DEF[k] then return item_def(sec,k) end
+ local g=gain(sec,k)
+ if BADUP[k] then return -g end
+ return g
+end
+-- n = "medkits" (adds temporary) or "healhelp" (makes permanent); zone 1..6, nil = total
+function points(sec,n,zone)
+ local a=bhs(n,sec)
+ if not a then return 0 end
+ if zone then return a[parts[zone]] or 0 end
+ local sum=0
+ for _,p in ipairs(parts) do sum=sum+(a[p] or 0) end
+ return sum
+end
+-- first aid adds temporary points up to the maximum, then post-heal turns temporary into permanent
+function limb(p,sec,zone)
+ local med=bhs("medkits",sec)
+ local add=points(sec,"medkits",zone)
+ if not (med and med.harming) then add=math.min(add,p.max-p.base-p.temp) end
+ add=math.max(0,add)
+ local fix=math.min(p.temp+add,points(sec,"healhelp",zone))
+ return {base=p.base+fix,temp=p.temp+add-fix,max=p.max},add,fix
+end
+function take(s,sec)
+ local c=info(sec)
+ if not c then return s end
+ for i=1,6 do if s.parts[i] then s.parts[i]=limb(s.parts[i],sec,i) end end
+ for _,k in ipairs(VITALS) do
+  if s[k] then s[k]=clamp(s[k]+gain(sec,k),0,100) end
+ end
+ for k in pairs(DEF) do s.item[k]=math.max(s.item[k],item_def(sec,k)) end
+ s.boost_w=math.max(s.boost_w,c.e.boost_max_weight or 0)
  return s
 end
-function preview(r,s)
+function copy(s)
+ local o={}
+ for k,v in pairs(s) do o[k]=v end
+ o.parts={};for i,p in pairs(s.parts) do o.parts[i]={base=p.base,temp=p.temp,max=p.max} end
+ o.item={};for k,v in pairs(s.item) do o.item[k]=v end
+ return o
+end
+
+local function outfit_def(obj,d)
+ if not obj or not utils_ui or not utils_ui.get_stats_value then return 0 end
+ if utils_ui.prepare_stats_table then try(utils_ui.prepare_stats_table) end
+ local t=utils_ui.stats_table and utils_ui.stats_table.outfit
+ local meta=t and t[d[4]]
+ if not meta then return 0 end
+ local v=try(utils_ui.get_stats_value,obj,obj:section(),meta,d[4])
+ return tonumber(v) and v*(meta.magnitude or 1)/100 or 0
+end
+local function scaled(v) if tonumber(v) then return clamp(v*100,0,100) end end
+function snapshot()
+ local a=db and db.actor
+ local s={parts={},suit={},item={},boost_w=0}
+ for k in pairs(DEF) do s.suit[k]=0;s.item[k]=0 end
+ if not a then return s end
+ s.hp=scaled(a.health);s.st=scaled(a.power);s.food=scaled(a.satiety)
+ s.rad=scaled(a.radiation);s.bleed=scaled(a.bleeding)
+ if actor_status_thirst and actor_status_thirst.get_water_deprivation then s.thirst=scaled(try(actor_status_thirst.get_water_deprivation,false)) end
+ if actor_status_sleep and actor_status_sleep.get_sleep_deprivation then s.sleep=scaled(try(actor_status_sleep.get_sleep_deprivation,false)) end
+ if arszi_psy and arszi_psy.get_psy_health then s.psy=scaled(try(arszi_psy.get_psy_health)) end
+ local cond=try(function() return a:cast_Actor():conditions() end)
+ if cond then
+  s.dizz=scaled(try(function() return cond:GetAlcohol() end))
+  local types={}
+  for k,d in pairs(DEF) do types[d[2]]=k end
+  try(function()
+   cond:BoosterForEach(function(kind,seconds,value)
+    local k=types[kind]
+    if k then s.item[k]=math.max(s.item[k],value*booster_scale(DEF[k][1],DEF[k][3])) end
+    if kind==4 then s.boost_w=math.max(s.boost_w,value) end
+   end)
+  end)
+ end
+ local outfit=try(function() return a:item_in_slot(7) end)
+ local helmet=try(function() return a:item_in_slot(12) end)
+ for k,d in pairs(DEF) do s.suit[k]=outfit_def(outfit,d)+outfit_def(helmet,d) end
  local b=zzz_player_injuries
- local med=b and b.medkits and b.medkits[r.sec] or {}
- local fix=b and b.healhelp and b.healhelp[r.sec] or {}
- local out={parts={},changed=false}
- for _,k in ipairs(parts) do
-  local p=s.parts[k]
-  if p then
-   local add=med[k] or 0
-   if not med.harming then add=math.min(add,p.max-p.hp) end
-   local hp=math.min(p.max,p.hp+add)
-   local temp=math.max(0,math.min(hp,p.temp+add-(fix[k] or 0)))
-   out.parts[k]={hp=hp,max=p.max,temp=temp,base=hp-temp}
-   if hp~=p.hp or temp~=p.temp then out.changed=true end
+ if b and b.health and b.maxhp and b.timedhp then
+  for i,k in ipairs(parts) do
+   local max=b.maxhp[k]
+   if max and max>0 and b.health[k] then
+    local hp=clamp(b.health[k],0,max)
+    local temp=clamp(b.timedhp[k] or 0,0,hp)
+    s.parts[i]={base=hp-temp,temp=temp,max=max}
+   end
   end
  end
+ -- carry weight as the inventory screen counts it (the booster is already inside the actor's maximum)
+ s.load=try(function() return a:get_total_weight() end)
+ s.cap=try(function()
+  local w=a:get_actor_max_weight()
+  local bag=a:item_in_slot(13)
+  w=w+(outfit and outfit:get_additional_max_weight() or 0)+(bag and bag:get_additional_max_weight() or 0)
+  a:iterate_belt(function(_,obj)
+   local art=obj:cast_Artefact()
+   if art then w=w+(art:AdditionalInventoryWeight() or 0) end
+  end)
+  return w
+ end)
+ s.live_w=s.boost_w
+ return s
+end
+function exo()
+ local a=db and db.actor
+ local o=a and try(function() return a:item_in_slot(7) end)
+ return o and ini_sys:r_string_ex(o:section(),"repair_type")=="outfit_exo" or false
+end
+
+-- the inventory: section -> {uses, obj (the most worn copy), n}
+function uses(obj) return utils_item.get_item_remaining_uses(obj) or 0 end
+function stock()
+ local out={}
+ local a=db and db.actor
+ if not a then return out end
+ a:iterate_inventory(function(_,obj)
+  local sec=obj:section()
+  if info(sec) then
+   local n=uses(obj)
+   if n>0 then
+    local r=out[sec]
+    if not r then r={uses=0,n=0,obj=obj,low=n};out[sec]=r end
+    r.uses=r.uses+n;r.n=r.n+1
+    if n<r.low then r.obj,r.low=obj,n end
+   end
+  end
+ end)
  return out
 end
-function benefit(r,s,part)
- local b=zzz_player_injuries
- local med=b and b.medkits and b.medkits[r.sec] or {}
- local fix=b and b.healhelp and b.healhelp[r.sec] or {}
- if part then
-  if not med[part] and not fix[part] then return false,"part_unaffected" end
-  local p=preview(r,s).parts[part]
-  local old=s.parts[part]
-  if p and old and p.hp==old.hp and p.temp==old.temp then return false,fix[part] and "need_aid" or "healthy" end
-  return true
- end
- local e=r.effects
- if preview(r,s).changed or r.protect then return true end
- if ((e.eat_health or 0)>0 or (e.boost_health_restore or 0)>0) and (s.health or 1)<1 then return true end
- if (e.boost_bleeding_restore or 0)>0 and (s.bleeding or 0)>0 then return true end
- if (e.eat_satiety or 0)>0 and (s.satiety or 1)<1 then return true end
- if (e.eat_thirstiness or 0)<0 and (s.thirst or 0)>0 then return true end
- if (e.eat_sleepiness or 0)<0 and (s.sleep or 0)>0 then return true end
- if (e.boost_radiation_restore or 0)>0 and (s.radiation or 0)>0 then return true end
- if (e.boost_power_restore or 0)>0 or (e.boost_max_weight or 0)>0 then return true end
- return false,(e.boost_radiation_restore or 0)>0 and "no_current_need" or "healthy"
-end
-function priority(r,s,part)
- local e=r.effects
- if (e.boost_bleeding_restore or 0)>0 and (s.bleeding or 0)>0 then return 0,"bleeding_now" end
- if preview(r,s).changed then return 1,"injury_now" end
- if ((e.boost_health_restore or 0)>0 or (e.eat_health or 0)>0) and (s.health or 1)<1 then return 1,"general_now" end
- if (e.boost_radiation_restore or 0)>0 and (s.radiation or 0)>0 then return 2,"radiation_now" end
- if (e.eat_thirstiness or 0)<0 and (s.thirst or 0)>0 then return 3,"thirst_now" end
- if (e.eat_satiety or 0)>0 and (s.satiety or 1)<0.2 then return 3,"hunger_now" end
- if r.protect then return 5,"protects" end
- return r.helpful and 4 or 9,r.reason or "other_need"
-end
-function inventory(category,part,s)
+
+local function sorted(set,score)
  local rows={}
- db.actor:iterate_inventory(function(_,obj)
-  local r=record(obj)
-  if r and (category=="all" or category==r.category or category=="protection" and r.protect) then
-   r.helpful,r.reason=benefit(r,s,part)
-   local rank,reason=priority(r,s,part)
-   r.rank=rank
-   if r.helpful then r.reason=reason end
-   rows[#rows+1]=r
-  end
- end)
+ for sec in pairs(set) do
+  local v=score(sec)
+  if v>0 then rows[#rows+1]={sec=sec,v=v,hp=gain(sec,"hp")} end
+ end
  table.sort(rows,function(a,b)
-  if a.helpful~=b.helpful then return a.helpful end
-  if a.rank~=b.rank then return a.rank<b.rank end
-  if a.name~=b.name then return a.name<b.name end
-  return a.id<b.id
+  if a.v~=b.v then return a.v>b.v end
+  if a.hp~=b.hp then return a.hp>b.hp end
+  return a.sec<b.sec
  end)
+ for i,r in ipairs(rows) do rows[i]=r.sec end
  return rows
+end
+function best(set,stat) return sorted(set,function(sec) return worth(sec,stat) end) end
+function best_part(set,n,zone) return sorted(set,function(sec)
+ local z=points(sec,n,zone)
+ return z>0 and z*1000+points(sec,n) or 0
+end) end
+
+local function tr(k) return game.translate_string("trio_health_"..k) end
+local function num(v) return (string.format("%.1f",math.abs(v)):gsub("%.0$",""):gsub("%.",",")) end
+local ROW_ICON={boost_time="time",boost_health_restore="heart",boost_radiation_restore="rad",eat_satiety="food",
+ eat_thirstiness="water",eat_sleepiness="bed",boost_power_restore="bolt",boost_bleeding_restore="drop",
+ boost_radiation_protection="rad",boost_telepat_protection="psy",boost_chemburn_protection="bio",boost_max_weight="kg"}
+local ROW_ORDER={"boost_time","boost_health_restore","boost_radiation_restore","eat_satiety","eat_thirstiness","eat_sleepiness",
+ "boost_power_restore","boost_bleeding_restore","boost_radiation_protection","boost_telepat_protection","boost_chemburn_protection","boost_max_weight"}
+-- tooltip rows with the inventory tooltip's own names, units and rounding: {icon,label,value,bad}
+function tip_rows(sec,obj)
+ local c=info(sec)
+ local rows={}
+ if not c then return rows end
+ local t=utils_ui and utils_ui.stats_table and utils_ui.stats_table.booster or {}
+ for _,k in ipairs(ROW_ORDER) do
+  local v=c.e[k]
+  if v then
+   local meta,text,bad=t[k],nil,nil
+   if meta and obj and utils_ui.get_stats_string_value then text,bad=try(utils_ui.get_stats_string_value,obj,sec,meta,k) end
+   if type(text)=="string" then text=text:gsub("^%-0 ","-1 ") end -- the game rounds up, a tiny loss must not read as zero
+   if type(text)~="string" then text=(v<0 and "-" or "+")..num(v*(meta and meta.magnitude or 1));bad=v<0 end
+   local label=meta and meta.name and meta.name~="" and game.translate_string(meta.name) or tr("e_"..k)
+   rows[#rows+1]={ROW_ICON[k],label,text,bad and true or false}
+  end
+ end
+ -- not in the game tooltip, but the item does it
+ local function extra(icon,label,value,bad) rows[#rows+1]={icon,tr(label),value,bad} end
+ local function signed(v) return (v>0 and "+" or "-")..num(v).." %" end
+ if sec=="drug_anabiotic" then extra("psy","e_psy_health",tr("full"),false) end
+ local v=(c.e.eat_health or 0)*100
+ if v~=0 then extra("heart","e_eat_health",signed(v),v<0) end
+ v=(c.e.boost_wound_immunity or 0)*100
+ if v~=0 then extra("vest","e_boost_wound_immunity",signed(v),v<0) end
+ v=(c.e.eat_alcohol or 0)*100
+ if v~=0 then extra("dizz","e_eat_alcohol",signed(v),v>0) end
+ return rows
+end
+function item_name(sec,obj)
+ local n=obj and ui_item and ui_item.get_obj_name and try(ui_item.get_obj_name,obj)
+ if type(n)=="string" and n~="" then return n end
+ return game.translate_string(ini_sys:r_string_ex(sec,"inv_name") or sec)
 end

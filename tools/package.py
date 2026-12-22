@@ -42,6 +42,12 @@ def package(version):
     if seen.intersection(name.casefold() for name in generated):
         sys.exit("Generated HUD texture would overwrite a committed file")
     entries.extend((name, None) for name in sorted(generated))
+    # The F8 menu cannot draw without its sheets; never ship an archive that lacks them.
+    missing = [n for n in ("win", "ui", "fig")
+               if f"gamedata/textures/ui/trio_health/trio_health_{n}.dds" not in seen]
+    if "gamedata/scripts/trio_health_atlas.script" in seen and missing:
+        sys.exit("Healing menu textures are not committed (see research/healing-menu/README.md): "
+                 + ", ".join(missing))
     out = root / "dist" / version
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"YaruncleAddons-{version}.zip"

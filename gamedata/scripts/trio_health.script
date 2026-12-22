@@ -1,8 +1,12 @@
--- Sole application boundary. This module never changes HP, charges or network state.
+-- Sole application boundary: open/close, the use queue, and the only calls that consume items.
+-- This module never changes HP, charges or network state; items go through the game's own path.
 local UI_NAME="TrioHealth"
 GUI=nil -- native Register_UI / CloseAll_UI instance; sole window reference
-local selection,epoch=nil,0
-local applying,last_press,locked_until=false,0,0
+jobs={} -- sections waiting to be used; jobs[1] is the running one while `running` is set
+running=nil
+local HUD=nil
+local FOLD=nil -- closing picture; the window itself is already gone
+local last_press,locked_until=0,0
 function key()
  local v=ui_mcm and ui_mcm.get("trio_pose/health_key")
  if v==nil then v=DIK_keys.DIK_F8 end
@@ -25,14 +29,21 @@ function key_conflict(k)
  if dik_to_bind and dik_to_bind(k)~=dik_to_bind(1000) then return true end
  return false
 end
+-- an item animation (ours or anybody's) is still going
+function animating()
+ if check_anim and check_anim.anim_playing then return true end
+ if lam2 and ((lam2.is_running and lam2.is_running()) or (lam2.has_queued_actions and lam2.has_queued_actions())) then return true end
+ if enhanced_animations and enhanced_animations.used_item then return true end
+ return false
+end
+-- own: the question is about the already open window. While our queue runs, its own
+-- animations must not keep the window from opening.
 function refusal(own)
  local a=db and db.actor
  if not a or not a:alive() then return "dead" end
- if applying or time_global()<locked_until then return "busy" end
  if a:is_talking() or a:get_attached_vehicle() then return "busy" end
  if a:has_info("actor_is_sleeping") or a:has_info("force_slp") or a:has_info("force_slp2") then return "busy" end
- if check_anim and check_anim.anim_playing then return "busy" end
- if lam2 and ((lam2.is_running and lam2.is_running()) or (lam2.has_queued_actions and lam2.has_queued_actions())) then return "busy" end
+ if not running and (time_global()<locked_until or animating()) then return "busy" end
  if trio_pose and trio_pose.is_posed and trio_pose.is_posed() then return "busy" end
  if XrrPlayers then
   local ok,w=pcall(function() return XrrPlayers():IsLocalWounded() end)
@@ -40,73 +51,121 @@ function refusal(own)
  end
  for name in pairs(_GUIs or {}) do if name~=UI_NAME then return "ui_busy" end end
  if actor_menu and actor_menu.get_last_mode and (actor_menu.get_last_mode() or 0)~=0 then return "ui_busy" end
- if not own and level.is_input_captured and level.is_input_captured() then return "ui_busy" end
+ if not own and not running and level.is_input_captured and level.is_input_captured() then return "ui_busy" end
  return nil
 end
-function close(expected)
+local function hide_fold()
+ if not FOLD then return end
+ pcall(function() get_hud():RemoveDialogToRender(FOLD) end)
+ FOLD=nil
+end
+-- accept: the player closed the window, so the drafted queue is appended to the running one
+function close(expected,accept)
  if expected and not rawequal(expected,GUI) then return false end
- if not GUI and not selection then return false end
+ if not GUI then return false end
  last_press=time_global()
- epoch=epoch+1;selection=nil
  local old=GUI;GUI=nil
- if old then old:HideDialog();old:Show(false) end
+ if accept then for _,sec in ipairs(old.draft or {}) do jobs[#jobs+1]=sec end end
+ old:HideDialog();old:Show(false)
  if Unregister_UI then Unregister_UI(UI_NAME) end
+ -- only the player's own close is animated, forced ones just vanish
+ if accept then
+  hide_fold()
+  pcall(function()
+   local fold=trio_health_ui.TrioHealthFold(old)
+   get_hud():AddDialogToRender(fold)
+   FOLD=fold
+  end)
+ end
  return true
 end
 function open()
  if GUI then return true end
  local reason=refusal(false)
  if reason then return false,reason end
- epoch=epoch+1;selection=nil
+ hide_fold()
  GUI=trio_health_ui.TrioHealthWindow()
  GUI:ShowDialog(true)
  Register_UI(UI_NAME,"trio_health","GUI")
  return true
 end
-function select_item(id,expected)
- if expected and not rawequal(expected,GUI) then return false end
- if not GUI or refusal(true) then selection=nil;return false end
- local obj=level.object_by_id(id)
- local r=obj and trio_health_model.record(obj)
- selection=r and {record=r,epoch=epoch} or nil
- if GUI and GUI.RefreshDetails then GUI:RefreshDetails() end
- return selection~=nil
+
+-- the running job has already spent its use (the animation eats part way through)
+local function consumed(total) return running and total<running.total end
+-- uses of this section already promised to the queue
+function queued(sec,total)
+ local n=0
+ for i,s in ipairs(jobs) do
+  if s==sec and not (i==1 and consumed(total)) then n=n+1 end
+ end
+ return n
 end
-function clear_selection(expected)
- if expected and not rawequal(expected,GUI) then return false end
- selection=nil
- if GUI and GUI.RefreshDetails then GUI:RefreshDetails() end
+-- queued sections whose effect is not yet visible on the actor
+function pending(stock)
+ local out={}
+ for i,s in ipairs(jobs) do
+  if not (i==1 and running and consumed(stock[s] and stock[s].uses or 0)) then out[#out+1]=s end
+ end
+ return out
 end
-function selected()
- return selection and selection.epoch==epoch and selection.record or nil
+
+local function duration(sec)
+ local ok,v=pcall(function() return ini_file("items\\items\\animations_settings.ltx"):r_float_ex(sec,"tm") end)
+ return ok and tonumber(v) or 1900
 end
-function apply_selected(expected)
- if expected and not rawequal(expected,GUI) then return false,"stale" end
- local r=selected()
- if not GUI or not r or refusal(true) then return false,"busy" end
- local obj=trio_health_model.resolve(r)
- if not obj then selection=nil;return false,"stale" end
- -- Consume our selection before closing: reentrant callbacks cannot apply it twice.
- close()
- local why=refusal(false)
- if why then return false,why end
- obj=trio_health_model.resolve(r)
- if not obj then return false,"stale" end
- applying=true
+local function hide_run()
+ if not HUD then return end
+ pcall(function() get_hud():RemoveDialogToRender(HUD) end)
+ HUD=nil
+end
+function clear_queue()
+ jobs,running={},nil
+ hide_run()
+end
+-- start the next job through the game's own eat path; exactly one attempt per job
+local function start()
+ local sec=jobs[1]
+ local stock=trio_health_model.stock()
+ local r=stock[sec]
+ if not r then table.remove(jobs,1);return end -- spent or dropped meanwhile
+ running={at=time_global(),total=r.uses,time=duration(sec)}
+ local obj=r.obj
+ local id=obj:id()
  local ok,allowed=pcall(CInventory__eat,obj) -- Look up the CURRENT global gate once.
  if ok and allowed~=false then
-  local current=trio_health_model.resolve(r)
-  if current then ok,allowed=pcall(function() return db.actor:eat(current) end)
-  else ok,allowed=false,"stale" end
+  -- the gate's callbacks may have taken the item; only eat what is still ours
+  local current=level.object_by_id(id)
+  local parent=current and current:parent()
+  if current and parent and parent:id()==db.actor:id() and current:section()==sec then
+   pcall(function() db.actor:eat(current) end)
+  end
  end
- applying=false;locked_until=time_global()+500
  -- false from FDDA can mean queued native use. Never retry it here.
- return ok,ok and "stock" or tostring(allowed)
+ locked_until=time_global()+500
 end
-function debug_snapshot()
- return {open=GUI~=nil,epoch=epoch,selected=selected(),body=db and db.actor and trio_health_model.snapshot(),
-  busy=applying,locked_until=locked_until,key=key()}
+local function run_queue()
+ if running then
+  local age=time_global()-running.at
+  if (age>=600 and not animating()) or age>20000 then
+   table.remove(jobs,1);running=nil
+  end
+  return
+ end
+ -- the queue runs only while our window is closed
+ if #jobs==0 or GUI or time_global()<locked_until then return end
+ if refusal(false) then return end
+ start()
 end
+local function sync_run()
+ if #jobs==0 then hide_run();return end
+ if not get_hud or not get_hud() then return end
+ if not HUD then
+  HUD=trio_health_ui.TrioHealthRun()
+  get_hud():AddDialogToRender(HUD)
+ end
+ HUD:Sync(jobs,running and (time_global()-running.at)/running.time,GUI~=nil)
+end
+
 -- MT-TEST forwards the opening key to the new dialog in the same frame.
 -- Both input paths must share the same debounce, including after closing.
 function toggle_ready()
@@ -116,14 +175,20 @@ local function on_key_press(dik)
  if dik~=key() or key_conflict(dik) then return end
  if not toggle_ready() then return end
  last_press=time_global()
- if GUI then close() else open() end
+ if GUI then close(nil,true) else open() end
 end
 local function update()
+ local a=db and db.actor
+ if not a or not a:alive() then close();hide_fold();clear_queue();return end
  if GUI and refusal(true) then close() end
+ if FOLD and FOLD:Step() then hide_fold() end
+ run_queue()
+ sync_run()
 end
+local function stop_all() close();hide_fold();clear_queue() end
 function on_game_start()
  RegisterScriptCallback("on_key_press",on_key_press)
  RegisterScriptCallback("actor_on_update",update)
- for _,event in ipairs({"actor_on_before_death","actor_on_net_destroy","actor_on_first_update","on_before_level_changing"}) do RegisterScriptCallback(event,function() close() end) end
- RegisterScriptCallback("on_option_change",function() close() end)
+ for _,event in ipairs({"actor_on_before_death","actor_on_net_destroy","actor_on_first_update","on_before_level_changing"}) do RegisterScriptCallback(event,stop_all) end
+ RegisterScriptCallback("on_option_change",function() close();hide_fold() end)
 end
