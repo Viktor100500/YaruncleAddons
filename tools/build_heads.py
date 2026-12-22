@@ -14,6 +14,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import splice_ogf as ogf  # noqa: E402
+from helmet_clearance import fit_helmet  # noqa: E402
+from helmet_nape import fix_dolg  # noqa: E402
 
 MO2 = os.path.expanduser('~/Library/Application Support/CrossOver/Bottles/STALKER/drive_c/Games/GAMMA')
 
@@ -121,6 +123,9 @@ def head_parts(source, open_faced):
         model = ogf.Model(source.find('actors/' + visual))
         parts = [p for p in model.parts if p.texture.lower() == 'act\\' + texture]
         assert parts, 'no %s in %s' % (texture, visual)
+        if ident == 'dolg':
+            assert len(parts) == 1
+            fix_dolg(model, parts[0])
         result.append((ident, parts, model))
     sections = [s for _, values in HELMETS.values() for s in values]
     assert len(sections) == len(set(sections)), 'duplicate helmet section'
@@ -147,6 +152,7 @@ def head_parts(source, open_faced):
             assert set(allowed) == {p.texture.lower().replace('/', '\\') for p in parts}, 'missing donor material: ' + ident
         if ident == 'm50' or (face_present and ident not in MASKED_HEADS):
             open_faced.add(ident)
+        fit_helmet(ident, model, parts)
         result.append((ident, parts, model))
     return result
 

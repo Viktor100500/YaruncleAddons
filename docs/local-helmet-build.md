@@ -171,9 +171,36 @@ weights/materials, skeleton/IK metadata, archive bytes and CRC. Some source body
 vertices contain NaN values; preservation checks compare packed vertex bytes
 rather than floating-point equality. Preservation does not certify source quality.
 
-Visual review remains open: the dolg face source lacks the back of the head;
+RC5 visual review remains open: the dolg face source lacks the back of the head;
 f07 intersects steel, GP-10, PPM-88, ACH-7 and exo helmet geometry. These confirmed
 geometry findings are not repaired by catalog/runtime validation. Army2/3/4 shapes
 may be bandana ends; without textures they are not confirmed defects. Fabric
 variants are adaptations and other donor analogues retain their documented limits.
 Gameplay, posture/animation and remote-peer appearance still require acceptance.
+
+RC6 applies donor-local clearance once, before bone transfer, to steel, GP-10,
+PPM-88, ACH-7 and exo geometry. Topology, UVs and skin weights are retained.
+The Dolg repair closes the original largest 45-vertex rear contour in the same
+material part, keeping the original face vertices, UVs and weights byte-identical.
+The seam test permits new open edges only below the lower-neck cutoff (-0.075
+in donor head coordinates). The new surface uses the existing fabric atlas and
+head weights. This is a generated reconstruction, not a new donor.
+
+For a repeat local build use a fresh --work directory, --version 0.2.0-rc.6,
+--expected-models 201 --expected-heads 37 and the configured --lua-runner.
+Keep rc.5-local intact. Run python3 tests/helmet_geometry.py for the clearance
+fixture; optionally supply --dolg-donor PATH to verify the private 2_24.ogf source
+without embedding resources. The test checks the rear seam, packed original
+vertices, finite UVs/weights and OGF serialization.
+
+RC6 source-only status: complete RC6 ZIP verification is pending separately.
+RC5 remains the latest complete verified archive. Single-sided local previews
+show the repaired rear head without the former visible mouth/teeth; the original
+front face is preserved. Angular fabric folds and a thin crown edge remain.
+This does not establish smoothness, animated clearance or in-game appearance.
+
+The RC6 real-donor head extraction matches the RC5 catalog (37 heads, 21 helmet
+sections). Using that extraction and the unchanged RC5 suit layout and real
+inventory, tests/head_catalog.lua passes all 3381 logical pairs, 40,572 open-face
+cases and 6,762 removals (2,665,491 assertions). This is a source/runtime logic
+check with API stubs, not validation of newly generated RC6 OGF or ZIP files.
