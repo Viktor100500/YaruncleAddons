@@ -10,7 +10,6 @@
  <string id="st_trio_disassembly_breakdown"><text>Disassemble</text></string>
  <string id="st_trio_disassembly_breakdown_all"><text>Full disassembly</text></string>
  <string id="st_trio_disassembly_strip"><text>Remove</text></string>
- <string id="st_trio_disassembly_back"><text>Back to workbench</text></string>
  <string id="st_trio_disassembly_recipe_back"><text>Back to recipe</text></string>
  <string id="st_trio_disassembly_empty"><text>Nothing here</text></string>
  <string id="st_trio_disassembly_select"><text>Select an item</text></string>

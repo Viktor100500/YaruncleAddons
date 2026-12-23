@@ -122,6 +122,8 @@ function TrioServicePanel:__init(owner, back_fn) super()
     self.range = xml:InitTextWnd("range", self)
     self.confirm_button = xml:Init3tButton("confirm", self)
     self.back_button = xml:Init3tButton("back", self)
+    -- At the bench the tabs lead away; only the standalone window needs a way out.
+    self.back_button:Show(owner.trio_standalone == true)
     self:Register(self.confirm_button, "trio_confirm")
     self:Register(self.back_button, "trio_back")
     self:AddCallback("trio_confirm", ui_events.BUTTON_CLICKED, self.confirm, self)
@@ -510,7 +512,11 @@ function TrioServicePanel:key(dik,action)
     if dik == DIK_keys.DIK_RETURN and self.ctrl then self:confirm();return true end
     if dik == DIK_keys.DIK_TAB then
         self.keyboard_active = true
-        self.focus = ((self.focus-1 + (self.shift and -1 or 1)) % #self:zones())+1
+        local step = self.shift and -1 or 1
+        self.focus = ((self.focus-1 + step) % #self:zones())+1
+        if self:zones()[self.focus] == "back" and not self.owner.trio_standalone then
+            self.focus = ((self.focus-1 + step) % #self:zones())+1
+        end
         self:update_focus()
         return true
     end
