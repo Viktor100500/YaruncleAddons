@@ -50,14 +50,14 @@ owner:InitCallBacks();ui.attach_disassembly(owner)
 local at={}
 for i,c in ipairs(owner.dialog.children) do at[c.key]=i end
 local first=math.min(at['trio_service.xml:nav'],at['trio_bench_disassembly.xml:nav'])
-for _,key in ipairs({'service','service_current','disassembly','disassembly_current'}) do
+for _,key in ipairs({'service','disassembly'}) do
  local i=at['trio_bench_tabs.xml:'..key]
  check(i and i<first,'picture under both buttons: '..key)
  check(not owner.dialog.children[i].enabled,'picture takes no input: '..key)
 end
 for _,key in ipairs({'service','disassembly'}) do
  local i=at['trio_bench_tabs.xml:'..key..'_icon']
- check(i and i>at['trio_bench_tabs.xml:'..key] and i>at['trio_bench_tabs.xml:'..key..'_current'],'icon over its pictures: '..key)
+ check(i and i>at['trio_bench_tabs.xml:'..key],'icon over its picture: '..key)
  check(i<first,'icon under both buttons: '..key)
  check(not owner.dialog.children[i].enabled,'icon takes no input: '..key)
 end
@@ -66,7 +66,7 @@ local s=owner._trio_tabs
 local function picture()
  local out={}
  for _,key in ipairs({'service','disassembly'}) do
-  out[#out+1]=s[key].current.shown and (s[key].normal.shown and 'both' or 'current') or (s[key].normal.shown and 'normal' or 'none')
+  out[#out+1]=s[key].body.shown and 'on' or 'none'
  end
  return table.concat(out,',')
 end
@@ -79,20 +79,20 @@ local function icons()
  return table.concat(out,',')
 end
 local a,b=owner.trio_button,owner.trio_disassembly_nav
-tabs.update(owner);check(picture()=='normal,normal' and hint.text=='' and hint.owner==owner,'native page')
+tabs.update(owner);check(picture()=='on,on' and hint.text=='' and hint.owner==owner,'native page')
 check(icons()=='dim,dim','native page icons')
 owner.trio_active=true;a:Enable(false);a.hover=true
-tabs.update(owner);check(picture()=='current,normal','service page')
+tabs.update(owner);check(picture()=='on,on','service page')
 check(icons()=='bright,dim','service page icons')
 check(hint.text=='text:st_trio_service_title','name over the disabled current tab')
 a.hover=false;b.hover=true;owner.dlg_craft._bench_ui.disassembly_open=true;owner.dlg_craft._bench_ui.open=true
 a:Enable(true);b:Enable(false)
-tabs.update(owner);check(picture()=='normal,current','disassembly page over the service page')
+tabs.update(owner);check(picture()=='on,on','disassembly page over the service page')
 check(icons()=='dim,bright','disassembly page icons')
 check(hint.text=='text:st_trio_disassembly_nav','page is not a popup')
 owner.trio_active=false;owner.dlg_craft._bench_ui.disassembly_open=false
 a:Enable(false);b:Enable(false)
-tabs.update(owner);check(picture()=='normal,normal' and hint.text=='','popup: disabled buttons are not current, no name')
+tabs.update(owner);check(icons()=='dim,dim' and hint.text=='','popup: disabled buttons are not current, no name')
 a:Show(false);b:Show(false);owner.dlg_craft._bench_ui.open=false
 tabs.update(owner);check(picture()=='none,none' and hint.text=='','hidden buttons hide tabs and name')
 check(icons()=='none,none','icons go with the tabs')

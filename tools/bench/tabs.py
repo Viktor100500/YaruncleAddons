@@ -1,7 +1,7 @@
 """Draw the body of the extra workshop tabs as one DDS; icons are the game's own.
 
 Run from the repository root: python3 tools/bench/tabs.py [preview.png]
-Rows: normal, current page.
+One picture: the current page is told by the glyph, like the stock tabs.
 """
 import struct
 import sys
@@ -14,11 +14,12 @@ S = 8                    # supersampling
 OUT = "gamedata/textures/ui/trio_bench/trio_bench_tabs.dds"
 
 
-def tab(current):
+def tab():
     shape = Image.new("L", (W * S, H * S), 0)
     ImageDraw.Draw(shape).polygon(
         [(0, 0), ((W - SLANT) * S, 0), (W * S - 1, H * S), (SLANT * S, H * S)], fill=255)
-    dark, light = (56, 66) if current else (34, 70)
+    # Stripe levels measured on the stock tabs.
+    dark, light = 28, 62
     hatch = Image.new("L", (W * S, H * S), dark)
     d = ImageDraw.Draw(hatch)
     step = 5.35 * S
@@ -41,9 +42,7 @@ def dds(image, path):
 
 
 if __name__ == "__main__":
-    sheet = Image.new("RGBA", (CELL[0], CELL[1] * 2))
-    for row, current in enumerate((False, True)):
-        sheet.paste(tab(current), (0, row * CELL[1]))
+    sheet = tab()
     dds(sheet, OUT)
     if len(sys.argv) > 1:
         sheet.save(sys.argv[1])

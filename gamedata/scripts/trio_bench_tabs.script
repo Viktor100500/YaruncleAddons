@@ -10,13 +10,11 @@ function attach(owner)
     local xml=CScriptXmlInit();xml:ParseFile("trio_bench_tabs.xml")
     local s={}
     for _,tab in ipairs(tabs) do
-        local normal=xml:InitStatic(tab.key,owner.dialog)
-        local current=xml:InitStatic(tab.key.."_current",owner.dialog)
-        normal:Enable(false);current:Enable(false)
-        normal:Show(false);current:Show(false)
+        local body=xml:InitStatic(tab.key,owner.dialog)
+        body:Enable(false);body:Show(false)
         local icon=xml:InitStatic(tab.key.."_icon",owner.dialog)
         icon:Enable(false);icon:Show(false)
-        s[tab.key]={normal=normal,current=current,icon=icon}
+        s[tab.key]={body=body,icon=icon}
     end
     s.hint=utils_ui.UIHint(owner,200)
     owner._trio_tabs=s
@@ -32,8 +30,7 @@ function update(owner)
     for _,tab in ipairs(tabs) do
         local button=owner[tab.button]
         local shown=button~=nil and button:IsShown()
-        s[tab.key].normal:Show(shown and not current[tab.key])
-        s[tab.key].current:Show(shown and current[tab.key])
+        s[tab.key].body:Show(shown)
         local v=current[tab.key] and 236 or 158
         s[tab.key].icon:SetTextureColor(GetARGB(255,v,v,v))
         s[tab.key].icon:Show(shown)

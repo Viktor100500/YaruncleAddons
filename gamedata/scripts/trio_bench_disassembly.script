@@ -19,6 +19,15 @@ local function at(control,x,y,w,h)
     if w then control:SetWndSize(vector2():set(w,h)) end
     return control
 end
+-- The well art has empty margins (shares of its size), so the static is
+-- stretched past the rectangle that should show.
+local pad_l,pad_r,pad_t,pad_b=.022,.026,.033,.022
+local function seat(control,x,y,w,h)
+    local fw,fh=w/(1-pad_l-pad_r),h/(1-pad_t-pad_b)
+    return at(control,x-pad_l*fw,y-pad_t*fh,fw,fh)
+end
+-- Item names are long; two lines at most. Game strings are single-byte.
+local function clip(text,n) return #text>n and (text:sub(1,n-2)..".." ) or text end
 local categories={"all","weapon","outfit","ammo","misc"}
 local function category_of(obj,sec)
     if IsItem("ammo",sec) then return "ammo"
@@ -85,7 +94,7 @@ function TrioDisassemblyPage:static(key,parent,x,y,w,h)
     control:Enable(false)
     return control
 end
-function TrioDisassemblyPage:well(parent,x,y,w,h) return self:static('well',parent,x,y,w,h) end
+function TrioDisassemblyPage:well(parent,x,y,w,h) return seat(self:static('well',parent),x,y,w,h) end
 function TrioDisassemblyPage:label(key,parent,x,y,w,h)
     local control=self.xml:InitTextWnd(key,parent)
     at(control,x,y,w,h)
@@ -97,6 +106,11 @@ function TrioDisassemblyPage:icon(parent,x,y,w,h)
     local image=self:static('icon',parent,x,y,w,h)
     temp:Show(false)
     return {temp=temp,image=image,x=x,y=y,w=w,h=h}
+end
+local function move_icon(icon,x,y)
+    if icon.x==x and icon.y==y then return end
+    icon.x,icon.y,icon.sec=x,y,nil
+    at(icon.temp,x,y,icon.w,icon.h)
 end
 local function set_icon(icon,sec,alpha)
     if icon.sec~=sec then
@@ -183,24 +197,23 @@ function TrioDisassemblyPage:create_recipe()
     end
 end
 function TrioDisassemblyPage:create_item()
-    local g=self:static('group',self,391,68,358,68)
-    self.item={group=g,well=self:well(g,0,0,358,68),icon=self:icon(g,8,6,100,56),
+    local g=self:static('group',self,391,68,358,76)
+    self.item={group=g,well=self:well(g,0,0,358,76),icon=self:icon(g,8,10,100,56),
         name=self:label('item_name',g),line=self:label('item_line',g),source=self:label('item_source',g),
-        bar=self:bar(g,116,28,234,4,true),none=self:label('item_none',g)}
+        bar=self:bar(g,116,31,232,4,true),none=self:label('item_none',g)}
 end
 function TrioDisassemblyPage:create_parts()
-    local g=self:static('group',self,391,140,358,342)
-    self.parts={group=g,well=self:well(g,0,0,358,342),cells={}}
+    local g=self:static('group',self,391,148,358,334)
+    self.parts={group=g,well=self:well(g,0,0,358,334),cells={}}
     for i=1,14 do
         local x,y=(i-1)%2*179,math.floor((i-1)/2)*45
         local c={}
         c.hit=at(self:button('part',g,function() self:press_part(i) end,'part_'..i),x,y)
         c.frame=self:static('frame',g,x+1,y+1,177,43)
         c.icon=self:icon(g,x+4,y+4,38,38)
-        c.name=self:label('part_name',g,x+48,y+6,126,18)
-        c.name:SetEllipsis(true)
-        c.amount=self:label('part_amount',g,x+48,y+24,124,18)
-        c.bar=self:bar(g,x+48,y+29,124,4,true)
+        c.name=self:label('part_name',g,x+46,y+3,124,30)
+        c.amount=self:label('part_amount',g,x+138,y+12,32,18)
+        c.bar=self:bar(g,x+46,y+36,124,4,true)
         self.parts.cells[i]=c
     end
 end
@@ -490,12 +503,15 @@ function TrioDisassemblyPage:render_item(row)
 end
 function TrioDisassemblyPage:render_parts(row,marks)
     local recipe=self.context~=nil
-    local height=recipe and 276 or 342
-    at(self.parts.group,391,recipe and 206 or 140,358,height)
-    at(self.parts.well,0,0,358,height)
+    local height=recipe and 268 or 334
+    at(self.parts.group,391,recipe and 214 or 148,358,height)
+    seat(self.parts.well,0,0,358,height)
     local list=row and details(row) or {}
+    local max=recipe and 12 or 14
+    -- Rows spread out when there are few parts and close up when there are many.
+    local pitch=math.min(52,math.floor((height-8)/math.max(1,math.ceil(math.min(#list,max)/2))))
     for i,c in ipairs(self.parts.cells) do
-        local d=(i<=(recipe and 12 or 14)) and list[i]
+        local d=i<=max and list[i]
         local visible=d and true or false
         c.hit:Show(visible);c.name:Show(visible);c.icon.image:Show(visible)
         c.frame:Show(false);c.amount:Show(false)
@@ -505,18 +521,31 @@ function TrioDisassemblyPage:render_parts(row,marks)
             local gone,broken=d.cond==-1,d.cond==0
             local alpha=gone and 45 or broken and 110 or 255
             local dim=marks and not self.marks[d.sec]
+            local x,y=4+(i-1)%2*175,6+math.floor((i-1)/2)*pitch
+            local top=y+math.floor((pitch-41)/2)
+            local barred=d.cond and d.cond>0
+            local amount=not barred and trio_disassembly_model.amount_text(d) or ""
+            local width=amount~="" and 90 or 124
+            local per=amount~="" and 17 or 23
+            local text=clip(name(d.sec),per*2-2)
+            local lines=#text>per and 2 or 1
+            at(c.hit,x,y,175,pitch);at(c.frame,x+1,y+1,173,pitch-2)
+            move_icon(c.icon,x+4,top+1)
             set_icon(c.icon,d.sec,dim and math.floor(alpha*.45) or alpha)
-            c.name:SetText(name(d.sec))
+            at(c.name,x+46,barred and top+(lines==2 and 0 or 14) or top+20-math.floor(lines*15/2),width,lines*15)
+            at(c.amount,x+138,top+11)
+            if c.bar.back then at(c.bar.back,x+46,top+33) end
+            at(c.bar.fill,x+46,top+33)
             local tint=broken and red() or gone and color(255,140,140,134) or bone()
             if dim then tint=broken and color(120,208,89,75) or bone(110) end
-            c.name:SetTextColor(tint)
+            -- Wrapped text takes a new colour only when it is set again.
+            c.name:SetText("");c.name:SetTextColor(tint);c.name:SetText(text)
             c.frame:Show(marks and self.marks[d.sec]==true or not marks and self.filter==d.sec)
-            if d.cond and d.cond>0 then set_bar(c.bar,d.cond,condition_color(d.cond))
+            if barred then set_bar(c.bar,d.cond,condition_color(d.cond))
             else
                 show_bar(c.bar,false)
-                local text=trio_disassembly_model.amount_text(d)
-                c.amount:Show(text~="")
-                c.amount:SetText(text)
+                c.amount:Show(amount~="")
+                c.amount:SetText(amount)
                 c.amount:SetTextColor(d.random and amber() or color(255,236,231,218))
             end
         end
@@ -549,8 +578,10 @@ function TrioDisassemblyPage:render_buttons()
     elseif row and IsWeapon(object(row)) then label=tr("breakdown_all") end
     self.action:TextControl():SetText(label)
     self.action:Enable(not self.pending and row~=nil and (n>0 or self:current_tool(row)~=nil))
-    self.back:TextControl():SetText(tr(self.context and "recipe_back" or "back"))
-    self.back:Enable(not self.pending)
+    -- The bench is already around the page; only a recipe is worth going back to.
+    self.back:Show(self.context~=nil)
+    self.back:TextControl():SetText(tr("recipe_back"))
+    self.back:Enable(not self.pending and self.context~=nil)
 end
 local function plain(text) return (text:gsub("%%c%[[^%]]*%]","")) end
 function TrioDisassemblyPage:render_result()
