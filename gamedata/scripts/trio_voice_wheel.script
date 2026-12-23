@@ -372,9 +372,40 @@ function drop_old_handler()
     return old_dropped
 end
 
--- The stock companion wheel is opened on kCUSTOM18 release. Move only
--- that shortcut, leaving the other squad actions and user.ltx untouched.
+-- GAMMA binds kCUSTOM18 (the companion wheel) to C by default, the same key as the
+-- voice wheel. Useful Idiots and Voiced Actor listen to it too, so their handlers
+-- must not see the voice key. O opens the squad wheel; user.ltx stays untouched.
 local squad_down = false
+local filtered = {}
+
+local function useful_idiots_wheel()
+    return idiots_ui and idiots_ui.openUI
+end
+
+local function open_squad_wheel()
+    if useful_idiots_wheel() then
+        idiots_ui.openUI()
+    elseif axr_companions and axr_companions.start_CW then
+        axr_companions.start_CW()
+    end
+end
+
+local function filter_voice_key(callback, namespace, name)
+    local old = namespace and namespace[name]
+    if not old or filtered[old] then return end
+    local function handler(key, ...)
+        if key == get_comments_key() or key == DIK_keys.DIK_O then return end
+        return old(key, ...)
+    end
+    UnregisterScriptCallback(callback, old)
+    RegisterScriptCallback(callback, handler)
+    filtered[old] = true
+end
+
+local function filter_squad_handlers()
+    filter_voice_key("on_key_release", idiots_keybinds, "onKeyRelease")
+    filter_voice_key("on_key_press", ui_addon_companion_quick_menu, "on_key_press")
+end
 local function squad_ready()
     return actor_ok() and not db.actor:is_talking() and not GUI and not other_ui_open()
 end
@@ -394,19 +425,19 @@ local function squad_release(key, bind, disabled, flags)
     squad_down = false
     local open = not disabled and flags.ret_value ~= false and squad_ready()
     flags.ret_value = false
-    if open and axr_companions and axr_companions.start_CW then
-        axr_companions.start_CW()
-    end
+    if open then open_squad_wheel() end
 end
 
 local function route_squad_keys()
+    -- Useful Idiots already removes the stock handler; do not bring it back.
+    if useful_idiots_wheel() then return end
     local old = axr_companions and axr_companions.on_key_release
     if not old or not axr_companions.start_CW or not dik_to_bind or not key_bindings then return end
     UnregisterScriptCallback("on_key_release", old)
 end
 
 local function other_squad_keys(key)
-    if key == DIK_keys.DIK_O or not axr_companions or not axr_companions.start_CW
+    if key == DIK_keys.DIK_O or useful_idiots_wheel() or not axr_companions or not axr_companions.start_CW
         or not axr_companions.on_key_release or not dik_to_bind or not key_bindings then return end
     if dik_to_bind(key) ~= key_bindings.kCUSTOM18 then axr_companions.on_key_release(key) end
 end
@@ -428,6 +459,7 @@ end
 
 function on_game_start()
     RegisterScriptCallback("actor_on_first_update", route_squad_keys)
+    RegisterScriptCallback("actor_on_first_update", filter_squad_handlers)
     RegisterScriptCallback("on_key_release", other_squad_keys)
     RegisterScriptCallback("on_before_key_press", squad_press)
     RegisterScriptCallback("on_before_key_hold", squad_hold)

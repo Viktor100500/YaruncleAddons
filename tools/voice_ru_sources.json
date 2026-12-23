@@ -685,6 +685,91 @@
       "source": "sounds/characters_voice/human/killer_3/talk/jokes/joke_7.ogg",
       "target": "characters_voice/trio_voice_ru/killer_3/talk/jokes/joke_7.ogg",
       "sha256": "44c23cd8c910b0624772966c221e45da80d1dd90356d7fa2a05535a9fa262d69"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/states/idle/idle_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/states/idle/idle_1.ogg",
+      "sha256": "efc8506e1fe8a9ec13512eb803602591416fb4edc62870ca2053ea0054d30118"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/states/idle/idle_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/states/idle/idle_3.ogg",
+      "sha256": "e198b6011d062e89305b81f64310a176f2482b967666992d657413390012c063"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/states/idle/idle_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/states/idle/idle_4.ogg",
+      "sha256": "1bd15be1eba3709df097a5fa4da24d1d552522f9b8b62346cf5d454d2f66686d"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/states/idle/idle_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/states/idle/idle_5.ogg",
+      "sha256": "4c2aa176b4eb0c96d6367498a5948e6321d619072d458643a579661c0784c8a9"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/states/idle/idle_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/states/idle/idle_6.ogg",
+      "sha256": "1860fb8b63d3fc39313ead89ea9434280ebc444bb166cc292b38ba3d52a9a9ce"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/states/idle/idle_11.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/states/idle/idle_11.ogg",
+      "sha256": "2bfd0d45e9b011cc693f2491fac29ee5776076ba71adaffcb1d6e0d26f4ab8ec"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/states/idle/idle_12.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/states/idle/idle_12.ogg",
+      "sha256": "e66a3b9b355aa3c5c4d0e1acdc430c6054910f1f6557c16bcffe64153710f390"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_1/states/idle/idle_13.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_1/states/idle/idle_13.ogg",
+      "sha256": "58a5bd7948d782849003327fdd62fa313855e426adb10c53fb16aa26309b99ae"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/states/idle/idle_1.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/states/idle/idle_1.ogg",
+      "sha256": "4ceaf1048252433168132d497543fa411849306a54a9c63adbb6e9b0e45dfae9"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/states/idle/idle_3.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/states/idle/idle_3.ogg",
+      "sha256": "a6943753d254d24daa5866d0be85816dd62987cbc9a7aa86ed3fa2d9597775fe"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/states/idle/idle_4.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/states/idle/idle_4.ogg",
+      "sha256": "120770cec5d5f24aa262421b67c741caf89774f0469f4d56028596bbbcdd17a0"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/states/idle/idle_5.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/states/idle/idle_5.ogg",
+      "sha256": "255b79eb1c42022d1eb2b4124cd231cd5dbfa01fefc65c1e4a8218d669576667"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/states/idle/idle_6.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/states/idle/idle_6.ogg",
+      "sha256": "52895e3dde5549c4a90f066e2bf0d4077f7326c393e0b2d68b5945b456dd859d"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/states/idle/idle_11.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/states/idle/idle_11.ogg",
+      "sha256": "f406f4aa22de930e612e265e75e04b6ea7ea422f72dc2391435dbede901e48fc"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/states/idle/idle_12.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/states/idle/idle_12.ogg",
+      "sha256": "d817c530db648aa4cb4d4511e20a661bbf38c86257b957e4383262c8a1669fb3"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/states/idle/idle_13.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/states/idle/idle_13.ogg",
+      "sha256": "d6a95222e4931a92bdbb9f4ef2d90a0aa56183594f4371970adc532c2ebe2001"
+    },
+    {
+      "source": "sounds/characters_voice/human/killer_3/help/wounded_thanx/thanx_2.ogg",
+      "target": "characters_voice/trio_voice_ru/killer_3/help/wounded_thanx/thanx_2.ogg",
+      "sha256": "4477d0b904bf4f4f8a5ee95b1518155339f655489d6fc6b4e3ab9cebeb5c7d00"
     }
   ]
 }

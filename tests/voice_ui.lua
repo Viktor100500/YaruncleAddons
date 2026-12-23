@@ -267,6 +267,25 @@ local pass={ret_value=true}
 fire("on_before_key_press",24,0,false,pass)
 fire("on_before_key_release",24,0,false,pass)
 check("O passes to piano",pass.ret_value and squads==1)
+-- GAMMA: kCUSTOM18 = C. Колесо Useful Idiots и выкрики Voiced Actor не должны видеть C.
+reset()
+local idiots,shouts,wheel,stock=0,0,0,squads+other
+G.dik_to_bind=function(k) return (k==46 or k==102) and 18 or 1 end
+G.idiots_ui={openUI=function() wheel=wheel+1 end}
+G.idiots_keybinds={onKeyRelease=function(k) if G.dik_to_bind(k)==18 then idiots=idiots+1 end end}
+G.ui_addon_companion_quick_menu={on_key_press=function(k) if G.dik_to_bind(k)==18 then shouts=shouts+1 end end}
+G.RegisterScriptCallback("on_key_release",G.idiots_keybinds.onKeyRelease)
+G.RegisterScriptCallback("on_key_press",G.ui_addon_companion_quick_menu.on_key_press)
+fire("actor_on_first_update"); fire("actor_on_first_update")
+press(46); fire("on_key_release",46)
+W.GUI:OnButtonClick(1); fire("on_key_release",46)
+check("C на стандартной раскладке GAMMA: ни колеса напарников, ни выкриков",idiots==0 and shouts==0)
+press(102); fire("on_key_release",102)
+check("другая клавиша kCUSTOM18 работает один раз",idiots==1 and shouts==1)
+for _,k in ipairs({"press","release"}) do fire("on_before_key_"..k,24,0,false,{ret_value=true}) end
+fire("on_key_release",24)
+check("O открывает колесо Useful Idiots, штатный обработчик не вернулся",wheel==1 and squads+other==stock)
+G.idiots_ui,G.idiots_keybinds,G.ui_addon_companion_quick_menu=nil,nil,nil
 -- Свой C независимо от сохранённого O в VA Refined; его данные не меняются.
 reset(); mcm_vals["varefined/varefined_main/comments_shouts_key"] = 24
 G.varefined_mcm = { get_config = function() return 24 end }
