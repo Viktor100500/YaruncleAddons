@@ -145,7 +145,7 @@ function valid(p)
  if p.placed then
   -- A small physics correction must not tear down a chair pose. A teleport
   -- elsewhere still takes ownership away from this controller.
-  return db.actor and distance(db.actor:position(), p.action_target or p.target) < (p.chair and .8 or .12) or false
+  return db.actor and distance(db.actor:position(), p.action_target or p.target) < .8 or false
  end
  return true
 end
@@ -234,7 +234,8 @@ end
 function action_leave(p,a)
  if not action_valid(p,a) or not db.actor:alive()
   or XrrPlayers():IsLocalWounded() or db.actor:get_attached_vehicle()
-  or bit.band(level.actor_moving_state(),0x1F80)~=0 then return false end
+  -- jump or sprint only: a shake can raise fall/landing flags on a seated actor
+  or bit.band(level.actor_moving_state(),0x1080)~=0 then return false end
  db.actor:set_actor_position(p.target,true,false)
  p.action_target=nil
  return true

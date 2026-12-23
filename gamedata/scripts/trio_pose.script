@@ -18,7 +18,7 @@
   machine and no cancel flag from Lua on that path, so this module runs the chain
   in -> idle -> out with timers and keeps the idle alive with short sets: whatever
   happens to this machine, the avatar's pose expires on its own within about 1.8 s.
-  A forced end (movement, hit, wounded...) resends the running clip with duration 0, which
+  A forced end (movement, wounded...) resends the running clip with duration 0, which
   shortens the avatar's override to 0.2 s.
 
   Camera. The actor's camera effector supplies an orbit in world space. On exit
@@ -30,6 +30,9 @@ local CAM_FIRST_EYE, CAM_FREE_LOOK = 0, 2
 
 -- mcFwd | mcBack | mcLStrafe | mcRStrafe, plus jump / fall / landing / climb / sprint
 local ACTION_MASK = 0x0F + 0x80 + 0x100 + 0x200 + 0x400 + 0x800 + 0x1000
+-- Only the player's own input ends a running pose: move, jump, sprint. Fall,
+-- landing and climb flags can come from outside (a shove, shaking ground).
+local MANUAL_MASK = 0x0F + 0x80 + 0x1000
 
 local DEFAULT_KEY_NAME = "DIK_END"
 
@@ -280,7 +283,7 @@ local function send_enter(c)
     return true
 end
 
--- forced: the pose has to go away now (movement, hit, wounded, level...), no stand-up clip
+-- forced: the pose has to go away now (movement, wounded, level...), no stand-up clip
 local function send_exit(s, forced)
     if s.api == "anim" then
         local c = s.clips
@@ -364,7 +367,7 @@ local function finish_action(s, interrupted, reason)
 end
 
 -- Leave the pose. Keep the camera during a normal exit. Interruptions release it immediately.
--- reason: "command" | "move" | "hit" | "wounded" | "level" | "disconnect" | "death" | "destroy" | ...
+-- reason: "command" | "move" | "wounded" | "level" | "disconnect" | "death" | "destroy" | ...
 function stop(reason)
     local s = st
     if not s then return false end
@@ -374,10 +377,7 @@ function stop(reason)
         s.end_exercise=true
         return true
     end
-    if s.change then
-        if reason=="command" then s.change.leave=true; return true end
-        if reason=="hit" then reason="cancel" end
-    end
+    if s.change and reason=="command" then s.change.leave=true; return true end
     if s.kind=="furniture" and s.action and seat_safe(reason) and not s.return_ready then
         if not s.seat_turn and seat_align(s,s.seat_view.body,{stop=reason}) then return true end
         if s.seat_turn then s.seat_turn.job={stop=reason}; return true end
@@ -398,7 +398,7 @@ function stop(reason)
     -- Keep third person through the visible stand-up, and keep observing higher
     -- priority interruptions until that clip finishes.
     if s.api == "anim" and s.phase ~= "exit" and alive and not wounded
-       and (reason == "command" or reason == "hit") and s.clips.exit then
+       and reason == "command" and s.clips.exit then
         local ok, err = pcall(send_exit, s, false)
         if ok then
             s.phase, s.t0, s.exit_reason = "exit", time_global(), reason
@@ -407,16 +407,15 @@ function stop(reason)
         end
         log_pose("exit failed: " .. tostring(err))
     end
-    if s.phase == "exit" and not wounded and (reason == "command" or reason == "hit") then return false end
+    if s.phase == "exit" and not wounded and reason == "command" then return false end
     st = nil
     release_orbit(s)
 
     -- A dead or gone actor has nothing to release (the avatar drops its pose on death);
     -- a lost session has nobody to tell.
     if alive and reason ~= "destroy" and reason ~= "death" and reason ~= "disconnect" and reason ~= "load" and reason ~= "complete" then
-        -- A hit leaves a still body: only the stand-up clip takes it out of the pose locally.
         -- Movement and the rest replace the clip on their own, so they end it at once.
-        local ok, err = pcall(send_exit, s, wounded or (reason ~= "command" and reason ~= "hit"))
+        local ok, err = pcall(send_exit, s, wounded or reason ~= "command")
         if not ok then log_pose("exit failed: " .. tostring(err)) end
     end
 
@@ -806,7 +805,7 @@ local function on_update()
     -- the C++ pose lets go on movement by itself; this keeps the camera and state in step
     -- Drop movement left over from approaching the chair, then let the next
     -- movement command interrupt the pose normally.
-    if bit.band(level.actor_moving_state(), ACTION_MASK) ~= 0
+    if bit.band(level.actor_moving_state(), MANUAL_MASK) ~= 0
        and not (s.clips.chair and s.phase == "enter" and now - s.t0 < 250)
        and not (s.seat_turn and not s.seat_turn.job.start) then return stop("move") end
     local now = time_global()
@@ -820,7 +819,7 @@ local function on_update()
         if now>t.at and math.abs(delta)<.06 then
             local job=t.job
             if job.start then
-                if refusal() or other_ui() then return stop("cancel") end
+                if refusal(true) or other_ui() then return stop("cancel") end
                 st.phase="idle"; perform_action(job.start)
             else
                 s.return_ready=true
@@ -952,10 +951,6 @@ local function install_fire_hook()
     end
 end
 
-local function on_hit(obj, damage)
-    if st and damage and damage > 0 then stop("hit") end
-end
-
 local function on_before_death()
     key_hold = nil
     stop("death")
@@ -983,7 +978,6 @@ function on_game_start()
     RegisterScriptCallback("on_key_press",              on_key_press)
     RegisterScriptCallback("on_key_release",            on_key_release)
     RegisterScriptCallback("actor_on_update",           on_update)
-    RegisterScriptCallback("actor_on_hit_callback",     on_hit)
     RegisterScriptCallback("actor_on_before_death",     on_before_death)
     RegisterScriptCallback("on_before_level_changing",  on_before_level_change)
     RegisterScriptCallback("actor_on_net_destroy",      on_net_destroy)
