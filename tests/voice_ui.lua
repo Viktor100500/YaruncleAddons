@@ -1,3 +1,4 @@
+trio_head={available=function() return false end}
 -- Лёгкая проверка интерфейса круга реплик на заглушках. Запуск из корня копии: luajit tests/voice_ui.lua
 local base = (arg and arg[0] or "tests/voice_ui.lua"):gsub("tests/voice_ui%.lua$", "")
 if base == "" then base = "./" end
