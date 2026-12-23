@@ -1,0 +1,130 @@
+-- YaruncleAddons: an installed stove burns its own fuel first, then the backpack's.
+--
+-- The stove dialog moves the stove box into the actor's inventory and then opens
+-- the cooking window, so the stove's fuel was mixed with the backpack (and with
+-- Craft From Stashes boxes) and one of them was picked at random. On a co-op peer
+-- that move can also arrive after the window has read the inventory.
+--
+-- Only CheckAvailFuel, GetAvailFuel and OnCook are wrapped: other mods replace
+-- Load_ActorItems in their own on_game_start, so hooking it depends on load order.
+
+local session -- { stove = id, ids = { item_id = true }, spent = { item_id = true } }
+local burning -- section being burned while the original OnCook runs
+local installed
+
+local function for_session(dialog)
+	return session and dialog.obj and dialog.obj:id() == session.stove
+end
+
+local function uses_of(obj, section)
+	return IsItem("multiuse", section) and obj:get_remaining_uses() or 1
+end
+
+-- Lists the stove's fuel as available even while it is still on its way to the actor.
+local function sync(dialog)
+	for id in pairs(session.ids) do
+		local obj = not session.spent[id] and get_object_by_id(id)
+		if obj then
+			local sec = obj:section()
+			if dialog.fuel[sec] then
+				dialog.objs[sec] = dialog.objs[sec] or {}
+				dialog.objs[sec][id] = uses_of(obj, sec)
+			end
+		end
+	end
+	for _, list in pairs(dialog.objs) do
+		for id in pairs(session.spent) do list[id] = nil end
+	end
+end
+
+-- Section and item ids to burn: the stove's own, else the backpack's. Returns nil
+-- when neither has suitable fuel, which leaves the previous behaviour in place.
+local function pick(dialog, tier)
+	local bag = {}
+	db.actor:iterate_inventory(function(_, obj)
+		local id = obj:id()
+		if not session.ids[id] then bag[id] = true end
+	end)
+
+	for _, source in ipairs({ session.ids, bag }) do
+		for sec in pairs(dialog.cooking_fuel) do
+			if dialog.fuel[sec] and tier <= dialog.fuel[sec] then
+				local ids = {}
+				for id, uses in pairs(dialog.objs[sec] or {}) do
+					if source[id] and uses > 0 then ids[id] = uses end
+				end
+				if next(ids) then return sec, ids end
+			end
+		end
+	end
+end
+
+local function burns_fuel(dialog, tier)
+	return not (dialog.is_campfire and tier <= dialog.cooking_campfire_tier)
+end
+
+local function install_stove()
+	local cls = ui_stove_furniture.UICookStove
+	local give = cls.GiveStashToActor
+	cls.GiveStashToActor = function(self, stash_id, ...)
+		session = { stove = self.obj_id, ids = {}, spent = {} }
+		local box = stash_id and get_object_by_id(stash_id)
+		if box then
+			box:iterate_inventory_box(function(_, obj) session.ids[obj:id()] = true end, box)
+		end
+		return give(self, stash_id, ...)
+	end
+end
+
+local function install_cooking()
+	local cls = item_cooking.UICook
+	local check, get, cook = cls.CheckAvailFuel, cls.GetAvailFuel, cls.OnCook
+
+	cls.CheckAvailFuel = function(self, tier)
+		if for_session(self) then sync(self) end
+		return check(self, tier)
+	end
+
+	cls.GetAvailFuel = function(self, tier, get_sec)
+		if burning and get_sec then return burning end
+		if for_session(self) and burns_fuel(self, tier) then
+			sync(self)
+			local sec = pick(self, tier)
+			if sec then return get_sec and sec or "tch_fuel_" .. self.fuel[sec] .. "_ico" end
+		end
+		return get(self, tier, get_sec)
+	end
+
+	cls.OnCook = function(self, ...)
+		local meal = for_session(self) and self:GetSelectedMeal()
+		if not meal or not burns_fuel(self, meal.fuel_tier) then return cook(self, ...) end
+
+		sync(self)
+		local sec, ids = pick(self, meal.fuel_tier)
+		if not sec then return cook(self, ...) end
+
+		-- The original burns a random id of this section: offer it only the right source.
+		local id = random_key_table(ids)
+		local all, uses = self.objs[sec], ids[id]
+		self.objs[sec] = { [id] = uses }
+		burning = sec
+		local ok, err = pcall(cook, self, ...)
+		burning = nil
+		self.objs[sec] = all
+		-- A peer may still see a used-up item for a moment: never offer it again.
+		if uses <= 1 then
+			session.spent[id] = true
+			all[id] = nil
+		end
+		if not ok then error(err, 0) end
+	end
+end
+
+function on_game_start()
+	if installed then return end
+	if not (item_cooking and item_cooking.UICook) then return end
+	if not (ui_stove_furniture and ui_stove_furniture.UICookStove) then return end
+	installed = true
+	install_stove()
+	install_cooking()
+end
