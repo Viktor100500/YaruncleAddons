@@ -5,10 +5,10 @@ local layouts = {}
 local ratios = { "", "_43", "_1610" }
 local slots = {
     head = {11,30}, torso = {129,30},
-    -- The BHS background labels the screen-left slots RA/RL.
-    -- Retain its slot order, including both layers of every limb.
-    leftarm = {11,68}, rightarm = {129,68},
-    leftleg = {11,106}, rightleg = {129,106},
+    -- The character faces the player, as in the treatment menu: their right
+    -- side is screen left. BHS's leftarm/leftleg are their own left side.
+    rightarm = {11,68}, leftarm = {129,68},
+    rightleg = {11,106}, leftleg = {129,106},
 }
 
 local function first(xml, path)
@@ -119,6 +119,25 @@ layouts["ui_hud.xml"] = function(xml, rect, sx)
     -- Moving the parent keeps conditional slots, dose and timers together.
     move(xml, "indicators", {x=60+221*sx})
 end
+
+-- PDA news sit bottom left and reach down into the ammo and fire mode labels.
+-- Lift the list by the overlap only: CUIGameLog drops messages that do not fit,
+-- so its height has to stay.
+local function news(xml)
+    local limit = math.floor(768-(193+36+6)*768/1117)
+    for _, name in ipairs({"sp_log_list","mp_log_list"}) do
+        local node = first(xml, name)
+        local a = node and xml:getElementAttr(node)
+        local y, h = a and tonumber(a.y), a and tonumber(a.height)
+        if y and h and y+h > limit then
+            local top = math.max(0, limit-h)
+            xml:setElementAttr(node, {y=top, height=limit-top})
+        end
+    end
+end
+layouts["messages_window.xml"] = news
+layouts["messages_window_16.xml"] = news
+layouts["messages_window_21.xml"] = news
 
 local function patch(filename, xml)
     local layout = layouts[filename:match("^ui\\([^\\]+)$")]

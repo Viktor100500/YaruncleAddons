@@ -163,6 +163,8 @@ local ROWS={false,
  {{"food","food"},{"thirst","water"},{"st","bolt"},{"sleep","bed"}},
  {{"w","kg"},{"def_phys","vest"},{"def_rad","rad"},{"def_psy","psy"},{"def_chem","bio"}}}
 local LABEL={{4,44},{220,44},{4,130},{220,130},{4,244},{220,244}}
+-- the second press of a double click: same spot, within this time
+local DOUBLE_MS,DOUBLE_PX=300,6
 local MAN_X,MAN_Y=78,14 -- figure box inside the frame
 local CELL=56 -- 168 of 190 units, remaining gutter belongs to the native scrollbar
 local STORE={{x=384,title=9,y=31},{x=384,title=188.5,y=210.5}}
@@ -784,10 +786,16 @@ function TrioHealthWindow:Click()
  elseif h.kind=="health" then self.tab,self.zone=1,nil
  elseif h.kind=="remove" then table.remove(self.draft,h.index)
  elseif h.kind=="item" then
+  local c,now,last=GetCursorPosition(),time_global(),self.picked
+  -- judged by the spot, not the section: the list may re-sort between the two presses
+  if last and now-last.at<DOUBLE_MS and math.abs(c.x-last.x)<=DOUBLE_PX and math.abs(c.y-last.y)<=DOUBLE_PX then
+   self.picked=nil
+   return
+  end
   if self:Left(h.sec)<1 then return end
+  self.picked={at=now,x=c.x,y=c.y}
   self.draft[#self.draft+1]=h.sec
   -- the forecast of the next dose waits until the mouse really moves
-  local c=GetCursorPosition()
   self.mute={c.x,c.y}
  elseif h.kind=="zone" then self:Pick(h.zone)
  elseif h.kind=="man" then self.zone=nil
