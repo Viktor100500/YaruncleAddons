@@ -36,10 +36,6 @@ def package(version, base=None):
         entries.append((name, oid))
     if not entries:
         sys.exit("No committed gamedata files, refusing empty release")
-    # Include the installer and hash-only source manifest, never the player's audio.
-    for name in ("tools/install_voice_ru.py", "tools/voice_ru_sources.json", "docs/voice-ru.md"):
-        oid = git("rev-parse", commit + ":" + name).decode().strip()
-        entries.append((name, oid))
     # Binary models are not kept in git: take them from a previous release ZIP.
     previous = ZipFile(base) if base else None
     if previous:
