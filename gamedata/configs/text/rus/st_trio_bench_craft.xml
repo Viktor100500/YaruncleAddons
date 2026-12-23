@@ -1,0 +1,107 @@
+<?xml version='1.0' encoding='windows-1251'?>
+<string_table>
+  <string id="st_trio_craft_actor">
+    <text>Рюкзак</text>
+  </string>
+  <string id="st_trio_craft_rounds">
+    <text>патронов</text>
+  </string>
+  <string id="st_trio_craft_uses">
+    <text>зарядов</text>
+  </string>
+  <string id="st_trio_craft_pending">
+    <text>Ожидаю подтверждения переноса…</text>
+  </string>
+  <string id="st_trio_craft_preview_exact">
+    <text>Состояние результата:</text>
+  </string>
+  <string id="st_trio_craft_preview_random">
+    <text>Случайное состояние:</text>
+  </string>
+  <string id="st_trio_craft_preview_standard">
+    <text>Штатное состояние результата</text>
+  </string>
+  <string id="st_trio_craft_preview_unknown">
+    <text>Состояние заранее неизвестно</text>
+  </string>
+  <string id="st_trio_craft_changed">
+    <text>Выбранный экземпляр изменился или исчез. Выберите снова.</text>
+  </string>
+  <string id="st_trio_craft_missing">
+    <text>Недостаточно доступных материалов</text>
+  </string>
+  <string id="st_trio_craft_handler">
+    <text>Штатный обработчик создания недоступен</text>
+  </string>
+  <string id="st_trio_craft_cancelled">
+    <text>Действие отменено</text>
+  </string>
+  <string id="st_trio_craft_error">
+    <text>Не удалось завершить действие</text>
+  </string>
+  <string id="st_trio_craft_moved">
+    <text>Предметы перенесены в рюкзак, расход не выполнен. Выберите материалы снова.</text>
+  </string>
+  <string id="st_trio_craft_ammo">
+    <text>Разобрать патроны / вещи</text>
+  </string>
+  <string id="st_trio_craft_sources">
+    <text>Получить материал разборкой</text>
+  </string>
+  <string id="st_trio_craft_instances">
+    <text>Выбор экземпляра</text>
+  </string>
+  <string id="st_trio_craft_empty">
+    <text>Подходящих доступных вещей нет</text>
+  </string>
+  <string id="st_trio_craft_select_source">
+    <text>Выберите вещь: ниже появятся источник, инструмент и возможные результаты. Разборка выполняется только кнопкой.</text>
+  </string>
+  <string id="st_trio_craft_select_instance">
+    <text>Выберите экземпляр для прогноза. Кнопка «Выбрать» сохраняет его для рецепта.</text>
+  </string>
+  <string id="st_trio_craft_tool">
+    <text>Инструмент</text>
+  </string>
+  <string id="st_trio_craft_no_tool">
+    <text>Нет подходящего инструмента</text>
+  </string>
+  <string id="st_trio_craft_outputs">
+    <text>Результаты</text>
+  </string>
+  <string id="st_trio_craft_salvage">
+    <text>Шанс получения на патрон:</text>
+  </string>
+  <string id="st_trio_craft_random_outputs">
+    <text>Выход или состояние деталей случайны. Это возможные результаты, не гарантия.</text>
+  </string>
+  <string id="st_trio_craft_native_gates">
+    <text>Действуют штатные ограничения разборки и настроенные клавиши подтверждения. При блокировке удерживайте их и нажмите снова.</text>
+  </string>
+  <string id="st_trio_craft_choose">
+    <text>Выбрать</text>
+  </string>
+  <string id="st_trio_craft_breakdown">
+    <text>Разобрать выбранное</text>
+  </string>
+  <string id="st_trio_craft_back">
+    <text>Готово</text>
+  </string>
+  <string id="st_trio_craft_workshop_tool"><text>Необходимый инструмент верстака больше недоступен</text></string>
+  <string id="st_trio_craft_partial_error"><text>Операция прервалась после расхода части материалов. Результат мог не появиться. Проверьте запасы и выберите материалы заново.</text></string>
+  <string id="st_trio_craft_current_plan"><text>Подтверждённый план:</text></string>
+  <string id="st_trio_craft_candidate_plan"><text>Результат с этим экземпляром:</text></string>
+  <string id="st_trio_craft_candidate_unpin"><text>Если снять выбор этого ID:</text></string>
+  <string id="st_trio_craft_candidate_hint"><text>Выберите экземпляр, чтобы увидеть результат.</text></string>
+  <string id="st_trio_craft_dit_key"><text>Удерживайте левый Alt при нажатии «Разобрать» (клавиша подтверждения DIT).</text></string>
+  <string id="st_trio_craft_outputs_per_round"><text>Выход компонента за успешный бросок одного патрона</text></string>
+  <string id="st_trio_craft_spent_selection"><text>Материалы списаны. Выберите отмеченный компонент заново.</text></string>
+  <string id="st_trio_craft_spent_detail"><text>Материалы списаны. Для следующего создания выберите заново:</text></string>
+  <string id="st_trio_craft_disassemble"><text>Разборка</text></string>
+  <string id="st_trio_craft_favorite_add"><text>Добавить в избранное</text></string>
+  <string id="st_trio_craft_favorite_remove"><text>Убрать из избранного</text></string>
+  <string id="st_trio_craft_favorite_unavailable"><text>Избранное недоступно</text></string>
+  <string id="st_trio_craft_cancel"><text>Отмена</text></string>
+  <string id="st_trio_craft_salvage_tool"><text>Выбранный инструмент больше недоступен или не подходит.</text></string>
+  <string id="st_trio_craft_breakdown_unfinished"><text>Разборка не выполнена. Проверьте штатное предупреждение.</text></string>
+</string_table>

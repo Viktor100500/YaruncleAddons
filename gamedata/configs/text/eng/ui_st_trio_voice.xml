@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="windows-1251"?>
+
+<string_table>
+    <string id="ui_mcm_trio_voice_voice">
+        <text>Voice</text>
+    </string>
+    <string id="ui_mcm_trio_voice_voice_desc">
+        <text>Auto selects a voice by faction. Enable the separate originals pack for Russian mercenaries.</text>
+    </string>
+    <string id="trio_voice_voice_auto">
+        <text>Auto (by faction)</text>
+    </string>
+    <string id="trio_voice_cat_fight">
+        <text>Combat</text>
+    </string>
+    <string id="trio_voice_cat_joke">
+        <text>Tell a joke</text>
+    </string>
+    <string id="trio_voice_cat_story">
+        <text>Tell a story</text>
+    </string>
+    <string id="trio_voice_cat_cancel">
+        <text>Cancel</text>
+    </string>
+    <string id="trio_voice_cat_empty">
+        <text>No lines</text>
+    </string>
+    <string id="trio_voice_msg_busy">
+        <text>Still speaking</text>
+    </string>
+    <string id="trio_voice_msg_dead">
+        <text>Cannot speak now</text>
+    </string>
+    <string id="trio_voice_msg_no_line">
+        <text>No lines for this voice</text>
+    </string>
+    <string id="trio_voice_msg_error">
+        <text>Voice wheel unavailable</text>
+    </string>
+    <string id="trio_voice_comm_stalker">
+        <text>Loner</text>
+    </string>
+    <string id="trio_voice_comm_bandit">
+        <text>Bandit</text>
+    </string>
+    <string id="trio_voice_comm_dolg">
+        <text>Duty</text>
+    </string>
+    <string id="trio_voice_comm_freedom">
+        <text>Freedom</text>
+    </string>
+    <string id="trio_voice_comm_killer">
+        <text>Mercenary</text>
+    </string>
+    <string id="trio_voice_comm_ecolog">
+        <text>Ecologist</text>
+    </string>
+    <string id="trio_voice_comm_army">
+        <text>Military</text>
+    </string>
+    <string id="trio_voice_comm_monolith">
+        <text>Monolith</text>
+    </string>
+    <string id="trio_voice_comm_csky">
+        <text>Clear Sky</text>
+    </string>
+    <string id="trio_voice_comm_renegade">
+        <text>Renegade</text>
+    </string>
+    <string id="trio_voice_comm_greh">
+        <text>Sin</text>
+    </string>
+    <string id="trio_voice_comm_isg">
+        <text>ISG</text>
+    </string>
+    <string id="trio_voice_comm_zombied">
+        <text>Zombified</text>
+    </string>
+    <string id="trio_voice_cat_post_combat">
+        <text>After combat</text>
+    </string>
+    <string id="trio_voice_cat_hello">
+        <text>Greeting</text>
+    </string>
+    <string id="trio_voice_cat_conversation">
+        <text>Conversation</text>
+    </string>
+    <string id="trio_voice_label_voice">
+        <text>voice</text>
+    </string>
+    <string id="trio_voice_label_mask">
+        <text>(gas mask)</text>
+    </string>
+    <string id="trio_voice_label_original_ru">
+        <text>(Russian original)</text>
+    </string>
+    <string id="trio_voice_msg_missing_files">
+        <text>Voice recordings are not installed</text>
+    </string>
+    <string id="trio_voice_cat_thanks">
+        <text>Thanks</text>
+    </string>
+    <string id="trio_voice_cat_music_positive">
+        <text>Music +</text>
+    </string>
+    <string id="trio_voice_cat_music_negative">
+        <text>Music -</text>
+    </string>
+    <string id="trio_voice_cat_joke_positive">
+        <text>Joke +</text>
+    </string>
+    <string id="trio_voice_cat_joke_negative">
+        <text>Joke -</text>
+    </string>
+    <string id="trio_voice_voice_woman">
+        <text>Female voice</text>
+    </string>
+    <string id="trio_voice_voice_isg_custom">
+        <text>ISG</text>
+    </string>
+    <string id="trio_voice_voice_killer_aslan">
+        <text>Mercenary Aslan</text>
+    </string>
+    <string id="trio_voice_voice_killer_dushman">
+        <text>Mercenary Dushman</text>
+    </string>
+    <string id="trio_voice_voice_killer_hog">
+        <text>Mercenary Hog</text>
+    </string>
+    <string id="trio_voice_voice_killer_leopard">
+        <text>Mercenary Leopard</text>
+    </string>
+    <string id="trio_voice_voice_killer_surgeon">
+        <text>Mercenary Surgeon</text>
+    </string>
+    <string id="trio_voice_comm_build">
+        <text>Early build</text>
+    </string>
+    <string id="trio_voice_comm_military">
+        <text>Military</text>
+    </string>
+    <string id="trio_voice_ru_install"><text>Enable Yaruncle-Russian-Originals in this MO2 profile and restart the game.</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet"><text>Use helmet audio</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet_desc"><text>With a helmet, use a muffled recording if available. Without a helmet or with this setting off, use the normal voice.</text></string>
+</string_table>

@@ -1,0 +1,173 @@
+-- The regular avatar packet owns the full-body clip and its prop. Its optional
+-- one-shot sound cannot be stopped, so use xrRazom's script event for audio only.
+-- Never replay the clip on receipt, and never touch a voice-wheel sound.
+local EVENT = "trio:sit_audio"
+local sounds = {}
+local seen = {}
+local retired = {}
+
+local function send(payload)
+    local ok, sent = pcall(xrr_script_event.send, EVENT, nil, payload)
+    if not ok then printf("[trio_actions] audio event failed: %s", tostring(sent)) end
+    return ok and sent
+end
+
+function begin(spec)
+    if spec.sound ~= "" and not spec.announced then
+        spec.announced = true
+        trio_actions_motion.guitar_started(db.actor, spec, "local")
+    end
+    local peers = XrrPlayers()
+    local seconds = spec.duration / 1000
+    if spec.item == "" or not spec.item then
+        peers:SendPeerAnim(spec.clip, seconds, "")
+    elseif spec.loop then
+        peers:SendPeerAnimLoopItem(spec.clip, seconds, "", spec.item)
+    else
+        peers:SendPeerAnimItem(spec.clip, seconds, "", spec.item)
+    end
+    if spec.sound ~= "" then
+        local id = spec.variant == "chair" and "chair"..spec.id or spec.id
+        send(table.concat({spec.stamp, id, spec.sound}, "|"))
+    end
+end
+
+-- A change of picking motion must not restart the track or announce it twice.
+function change_cycle(spec, remaining_ms)
+    XrrPlayers():SendPeerAnimLoopItem(spec.clip,remaining_ms/1000,"",spec.item)
+end
+
+function finish(spec, interrupted)
+    if spec.stamp and spec.sound ~= "" then send(spec.stamp .. "|stop|") end
+    if interrupted then
+        -- Lua has no SendPeerAnimCancel. The same motion ID and item shorten both
+        -- active deadlines without swapping the clip or reattaching the prop.
+        if spec.item == "" or not spec.item then
+            XrrPlayers():SendPeerAnim(spec.clip, 0, "")
+        else
+            XrrPlayers():SendPeerAnimItem(spec.clip, 0, "", spec.item)
+        end
+    end
+end
+
+local function avatar(sender)
+    local p = XrrPlayers()
+    local netid = sender
+    if sender == "host" then
+        netid = nil
+        for i = 1, p:GetPeerCount() do
+            if p:IsPeerHostAt(i) then netid = p:GetPeerNetidAt(i); break end
+        end
+    end
+    if not netid or netid == "" then return end
+    local id = p:PeerAvatarId(netid)
+    if id and id > 0 and id < 65535 then return level.object_by_id(id) end
+end
+
+local function silence(sender)
+    local r = sounds[sender]
+    if not r then return end
+    sounds[sender] = nil
+    r.sound:stop()
+end
+
+-- Exact stamps from a retired avatar must not raise the new avatar's clock.
+-- Keep only eight recent stamps per sender, each within its original delay window.
+local function retire(sender, stamp, until_ms)
+    if time_global() >= until_ms then return end
+    local entries = retired[sender] or {}
+    retired[sender] = entries
+    for _, r in ipairs(entries) do
+        if r.stamp == tostring(stamp) then r.until_ms = math.max(r.until_ms, until_ms); return end
+    end
+    entries[#entries+1] = {stamp=tostring(stamp), until_ms=until_ms}
+    if #entries > 8 then table.remove(entries, 1) end
+end
+
+local function is_retired(sender, stamp)
+    local entries = retired[sender]
+    if not entries then return false end
+    for i = #entries, 1, -1 do
+        if time_global() >= entries[i].until_ms then table.remove(entries, i) end
+    end
+    if #entries == 0 then retired[sender] = nil; return false end
+    for _, r in ipairs(entries) do if r.stamp == stamp then return true end end
+    return false
+end
+
+local function receive(payload, sender)
+    local stamp, id, key = tostring(payload):match("^(%d+)|(%a+)|([^|]*)$")
+    if not stamp then return end
+    if type(sender) ~= "string" or sender == "" then return end
+    local obj = avatar(sender)
+    if obj and db.actor and obj:id() == db.actor:id() then return end
+    local prev = sounds[sender]
+    local memory = seen[sender]
+    if memory and (time_global() >= memory.until_ms or not obj or not obj:alive() or memory.id ~= obj:id()) then
+        retire(sender, memory.stamp, memory.until_ms)
+        memory, seen[sender] = nil, nil
+    end
+    if prev and (not obj or not obj:alive() or obj:id() ~= prev.id) then
+        retire(sender, prev.stamp, prev.until_ms + 30000)
+        silence(sender)
+        prev = nil
+    end
+    if is_retired(sender, stamp) then return end
+    if id == "stop" then
+        seen[sender] = {stamp=math.max(memory and memory.stamp or 0, tonumber(stamp)),
+            id=obj and obj:id(), until_ms=math.max(memory and memory.until_ms or 0, time_global()+30000)}
+        if prev and prev.stamp == stamp then silence(sender) end
+        return
+    end
+    if key == "" or tonumber(stamp) <= (memory and memory.stamp or 0) then return end
+    -- choose validates against the same fixed catalogue before opening any sound.
+    local spec = trio_actions_motion.audio_spec(id, key)
+    if not spec then return end
+    if not obj or not obj:alive() then return end
+    -- Remember only this avatar lifetime and a bounded packet-delay window.
+    seen[sender] = {stamp=tonumber(stamp), id=obj:id(), until_ms=time_global()+spec.duration+30000}
+    silence(sender)
+    spec.stamp = stamp
+    if not trio_actions_motion.audible(obj, spec) then return end
+    local ok, snd = pcall(trio_actions_motion.play_sound, obj, spec, false)
+    if not ok then printf("[trio_actions] remote sound failed: %s", tostring(snd)); return end
+    sounds[sender] = {sound=snd, id=obj:id(), stamp=stamp, spec=spec, until_ms=time_global()+spec.duration}
+    trio_actions_motion.guitar_started(obj, spec, sender)
+end
+
+local function update()
+    for sender in pairs(retired) do is_retired(sender, "") end
+    for sender, r in pairs(seen) do
+        local obj = avatar(sender)
+        if time_global() >= r.until_ms or not obj or not obj:alive() or obj:id() ~= r.id then
+            retire(sender, r.stamp, r.until_ms)
+            seen[sender] = nil
+        end
+    end
+    for sender, r in pairs(sounds) do
+        -- The old object may still exist after its sender leaves or gets a new avatar.
+        local obj = avatar(sender)
+        if not obj or obj:id() ~= r.id or not obj:alive() or time_global() >= r.until_ms
+            or not trio_actions_motion.audible(obj, r.spec) then
+            if not obj or not obj:alive() or obj:id() ~= r.id then
+                retire(sender, r.stamp, r.until_ms + 30000)
+            end
+            silence(sender)
+        elseif r.sound:playing() then
+            r.sound:set_position(obj:position())
+        end
+    end
+end
+
+local function clear()
+    for sender in pairs(sounds) do silence(sender) end
+    seen, retired = {}, {}
+end
+
+function on_game_start()
+    xrr_script_event.register(EVENT, receive)
+    RegisterScriptCallback("actor_on_update", update)
+    RegisterScriptCallback("actor_on_net_destroy", clear)
+    RegisterScriptCallback("on_before_level_changing", clear)
+    if _G.xrr_register_cleanup then _G.xrr_register_cleanup(clear) end
+end

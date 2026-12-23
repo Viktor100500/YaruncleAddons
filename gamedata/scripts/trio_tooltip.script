@@ -1,0 +1,279 @@
+-- Extend GAMMA's existing item hint. Coordinates use its 1024 x 768 canvas.
+local W, H, PAD, GAP = 1024, 768, 8, 10
+local instances = setmetatable({}, {__mode='k'})
+local function point(x,y) return vector2():set(x,y) end
+local function rect(w)
+    local p=w:GetWndPos()
+    return {wnd=w,x=p.x,y=p.y,w=w:GetWidth(),h=w:GetHeight()}
+end
+local function restore(s)
+    for _,r in ipairs(s.original or {}) do
+        r.wnd:SetWndPos(point(r.x,r.y));r.wnd:SetWndSize(point(r.w,r.h))
+    end
+    if s.fulltext then s.desc:SetText(s.fulltext) end
+end
+local function capture(self,s)
+    s.original={}
+    for _,name in ipairs({'frame','desc','stats_dialog','ammo','parts','parts_txt','recipes','recipes_txt','cooking','cooking_txt'}) do
+        if self[name] then s.original[#s.original+1]=rect(self[name]) end
+    end
+    for _,name in ipairs({'part','recipes','cooking'}) do
+        local cc=self.CC and self.CC[name]
+        if cc then s.original[#s.original+1]=rect(cc.prof) end
+    end
+    s.desc=self.desc;s.fulltext=self.desc:GetText()
+end
+
+-- Keep duplicates: Details renders one icon per component, at grid 35 + 5.
+function composition(sec,env)
+    env=env or {}
+    local ini=env.ini or (itms_manager and itms_manager.ini_parts)
+    local sys=env.sys or ini_sys
+    if not (sec and ini and sys) then return {} end
+    sec=sys:r_string_ex(sec,'parent_section') or sec
+    if sys:r_string_ex(sec,'kind')=='i_quest' then return {} end
+    local result={}
+    for _,part in ipairs(env.list or parse_list(ini,'nor_parts_list',sec) or {}) do
+        if sys:section_exist(part) then result[#result+1]=part end
+    end
+    return result
+end
+
+-- Replace only the translated narrative paragraph inside the final description.
+-- Object condition headers, Features and all generated footers remain byte exact.
+function shortened(full,raw)
+    if not raw or raw=='' then return full end
+    local first,last=full:find(raw,1,true)
+    if not first then return full end -- Unknown formatter: never cut technical text.
+    local stop=raw:find('\\n',1,true) or raw:find('\n',1,true) or (#raw+1)
+    local lore=raw:sub(1,stop-1)
+    local plain=lore:gsub('%%c%[.-%]','')
+    local words,count={},0
+    for word in plain:gmatch('%S+') do
+        words[#words+1]=word
+        -- PP-2000 has a standalone dash between the name and the prose.
+        if word~='-' and word~='\150' and word~='\151' then count=count+1 end
+        if count==5 then break end
+    end
+    if count==0 then return full end
+    -- A sentence may end at word five; keep its closing quotes, not its dots.
+    words[#words]=words[#words]:gsub('[.,]+$','')
+    local color='%c[default]'
+    for tag in full:sub(1,first+#lore-1):gmatch('%%c%[[^%]]*%]') do color=tag end
+    return full:sub(1,first-1)..table.concat(words,' ')..game.translate_string('st_trio_tooltip_ellipsis')..'\\n'..
+        '%c[yellow]'..game.translate_string('st_trio_tooltip_toggle')..color..raw:sub(stop)..full:sub(last+1)
+end
+
+-- Only this localized heading, both in text-only hints and Details. The
+-- native icon caption is already stripped of color tags by SyncRecipesText.
+local function craft_text(text)
+    if type(text)~='string' or not text:find('\149',1,true) then return text end
+    local header=game.translate_string('st_craft_used_for')
+    local first,last=text:find(header,1,true)
+    if not first then return text end
+    local label=header:gsub(' *\149 *','',1)
+    return text:sub(1,first-1)..label..text:sub(last+1)
+end
+
+local function hide(self)
+    local s=self._trio_tooltip
+    if s then
+        s.key=nil;s.expanded=false;s.overflow=false;s.key_down={}
+        s.parts:Show(false);s.caption:Show(false)
+    end
+end
+
+-- The outer container can be as tall as the whole card. Use the bottom
+-- of the last occupied row, including tall icons, not the last input item.
+local function content_height(cc)
+    local bottom=0
+    for _,ci in pairs(cc.cell or {}) do
+        if ci:IsShown() then
+            bottom=math.max(bottom,ci.cell:GetWndPos().y+ci.cell:GetHeight())
+        end
+    end
+    return bottom>0 and bottom or cc.prof:GetHeight()
+end
+local function block(self,name,ccname,y,gap)
+    local w,caption=self[name],self[name..'_txt']
+    local cc=self.CC and self.CC[ccname]
+    if not (w and w:IsShown()) or (cc and (cc.row_end or 0)==0) then
+        if caption then caption:Show(false) end
+        return y
+    end
+    local x=ccname=='part' and self.desc:GetWndPos().x or w:GetWndPos().x
+    if caption and caption:IsShown() then
+        if ccname=='part' then caption:SetTextAlignment(0) end
+        caption:AdjustHeightToText()
+        caption:SetWndPos(point(x,y))
+        y=y+caption:GetHeight()+4
+    end
+    w:SetWndPos(point(x,y))
+    local height=w:GetHeight()
+    if cc then
+        cc.prof:SetWndPos(point(0,0))
+        height=content_height(cc)
+        if height>cc.prof:GetHeight() then
+            cc.prof:SetWndSize(point(cc.prof:GetWidth(),height))
+            cc.scroll:SetWndSize(point(cc.scroll:GetWidth(),height))
+        end
+        w:SetWndSize(point(w:GetWidth(),height))
+    end
+    return y+height+gap
+end
+local function pack(self,s,gap)
+    gap=gap or GAP
+    local p=self.desc:GetWndPos()
+    local y=p.y+self.desc:GetHeight()+gap
+    local stats=self.stats_dialog
+    if stats and stats:IsShown() then
+        local q=stats:GetWndPos();stats:SetWndPos(point(q.x,y))
+        y=y+stats:GetHeight()+gap
+    end
+    if self.ammo and self.ammo:IsShown() then
+        local q=self.ammo:GetWndPos();self.ammo:SetWndPos(point(q.x,y))
+        y=y+self.ammo:GetHeight()+gap
+    end
+    y=block(self,'parts','part',y,gap)
+    y=block(self,'recipes','recipes',y,gap)
+    y=block(self,'cooking','cooking',y,gap)
+    if s.parts:IsShown() then
+        s.caption:SetWndPos(point(12,y));s.caption:AdjustHeightToText()
+        y=y+s.caption:GetHeight()+4
+        s.parts:SetWndPos(point(12,y))
+        y=y+s.parts:GetHeight()+gap
+    end
+    self.frame:SetWndSize(point(self.frame:GetWidth(),y))
+    return y
+end
+function layout(self)
+    local s=self._trio_tooltip
+    if not s or not self:IsShown() then return end
+    restore(s)
+    self.desc:SetText(s.fulltext);self.desc:AdjustHeightToText()
+    local fullheight=pack(self,s)
+    s.overflow=fullheight>H-PAD*2 and s.shorttext~=s.fulltext
+    if s.overflow and not s.expanded then
+        restore(s);self.desc:SetText(s.shorttext);self.desc:AdjustHeightToText()
+        s.height=pack(self,s)
+        if s.height>H-PAD*2 then s.height=pack(self,s,2) end
+    else s.height=fullheight end
+    local c=GetCursorPosition()
+    local w=self.frame:GetWidth()
+    local x=math.max(PAD,math.min(W-PAD-w,c.x+w>W-PAD and c.x-w or c.x))
+    local y=s.height>H-PAD*2 and PAD or math.max(PAD,math.min(H-PAD-s.height,c.y+s.height>H-PAD and c.y-s.height or c.y))
+    self.dialog:SetWndPos(point(x,y))
+end
+function toggle(self)
+    local s=self and self._trio_tooltip
+    if not (s and s.overflow and self:IsShown()) then return false end
+    s.expanded=not s.expanded;layout(self);return true
+end
+local function focused(cc,info)
+    if not (info and info:IsShown() and cc.hover and cc.hover.idx) then return false end
+    local ci=cc.cell and cc.cell[cc.hover.idx]
+    if not (ci and ci:IsShown() and ci:IsCursorOverWindow()) then return false end
+    if info.id then return ci.ID==info.id end
+    return ci.section==info.section
+end
+function keyboard(cc,dik,action)
+    -- PgUp belongs to the existing handler, including hold and release.
+    if dik~=DIK_keys.DIK_NEXT then return false end
+    local info=cc.owner and cc.owner.item_info
+    local s=info and info._trio_tooltip
+    if s and action==ui_events.WINDOW_KEY_RELEASED then s.key_down[dik]=nil end
+    if not (s and s.overflow and focused(cc,info)) then return false end
+    if trio_search_ui and trio_search_ui.focused and trio_search_ui.focused(cc.owner) then return false end
+    if action==ui_events.WINDOW_KEY_PRESSED and not s.key_down[dik] then
+        s.key_down[dik]=true;toggle(info)
+    end
+    return true
+end
+function install()
+    local class=utils_ui.UIInfoItem
+    if class._trio_tooltip_installed then return end
+    class._trio_tooltip_installed=true
+    local init,update,reset,show=class.__init,class.Update,class.Reset,class.Show
+    -- GAMMA has already laid out the full-width grid with its condition labels
+    -- here. Its overflow fallback would re-create that grid at width 100
+    -- before we even get to measure the shortened description.
+    local move_right=class.MovePartsRightVertical
+    if move_right then
+        class.MovePartsRightVertical=function(self,...)
+            if not self._trio_tooltip then return move_right(self,...) end
+        end
+    end
+    local recipes=class.SyncRecipesText
+    if recipes then
+        class.SyncRecipesText=function(self,vertical,cont,text)
+            recipes(self,vertical,cont,text)
+            if cont=='recipes' and text=='st_craft_used_for' then
+                self.recipes_txt:SetText((self.recipes_txt:GetText():gsub('^%s*\149%s*','',1)))
+            end
+        end
+    end
+    local sheet=ui_itm_details and ui_itm_details.UIItemSheet
+    if sheet and sheet.AddText then
+        local add=sheet.AddText
+        sheet.AddText=function(self,xml,path,offset,text,...)
+            return add(self,xml,path,offset,craft_text(text),...)
+        end
+    end
+    class.__init=function(self,...)
+        init(self,...)
+        local xml=CScriptXmlInit();xml:ParseFile('ui_trio_tooltip.xml')
+        local parts=xml:InitStatic('composition',self.dialog)
+        local caption=xml:InitTextWnd('caption',self.dialog)
+        caption:SetText(game.translate_string('st_trio_tooltip_composition'))
+        -- Same native renderer/template and grid as Details, no secondary popup.
+        local cc=utils_ui.UICellContainer('trio_hint_components',self,nil,'item_info:ammo_type:static_ammo_type1',parts)
+        cc.showcase=true;cc.can_select=false;cc.disable_drag=true;cc.disable_stack=true
+        cc.disable_bar=true;cc.disable_highlight=true;cc.disable_info=true
+        cc.disable_scroll_dragdrop=true;cc:EnableScrolling(false)
+        self._trio_tooltip={parts=parts,caption=caption,cc=cc,key_down={},xml=xml}
+        instances[self]=true;hide(self)
+    end
+    class.Reset=function(self,...) hide(self);return reset(self,...) end
+    class.Show=function(self,state,...)
+        if state==false then hide(self) end
+        return show(self,state,...)
+    end
+    class.Update=function(self,obj,sec,flags)
+        local s=self._trio_tooltip
+        if s then restore(s) end
+        update(self,obj,sec,flags)
+        if not s or not self:IsShown() then return end
+        -- A later Pass can re-show the dialog in the same frame that the
+        -- base handler reset it. Wait for the new native text and section.
+        if not self.section or self.section=='' then self:Show(false);return end
+        local key=self.id and ('id:'..tostring(self.id)) or ('sec:'..tostring(self.section))
+        capture(self,s)
+        s.fulltext=craft_text(s.fulltext)
+        if key~=s.key then
+            s.key=key;s.expanded=false;s.key_down={}
+            local list=composition(self.section)
+            s.parts:Show(#list>0);s.caption:Show(#list>0)
+            local width=self.frame:GetWidth()-24
+            s.parts:SetWndSize(point(width,20))
+            s.cc.prof:SetWndSize(point(width,20))
+            s.cc.scroll:SetWndSize(point(width,20))
+            s.cc:SetGridSpecs(35,5);s.cc:Reinit(list);s.cc:AdjustHeightToCell()
+            s.cc.prof:SetWndPos(point(0,0))
+            s.parts:SetWndSize(point(width,content_height(s.cc)))
+        end
+        local descid=ini_sys:r_string_ex(self.section,'description')
+        local raw=descid and game.translate_string(descid)
+        s.shorttext=shortened(s.fulltext,raw)
+        layout(self)
+    end
+    RegisterScriptCallback('GUI_on_hide',function()
+        for info in pairs(instances) do
+            if info.owner and not info.owner:IsShown() then info:Reset();info:Show(false) end
+        end
+    end)
+    local previous=utils_ui.UICellContainer.OnKeyboard
+    utils_ui.UICellContainer.OnKeyboard=function(self,dik,action)
+        if keyboard(self,dik,action) then return true end
+        return previous(self,dik,action)
+    end
+end

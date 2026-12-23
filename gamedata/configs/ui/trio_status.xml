@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<window>
+    <brain x="0" y="0" width="15" height="15" stretch="1">
+        <texture>ui\trio_status_brain</texture>
+    </brain>
+    <psy x="0" y="0" width="162" height="4" stretch="1">
+        <texture>ui_hud_bhs_bar</texture>
+    </psy>
+</window>

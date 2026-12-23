@@ -1,0 +1,531 @@
+-- Separate workshop service; never installs hooks into native repair handlers.
+local function copy(t)
+    local r = {}
+    for k,v in pairs(t or {}) do r[k] = type(v) == "table" and copy(v) or v end
+    return r
+end
+local function eq(a,b)
+    if type(a) ~= type(b) then return false end
+    if type(a) ~= "table" then return a == b end
+    for k,v in pairs(a) do if not eq(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+local function limit(x,a,b) return math.max(a,math.min(b,x)) end
+-- Per-view cache: ini is read once per section/key, not once per inventory pair.
+-- Collapse float32 noise near a whole percent for display and ordinary repair.
+-- Real fractional conditions still use ceil; native melter arithmetic is unchanged.
+function display_percent(condition)
+    local percent=condition*100
+    local whole=math.floor(percent+0.5)
+    return math.abs(percent-whole)<0.00001 and whole or percent
+end
+local cache={}
+local function cached(kind,sec,key,read)
+    cache[kind]=cache[kind] or {}; cache[kind][sec]=cache[kind][sec] or {}
+    local t=cache[kind][sec]
+    if t[key]==nil then t[key]=read() or false end
+    return t[key]
+end
+local function num(sec,key,default)
+    return cached("num",sec,key,function() return ini_sys:r_float_ex(sec,key) end) or default
+end
+local function flag(sec,key)
+    return cached("bool",sec,key,function() return ini_sys:r_bool_ex(sec,key) end)
+end
+local function list(sec,key)
+    return cached("list",sec,key,function() return parse_list(ini_sys,sec,key,true) or {} end)
+end
+local function repair_type(sec)
+    return cached("type",sec,"repair_type",function() return ini_sys:r_string_ex(sec,"repair_type") end) or sec
+end
+local function usable(row) return row.uses == nil or row.uses > 0 end
+local kits = {pistol={"cleaning_kit_p","toolkit_p"}, shotgun={"cleaning_kit_s","toolkit_s"},
+    rifle_5={"cleaning_kit_r5","toolkit_r5"}, rifle_7={"cleaning_kit_r7","toolkit_r7"}}
+local function is_wpo(inv,row) return inv.wpo and inv.wpo[row.id] end
+local function field(sec,key)
+    return cached("string",sec,key,function() return ini_sys:r_string_ex(sec,key) end) or ""
+end
+local armor_parts={fabrics=true,ballistic=true,retardants=true,outfit_exoskeleton=true}
+local function device(sec)
+    return item_device and item_device.dev_consumption and item_device.dev_consumption[sec] ~= nil
+end
+local function category(inv,row)
+    if device(row.sec) then return "devices" end
+    local sec,typ=row.sec,repair_type(row.sec)
+    local kind,cls=field(sec,"kind"),field(sec,"class")
+    if IsItem("artefact",sec) or cls=="ARTEFACT" or cls=="SCRPTART" or kind=="i_arty" or kind=="i_arty_junk" then return "artifacts" end
+    if IsItem("part",sec) then
+        return (sec:match("^prt_o_") or armor_parts[typ]) and "armor_parts" or "weapon_parts"
+    end
+    if IsItem("outfit",sec) or IsItem("helmet",sec) or IsItem("backpack",sec) or
+        cls=="E_STLK" or cls=="EQU_STLK" or cls=="E_HLMET" or cls=="EQ_BAKPK" or
+        kind:match("^o_") or typ:match("^outfit") or typ:match("^helmet") then return "armor" end
+    -- Remaining native repair targets include knives and weapon attachments.
+    return "weapon"
+end
+local function ordinary_tool(sec)
+    -- This repair_tool opens grok_artefacts_melter, with its own donor formula,
+    -- 98% cap, charge gate and artefact state. It is not an item_repair recipe.
+    return sec~="itm_artefactskit" and IsItem("repair",sec)
+end
+
+function scan(stashId)
+    local inv = {items={},parts={},wpo={},actor=db.actor:id(),stashId=stashId}
+    local function add(obj,source,source_label)
+        if not obj or inv.items[obj:id()] then return end
+        local parent = obj:parent()
+        if not parent then return end
+        local sec = obj:section()
+        -- The throwable "bolt" overlaps a parts repair_type in old repair_only lists.
+        if ini_sys:r_string_ex(sec,"class")=="II_BOLT" then return end
+        local multi = IsItem("multiuse",sec)
+        local row = {id=obj:id(),sec=sec,owner=parent:id(),source=source,source_label=source_label,cond=obj:condition(),
+            uses=multi and obj:get_remaining_uses() or nil,
+            max_uses=multi and obj:get_max_uses() or nil}
+        inv.items[row.id] = row
+        if arti_jamming.has_parts(obj) then
+            inv.wpo[row.id] = true
+            -- evaluate=true would WRITE during preview. Read the saved parts only.
+            inv.parts[row.id] = copy(item_parts.get_parts_con(obj) or {})
+        end
+    end
+    db.actor:iterate_inventory(function(_,obj) add(obj,"actor") end)
+    -- All consumers share the same distance, linked-box and access gates.
+    inv.storage = trio_nearby_storage.scan(stashId)
+    inv.range = inv.storage.range
+    for _,source in ipairs(inv.storage.sources) do
+        for _,obj in ipairs(source.items) do
+            add(obj,source.id==stashId and "workshop" or "stash",source.label)
+        end
+    end
+    return inv
+end
+
+local function cost(row,tool)
+    if row.uses then return {id=row.id,before=row.uses,after=row.uses-1,unit="uses",removed=row.uses<=1} end
+    if tool then
+        local degrade = item_repair.degrade_factor or 0.2
+        local after = row.cond > degrade and limit(row.cond-degrade,0.01,0.99) or 0
+        return {id=row.id,before=row.cond*100,after=after*100,unit="condition",removed=after==0}
+    end
+    return {id=row.id,before=1,after=0,unit="pcs",removed=true}
+end
+local function ordinary(target,tool)
+    if target.id == tool.id or not ordinary_tool(tool.sec) or not list(tool.sec,"repair_only")[repair_type(target.sec)] then
+        return false,"incompatible"
+    end
+    if not usable(tool) then return false,"exhausted" end
+    local c,lo,hi = math.ceil(display_percent(target.cond)),num(tool.sec,"repair_min_condition",0)*100,num(tool.sec,"repair_max_condition",0)*100
+    if c < lo then return false,"below_min",lo,hi end
+    if c > hi then return false,"above_max",lo,hi end
+    return true,"ok",lo,hi
+end
+local cleaners={}
+local function wpo_tool(inv,target,part,tool)
+    local map = kits[repair_type(target.sec)]
+    if not map or (tool.sec ~= map[1] and tool.sec ~= map[2]) or target.id == tool.id then return false,"incompatible" end
+    if not usable(tool) then return false,"exhausted" end
+    if not part then return false,"part_required" end
+    local c = (inv.parts[target.id] or {})[part]
+    if c == nil or not arti_jamming.is_part(part) then return false,"part_required" end
+    if c >= 98 then return false,"above_max",0,97 end
+    if tool.sec == map[1] then
+        if c < 60 then return false,"below_min",60,97 end
+    elseif c >= 60 then
+        -- Native WPO gives the cleaner priority; include all allowed sources.
+        if cleaners[map[1]] then return false,"cleaner_priority",0,97 end
+    end
+    return true,"ok",tool.sec==map[1] and 60 or 0,97
+end
+local function melter(target,tool)
+    return tool.sec=="itm_artefactskit" and list(tool.sec,"repair_only")[repair_type(target.sec)]
+end
+local function compatible(inv,target,part,tool)
+    if device(target.sec) then
+        if not item_device or tool.sec~=item_device.device_battery or target.id==tool.id then return false,"incompatible" end
+        if tool.cond<target.cond then return false,"battery_weaker" end
+        if tool.cond<=0 then return false,"exhausted" end
+        return true,"ok",0,100
+    end
+    if melter(target,tool) then
+        if not tool.uses or tool.uses<=1 then return false,"melter_charge" end
+        local c,lo,hi=math.ceil(target.cond*100),num(tool.sec,"repair_min_condition",0)*100,num(tool.sec,"repair_max_condition",0)*100
+        if c<lo then return false,"below_min",lo,hi end
+        if c>hi then return false,"above_max",lo,hi end
+        return true,"ok",lo,hi
+    end
+    if is_wpo(inv,target) then return wpo_tool(inv,target,part,tool) end
+    return ordinary(target,tool)
+end
+local function row_with(r,ok,reason,lo,hi)
+    local row=copy(r); row.available=ok; row.reason=reason; row.min=lo; row.max=hi
+    return row
+end
+local function bonus_gain(target,tool,b)
+    if melter(target,tool) then
+        if b.id==target.id or b.id==tool.id or not usable(b) then return nil end
+        local same=b.sec==target.sec
+        local junk=field(b.sec,"kind")=="i_arty_junk" and field(target.sec,"kind")=="i_arty_junk"
+        if not (same or junk) or not ((flag(tool.sec,"repair_parts_match") and same) or list(tool.sec,"repair_parts_sections")[b.sec]) then return nil end
+        local value=b.cond+(game_achievements.has_achievement("mechanized_warfare") and 0.02 or 0)
+        value=limit(math.floor(value*100),0,98)
+        return same and value or limit(math.floor(value/3),0,98)
+    end
+    if not flag(tool.sec,"repair_use_parts") or b.id==target.id or b.id==tool.id or not usable(b) then return nil end
+    local value
+    if flag(tool.sec,"repair_parts_match") and b.sec==target.sec then value=b.cond
+    elseif list(tool.sec,"repair_parts_sections")[b.sec] then value=num(b.sec,"repair_part_bonus",num(tool.sec,"repair_part_bonus",0)) end
+    if value == nil then return nil end
+    if game_achievements.has_achievement("mechanized_warfare") then value=value+0.02 end
+    return limit(math.floor(value*100)*num(tool.sec,"repair_parts_multi",1),0,100)
+end
+
+function view(inv,sel)
+    cache={}
+    sel=sel or {}
+    local v={targets={},tools={},bonuses={},parts={},ok=false,reason="target_required",base=0,bonus=0,cost={},artifact_recipe=false}
+    local catalog=GetItemList("repair") or {}
+    local target_types,tools_by_type,tools_by_sec={},{},{}
+    cleaners={}
+    local wpo_sections={}
+    for _,map in pairs(kits) do for _,sec in ipairs(map) do wpo_sections[sec]=true end end
+    for sec in pairs(catalog) do
+        if ordinary_tool(sec) or sec=="itm_artefactskit" then
+            for typ in pairs(list(sec,"repair_only")) do target_types[typ]=true end
+        end
+    end
+    -- Recipe support is independent of current backpack/stash contents.
+    for sec in pairs(GetItemList("artefact") or {}) do
+        if target_types[repair_type(sec)] then v.artifact_recipe=true; break end
+    end
+    for _,r in pairs(inv.items) do
+        if wpo_sections[r.sec] then
+            tools_by_sec[r.sec]=tools_by_sec[r.sec] or {}; table.insert(tools_by_sec[r.sec],r)
+            if usable(r) then cleaners[r.sec]=true end
+        end
+        if catalog[r.sec] and (ordinary_tool(r.sec) or r.sec=="itm_artefactskit") then
+            for typ in pairs(list(r.sec,"repair_only")) do
+                tools_by_type[typ]=tools_by_type[typ] or {}; table.insert(tools_by_type[typ],r)
+            end
+        end
+    end
+    local function candidates(target)
+        local typ=repair_type(target.sec)
+        if device(target.sec) then
+            local result={}
+            for _,r in pairs(inv.items) do if r.sec==item_device.device_battery then result[#result+1]=r end end
+            return result
+        end
+        if not is_wpo(inv,target) then return tools_by_type[typ] or {} end
+        local result={}
+        for _,sec in ipairs(kits[typ] or {}) do
+            for _,tool in ipairs(tools_by_sec[sec] or {}) do result[#result+1]=tool end
+        end
+        return result
+    end
+    for _,r in pairs(inv.items) do
+        local cat=category(inv,r)
+        if cat=="artifacts" and target_types[repair_type(r.sec)] then v.artifact_recipe=true end
+        if is_wpo(inv,r) or target_types[repair_type(r.sec)] or cat=="artifacts" or device(r.sec) then
+            local available,reason,lo,hi=false,"no_tool"
+            if cat=="artifacts" and not target_types[repair_type(r.sec)] then reason="artifact_unavailable" end
+            for _,tool in ipairs(candidates(r)) do
+                if is_wpo(inv,r) then
+                    for part in pairs(inv.parts[r.id] or {}) do
+                        available,reason,lo,hi=compatible(inv,r,part,tool)
+                        if available then break end
+                    end
+                else available,reason,lo,hi=compatible(inv,r,nil,tool) end
+                if available then break end
+            end
+            local candidate=row_with(r,available,reason,lo,hi)
+            candidate.category=cat
+            candidate.display=display_percent(r.cond)
+            v.targets[#v.targets+1]=candidate
+        end
+    end
+    table.sort(v.targets,function(a,b) return a.id<b.id end)
+    local target=inv.items[sel.target]
+    if not target then return v end
+    v.before=math.ceil(target.cond*100); v.after=v.before
+    v.display_before=display_percent(target.cond)
+    if category(inv,target)=="artifacts" and not target_types[repair_type(target.sec)] then
+        v.reason="artifact_unavailable"; return v
+    end
+    local wpo=is_wpo(inv,target)
+    if wpo then
+        for sec,c in pairs(inv.parts[target.id] or {}) do
+            if arti_jamming.is_part(sec) then
+                local available=false
+                for _,tool in ipairs(candidates(target)) do if wpo_tool(inv,target,sec,tool) then available=true; break end end
+                v.parts[#v.parts+1]={sec=sec,cond=c/100,available=available,reason=available and "ok" or (c>=98 and "above_max" or "no_tool")}
+            end
+        end
+        table.sort(v.parts,function(a,b) return a.sec<b.sec end)
+    end
+    local wanted=repair_type(target.sec)
+    for _,tool in ipairs(candidates(target)) do
+        local map=kits[wanted]
+        local fits = wpo and map and (tool.sec==map[1] or tool.sec==map[2]) or
+            (not wpo and ((ordinary_tool(tool.sec) and list(tool.sec,"repair_only")[wanted]) or melter(target,tool) or (device(target.sec) and tool.sec==item_device.device_battery)))
+        if fits and tool.id~=target.id then
+            local ok,reason,lo,hi=compatible(inv,target,sel.part,tool)
+            local row=row_with(tool,ok,reason,lo,hi)
+            row.gain=device(target.sec) and (tool.cond-target.cond)*100 or wpo and 10 or math.floor(num(tool.sec,"repair_add_condition",0)*100)
+            v.tools[#v.tools+1]=row
+        end
+    end
+    table.sort(v.tools,function(a,b) return a.id<b.id end)
+    if wpo and #v.parts==0 then v.reason="no_parts"; return v end
+    if #v.tools==0 then v.reason="no_tool"; return v end
+    if wpo and not sel.part then v.reason="part_required"; return v end
+    local tool=inv.items[sel.tool]
+    if not tool then
+        -- A disabled grid must explain its restriction even before a click.
+        v.reason="tool_required"
+        for _,row in ipairs(v.tools) do if row.available then return v end end
+        local first=v.tools[1]
+        v.reason,v.min,v.max=first.reason,first.min,first.max
+        return v
+    end
+    local ok,reason,lo,hi=compatible(inv,target,sel.part,tool)
+    v.min=lo; v.max=hi; v.reason=reason
+    if not ok then return v end
+    local bonus=inv.items[sel.bonus]
+    local operation=device(target.sec) and "battery" or melter(target,tool) and "melter" or "repair"
+    v.operation=operation
+    if operation=="battery" then
+        if sel.bonus then v.reason="invalid_bonus"; return v end
+        v.before=target.cond*100; v.after=tool.cond*100; v.base=v.after-v.before
+    elseif wpo then
+        if sel.bonus then v.reason="invalid_bonus"; return v end
+        v.part_before=inv.parts[target.id][sel.part]; v.part_after=99
+        v.before=target.cond*100; v.after=math.min(target.cond+0.1,0.999)*100; v.base=10
+    else
+        if operation~="melter" then v.before=math.ceil(display_percent(target.cond)) end
+        local lowest={}
+        for _,b in pairs(inv.items) do
+            local gain=bonus_gain(target,tool,b)
+            if gain then
+                local old=lowest[b.sec]
+                if not old or b.id==sel.bonus or (old.id~=sel.bonus and (b.cond<old.cond or (b.cond==old.cond and b.id<old.id))) then
+                    local row=row_with(b,true,"ok"); row.gain=gain; lowest[b.sec]=row
+                end
+            end
+        end
+        local allowed_bonus={}
+        for _,row in pairs(lowest) do v.bonuses[#v.bonuses+1]=row; allowed_bonus[row.id]=true end
+        table.sort(v.bonuses,function(a,b) return a.id<b.id end)
+        if sel.bonus then
+            local gain=bonus and bonus_gain(target,tool,bonus)
+            if gain==nil or not allowed_bonus[sel.bonus] then v.reason="invalid_bonus"; return v end
+            v.bonus=gain
+        end
+        v.base=operation=="melter" and 0 or math.floor(num(tool.sec,"repair_add_condition",0)*100)
+        v.after=limit(v.before+v.base+v.bonus,0,operation=="melter" and 98 or 100)
+        if IsItem("part",target.sec) then v.after=utils_item.get_cond_static(v.after) end
+    end
+    if operation=="melter" and not bonus then v.reason="donor_required"; return v end
+    v.cost[1]=operation=="battery" and {id=tool.id,before=1,after=0,unit="pcs",removed=true} or cost(tool,true)
+    if bonus then v.cost[2]=cost(bonus,false) end
+    v.ok=true; v.reason="ok"
+    v.plan={target=copy(target),tool=copy(tool),bonus=copy(bonus),sel=copy(sel),
+        parts=copy((inv.parts or {})[target.id]),wpo=wpo or false,
+        before=v.before,after=v.after,part_before=v.part_before,part_after=v.part_after,
+        cost=copy(v.cost),base=v.base,bonus_gain=v.bonus,operation=operation}
+    -- nil bonus must stay nil, rather than an empty snapshot.
+    if not bonus then v.plan.bonus=nil end
+    return v
+end
+
+function validate(inv,plan,moved)
+    if not plan or plan.used then return false,"spent" end
+    moved=moved or {}
+    for _,key in ipairs({"target","tool","bonus"}) do
+        local old=plan[key]
+        if old then
+            local row=inv.items[old.id]
+            if not row then return false,"changed" end
+            local expect=moved[old.id] and inv.actor or old.owner
+            if row.owner~=expect or row.sec~=old.sec or row.cond~=old.cond or row.uses~=old.uses or row.max_uses~=old.max_uses then return false,"changed" end
+        end
+    end
+    if not eq(plan.parts,copy((inv.parts or {})[plan.target.id])) then return false,"changed" end
+    local v=view(inv,plan.sel)
+    if not v.ok then return false,"changed" end
+    for _,key in ipairs({"before","after","part_before","part_after","cost","base","bonus_gain","wpo","operation"}) do
+        if not eq(plan[key],v.plan[key]) then return false,"changed" end
+    end
+    return true,"ok"
+end
+
+-- Local TAKE notifications can precede both server parent_id and inventory
+-- enumeration. A caller polling a transfer must wait for all three views.
+function ownership_ready(id,actorId)
+    local obj=get_object_by_id(id)
+    local parent=obj and obj:parent()
+    if not parent or parent:id()~=actorId then return false end
+    if XrrSessionActive and XrrWorld then
+        local world=XrrWorld()
+        if world and world.IsItemIntentPending and world:IsItemIntentPending(id) then return false end
+    end
+    if alife_object then
+        local se=alife_object(id)
+        if not se or se.parent_id~=actorId then return false end
+    end
+    if XrrIsConnected and XrrIsConnected() and xrr_is_host_owned and xrr_is_host_owned(id) then return false end
+    local seen=false
+    db.actor:iterate_inventory(function(_,item) if item:id()==id then seen=true end end)
+    return seen
+end
+
+function supports(sec)
+    cache={}
+    if field(sec,"class")=="II_BOLT" then return false end
+    if device(sec) or IsItem("artefact",sec) then return true end
+    local typ=repair_type(sec)
+    if kits[typ] then return true end
+    for tool in pairs(GetItemList("repair") or {}) do
+        if (ordinary_tool(tool) or tool=="itm_artefactskit") and list(tool,"repair_only")[typ] then return true end
+    end
+    return false
+end
+
+function commit(inv,plan)
+    local moved={}
+    for _,key in ipairs({"target","tool","bonus"}) do
+        local row=plan and plan[key]
+        if row then moved[row.id]=true end
+    end
+    local fresh=scan(inv.stashId)
+    local ok,reason=validate(fresh,plan,moved)
+    if not ok then return false,reason end
+    -- Resolve all exact objects once, only for this synchronous ownership chain.
+    local objects={}
+    for id in pairs(moved) do
+        local obj=get_object_by_id(id)
+        if not obj or not ownership_ready(id,fresh.actor) then return false,"changed" end
+        -- The xrRazom release gate reads the server parent, not the UI parent.
+        -- Refuse a stale TAKE mirror before any charge can be set to zero.
+        if XrrIsConnected and XrrIsConnected() and xrr_is_host_owned(id) then return false,"changed" end
+        objects[id]=obj
+    end
+    local function current(id)
+        local obj=get_object_by_id(id)
+        local row=fresh.items[id]
+        local parent=obj and obj:parent()
+        if obj and row and obj:id()==id and obj:section()==row.sec and parent and parent:id()==fresh.actor then return obj end
+    end
+    plan.used=true -- a repeated click/callback can never spend this plan twice
+    local undo={}
+    local released_any=false
+    local target=objects[plan.target.id]
+    local target_before=target:condition()
+    local success=pcall(function()
+        local target=objects[plan.target.id]
+        if plan.wpo then
+            local parts=copy(plan.parts); parts[plan.sel.part]=plan.part_after
+            item_parts.set_parts_con(plan.target.id,parts)
+        end
+        target:set_condition(plan.after/100)
+        assert(math.abs(target:condition()-plan.after/100)<0.00001,"target unchanged")
+        if plan.wpo then
+            local actual=item_parts.get_parts_con(target) or {}
+            assert(actual[plan.sel.part] and math.abs(actual[plan.sel.part]-plan.part_after)<0.00001,"part unchanged")
+        end
+        -- Prepare and verify every reversible debit before the first deletion.
+        for _,c in ipairs(plan.cost) do
+            local obj=objects[c.id]
+            local debit={cost=c,released=false}
+            undo[#undo+1]=debit
+            if c.removed then
+                if c.unit=="uses" then
+                    obj:set_remaining_uses(0)
+                    assert(obj:get_remaining_uses()==0,"last use unchanged")
+                elseif c.unit=="condition" then
+                    obj:set_condition(0)
+                    assert(obj:condition()==0,"last condition unchanged")
+                end
+            else
+                local left
+                if c.unit=="condition" then
+                    local remaining=utils_item.degrade(obj,item_repair.degrade_factor or 0.2)
+                    left=remaining and remaining*100
+                else left=utils_item.discharge(obj) end
+                assert(left and math.abs(left-c.after)<0.00001,"resource debit failed")
+                local actual=c.unit=="uses" and obj:get_remaining_uses() or obj:condition()*100
+                assert(math.abs(actual-c.after)<0.00001,"resource unchanged")
+            end
+        end
+        -- A plain consumed material first, exhausted tool cleanup last. There
+        -- is no engine batch-delete transaction: a later refusal still cannot
+        -- undo an already accepted deletion, so never recreate that material.
+        for _,unit in ipairs({"pcs","uses","condition"}) do
+            for _,debit in ipairs(undo) do
+                local c=debit.cost
+                if c.removed and c.unit==unit then
+                    assert(alife_release(objects[c.id])==true,"release refused")
+                    debit.released=true;released_any=true
+                end
+            end
+        end
+        if plan.operation=="melter" and zz_item_artefact then zz_item_artefact.cond_t[plan.target.id]=plan.after/100 end
+
+    end)
+    if not success then
+        -- Target writes are reversible and verified before any resource deletion.
+        -- Restore a partial WPO/condition write if a later native debit refuses.
+        pcall(function()
+            local target=current(plan.target.id)
+            if target then
+                if math.abs(target:condition()-plan.after/100)<0.00001 then target:set_condition(target_before) end
+                if plan.wpo then
+                    local actual=item_parts.get_parts_con(target) or {}
+                    if actual[plan.sel.part]==plan.part_after then item_parts.set_parts_con(plan.target.id,copy(plan.parts)) end
+                end
+            end
+        end)
+        -- Roll back only reversible charges still equal to our exact write.
+        -- Accepted engine deletions are irrevocable, even with a live mirror:
+        -- never recreate or retry them, since that can duplicate resources.
+        for i=#undo,1,-1 do
+            local d=undo[i];local c=d.cost
+            if not d.released then
+                pcall(function()
+                    local obj=current(c.id)
+                    if not obj then return end
+                    if c.unit=="uses" and obj:get_remaining_uses()==c.after then
+                        obj:set_remaining_uses(c.before)
+                    elseif c.unit=="condition" and math.abs(obj:condition()*100-c.after)<0.00001 then
+                        obj:set_condition(c.before/100)
+                    end
+                end)
+            end
+        end
+        return false,released_any and "partial_error" or "error"
+    end
+    -- This native post-effect follows an accepted battery deletion. A throw
+    -- cannot turn it into a failed/retryable debit or recreate the spent cell.
+    local returned,return_error=pcall(function()
+        if plan.operation=="battery" then
+            local critical=item_device.dev_critical[plan.target.sec]
+            if critical and plan.target.cond>critical then
+                alife_create_item(item_device.device_battery,db.actor,{cond=plan.target.cond})
+            end
+        end
+    end)
+    if not returned then printf("![Trio service] spent operation; old battery return failed: %s",tostring(return_error)) end
+    -- Cosmetic failures must not report a successfully spent operation as failed.
+    pcall(function()
+        if plan.wpo then
+            if plan.target.id==zzzz_arti_jamming_repairs.current_id() then zzzz_arti_jamming_repairs.reset_cgd() end
+        elseif plan.operation~="battery" then game_statistics.increment_statistic("self_repairs") end
+        local sound=plan.operation=="battery" and "interface\\inv_batt" or plan.operation=="melter" and "interface\\artefact_empower" or "interface\\inv_properties_2"
+        if plan.wpo then sound=plan.part_before>=60 and "interface\\items_use\\clean_1" or "interface\\items_use\\parts_metal_1" end
+        utils_obj.play_sound(sound)
+        local menu=GetActorMenu()
+        if menu then menu:UpdateItems(); menu:UpdateSlots() end
+    end)
+    return true,"ok"
+end

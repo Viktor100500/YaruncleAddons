@@ -1,0 +1,84 @@
+-- Peer requests carry the visible anchor. The host resolves the inventory
+-- again, checks access from the authenticated sender and alone writes its SE.
+local verb="trio:storage_name"
+local function peer()
+    -- xrRazom keeps a disconnected client in peer mode until world unload.
+    if XrrIsClient then return XrrIsClient() end
+    return XrrSessionActive and not XrrHosting or false
+end
+
+-- The edit and the game's string tables use Windows-1251. No line breaks or
+-- X-Ray colour tags in user-controlled labels, including requests from peers.
+function clean(text)
+    if type(text)~="string" or #text>64 or text:find("[%z\1-\31\127]")
+        or text:find("%%[cC]%[") or text:find("\\n",1,true) then return end
+    text=text:match("^[ \160]*(.-)[ \160]*$")
+    if text~="" then return text end
+end
+
+local function same(a,b)
+    return a and b and a.box==b.box and a.anchor==b.anchor and a.section==b.section
+end
+
+function capture(id)
+    local t=trio_nearby_storage.rename_target(id,db.actor)
+    if t then
+        t.peer=peer()
+        t.level=level.name()
+        t.binding=db.storage[id]
+    end
+    return t
+end
+
+function current(t)
+    if not t or t.peer~=peer() or t.level~=level.name() or t.binding~=db.storage[t.anchor] then return end
+    local now=trio_nearby_storage.rename_target(t.anchor,db.actor)
+    return same(t,now) and now or nil
+end
+
+local function write(t,text)
+    -- A reset also advances the revision and sends an explicit empty name.
+    -- A late second save must not undo another player's edit or reset.
+    local key=trio_nearby_storage.name_key
+    local record=tostring(t.revision+1)..":"..text
+    se_save_var(t.box,nil,key,record)
+    return se_load_var(t.box,nil,key)==record
+end
+
+local function receive(id,state,args,sender)
+    if not XrrIsHosted() or not db.actor or not sender or sender=="0" or type(args)~="string" or #args>256 then return end
+    local box,section,revision,text=args:match("^(%d+)|([%w_%-]+)|(%d+)|(.*)$")
+    if not box or (state~=0 and state~=1) then return end
+    if state==0 then
+        if text~="" then return end
+    else
+        text=clean(text)
+        if not text then return end
+    end
+    local actor=xrr_use_intent.requester_avatar(sender)
+    if not actor or actor:id()==db.actor:id() then return end
+    local t=trio_nearby_storage.rename_target(id,actor)
+    if not t or t.box~=tonumber(box) or t.section~=section or t.revision~=tonumber(revision) then return end
+    if (t.custom or "")~=text then write(t,text) end
+end
+
+-- Only the separate reset action can send an empty name. A peer waits for
+-- the real WORLD_FIXTURE update, without installing a speculative local alias.
+function submit(t,value,reset)
+    local text=reset and "" or clean(value)
+    if not text then return "invalid" end
+    local now=current(t)
+    if not now then return "unavailable" end
+    if now.revision~=t.revision then return "conflict" end
+    if (now.custom or "")==text then return "done" end
+    if not t.peer then return write(now,text) and "done" or "unavailable" end
+    if not xrr_use_intent or (XrrIsConnected and not XrrIsConnected()) then return "unavailable" end
+    xrr_use_intent.request{verb=verb,obj_id=t.anchor,state=not reset,
+        args=table.concat({t.box,t.section,t.revision,text},"|")}
+    return "pending",text
+end
+
+function on_game_start()
+    if xrr_use_intent then xrr_use_intent.register(verb,receive) end
+    trio_nearby_rename.install()
+end

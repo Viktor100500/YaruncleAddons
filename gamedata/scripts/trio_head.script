@@ -1,0 +1,299 @@
+-- The player's head: a helmet when one is worn, otherwise a bare face of the
+-- chosen faction or the face picked in MCM.
+--
+-- Each supported outfit has a generated model (tools/build_heads.py) holding the
+-- body and every head. All parts but the wanted ones get an invisible texture.
+--
+-- In co-op every player publishes a short head key through xrRazom's per-player
+-- variables, and applies the others' keys to their avatars. The key is a face id,
+-- a helmet id, "helmet:face" for an open helmet, or "-" for the outfit's own model.
+local POLL=300
+local VAR="trio_head"
+local HIDDEN_SHADER,HIDDEN_TEXTURE="models\\model_aref","trio\\invisible"
+local MCM_KEY="trio_pose/face"
+local DEFAULT_FACE={stalker="f07",bandit="paint",csky="f01",dolg="dolg",freedom="camo",
+    killer="isg",ecolog="f03",army="army3",monolith="mono2",renegade="rngd1",greh="greh1",isg="isg"}
+local next_poll,started=0,false
+local sent={}
+local applied=setmetatable({}, {__mode="k"})
+local remote_bound={}
+
+
+local function data()
+    local catalog=trio_head_data
+    if catalog and catalog.suits and next(catalog.suits) then return catalog end
+end
+
+function available() return data()~=nil end
+
+local function path(value)
+    return (tostring(value or ""):lower():gsub("/","\\"):gsub("%.ogf$",""))
+end
+
+local function release_remote(keep)
+    for obj,id in pairs(remote_bound) do
+        if not keep[obj] then
+            local live=level and level.object_by_id(id)
+            local state=applied[obj]
+            if rawequal(live,obj) and state and path(obj:get_visual_name())==state.model then
+                obj:set_visual_name(state.original)
+            end
+            applied[obj]=nil
+        end
+    end
+    remote_bound=keep
+end
+
+local function is_helmet(id)
+    for _,head in pairs(data().helmets) do
+        if head==id then return true end
+    end
+    return false
+end
+
+local function known_face(id)
+    for _,head in ipairs(data().heads) do
+        if head.id==id and not is_helmet(id) then return true end
+    end
+    return false
+end
+
+function face()
+    local chosen=ui_mcm and ui_mcm.get and ui_mcm.get(MCM_KEY)
+    if type(chosen)=="string" and known_face(chosen) then return chosen end
+    local community=get_actor_true_community and get_actor_true_community()
+        or db.actor:character_community()
+    return DEFAULT_FACE[tostring(community):gsub("^actor_","")] or DEFAULT_FACE.stalker
+end
+
+local function original_visual(section)
+    local ini=system_ini()
+    if not section or section=="" or not ini:section_exist(section) then return nil,false end
+    if not ini:line_exist(section,"actor_visual") then return nil,false end
+    local supported=not ini:line_exist(section,"helmet_avaliable") or ini:r_bool(section,"helmet_avaliable")
+    return path(ini:r_string(section,"actor_visual")),supported
+end
+
+local function head_entry(id)
+    for _,entry in ipairs(data().heads) do
+        if entry.id==id then return entry end
+    end
+end
+
+-- The head key for what the local player wears.
+function key(actor)
+    local helmet=actor:item_in_slot(12)
+    if not helmet then return face() end
+    local id=data().helmets[helmet:section()]
+    if not id then return "-" end
+    local entry=head_entry(id)
+    return entry and entry.face and (id..":"..face()) or id
+end
+
+-- Indices (from 0, in file order) of the parts that stay visible.
+local function visible_parts(suit,value)
+    if type(value)~="string" then return nil end
+    local first,second=value:match("^([%w]+):([%w]+)$")
+    first=first or value
+    local entry=head_entry(first)
+    if not entry then return nil end
+    if second then
+        if not is_helmet(first) or not entry.face or not known_face(second) then return nil end
+    elseif is_helmet(first) and entry.face then
+        return nil -- An open helmet must have exactly one valid face.
+    end
+    -- A face or generated collar replaces the body's original skin neck.
+    local face_id=second or (not is_helmet(first) and first) or nil
+    local shown={}
+    for i=0,suit.body-1 do shown[i]=true end
+    if face_id or suit.collar then
+        for _,i in ipairs(suit.neck) do shown[i]=nil end
+    end
+    local at=suit.body
+    for _,head in ipairs(data().heads) do
+        if head.id==first or head.id==face_id then
+            for i=at,at+head.parts-1 do shown[i]=true end
+        end
+        at=at+head.parts
+    end
+    return shown
+end
+
+local function paint(shaders,shown,set,reset)
+    if type(shaders)~="table" then return end
+    local ids={}
+    for id in pairs(shaders) do ids[#ids+1]=id end
+    table.sort(ids)
+    for index,id in ipairs(ids) do
+        local hidden=path(shaders[id].texture)==HIDDEN_TEXTURE
+        if shown[index-1] then
+            if hidden then reset(id) end
+        elseif not hidden then
+            set(id)
+        end
+    end
+end
+
+-- Puts the head named by value on a character wearing the outfit section.
+function apply(obj,section,value)
+    if not data() then return end
+    local original,supported=original_visual(section)
+    local current=path(obj:get_visual_name())
+    local previous=applied[obj]
+    local suit=supported and original and data().suits[original]
+    -- A removed outfit uses the object's configured default visual.
+    if not original and previous and obj.section then
+        local ini=system_ini()
+        local s=obj:section()
+        if ini:section_exist(s) and ini:line_exist(s,"visual") then
+            original=path(ini:r_string(s,"visual"))
+        end
+    end
+    local native=suit and suit.native==true and known_face(value)
+    local shown=suit and not native and visible_parts(suit,value)
+    if not shown then
+        if previous and current==previous.model then
+            local target=original or previous.original
+            if current~=target then obj:set_visual_name(target) end
+        elseif suit and current==suit.model then obj:set_visual_name(original) end
+        -- Keep a native binding so removing the entire outfit can restore the
+        -- configured actor visual. Never acquire a visual owned by another mod.
+        if native and (current==original or current==suit.model or (previous and current==previous.model)) then
+            applied[obj]={model=original,original=original}
+        else
+            applied[obj]=nil
+        end
+        return
+    end
+    if current~=suit.model then
+        -- Only our exact previous binding may cross to another generated body.
+        if current~=original and not (previous and current==previous.model) then
+            applied[obj]=nil
+            return
+        end
+        obj:set_visual_name(suit.model)
+    end
+    applied[obj]={model=suit.model,original=original}
+    local shaders=obj:get_shaders()
+    local expected=suit.body
+    for _,h in ipairs(data().heads) do expected=expected+h.parts end
+    local n=0
+    for _ in pairs(shaders or {}) do n=n+1 end
+    if n~=expected then
+        obj:set_visual_name(original)
+        applied[obj]=nil
+        return
+    end
+    paint(shaders,shown,
+        function(id) obj:set_shader(id,HIDDEN_SHADER,HIDDEN_TEXTURE) end,
+        function(id) obj:reset_shader(id) end)
+    if obj.get_legs_shaders and obj.set_legs_shader and obj.reset_legs_shader and db and rawequal(obj,db.actor) then
+        paint(obj:get_legs_shaders(),shown,
+            function(id) obj:set_legs_shader(id,HIDDEN_SHADER,HIDDEN_TEXTURE) end,
+            function(id) obj:reset_legs_shader(id) end)
+    end
+end
+
+local function in_session()
+    return XrrPlayers and ((XrrIsHosted and XrrIsHosted()) or (XrrIsConnected and XrrIsConnected()))
+end
+
+-- Writes only changes, and repeats them now and then for players who reconnect.
+local function publish(slot,value,write)
+    local last=sent[slot]
+    if last and last.value==value and time_global()-last.at<5000 then return end
+    sent[slot]={value=value,at=time_global()}
+    write(value)
+end
+
+-- The host reads what each peer published and passes it on to the other peers,
+-- because a peer can only read variables set on itself.
+local function sync(own)
+    local players=XrrPlayers()
+    local keep={}
+    local host=XrrIsHost and XrrIsHost()
+    local peers={}
+    local counts={}
+    for i=1,players:GetPeerCount() do
+        local nick,netid=players:GetPeerNicknameAt(i),players:GetPeerNetidAt(i)
+        if type(nick)=="string" and nick~="" and type(netid)=="string"
+            and netid:match("^%d+$") and not netid:match("^0+$") then
+            peers[#peers+1]={nick=nick,netid=netid,host=players:IsPeerHostAt(i),outfit=players:GetPeerOutfitAt(i)}
+        end
+    end
+    -- Resolve all forward mappings first; duplicate IDs cannot identify a peer.
+    for _,peer in ipairs(peers) do
+        local ok,id=pcall(function() return players:PeerAvatarId(peer.netid) end)
+        if ok and type(id)=="number" and id>0 and id<65535 and id%1==0 then
+            peer.avatar_id=id
+            counts[id]=(counts[id] or 0)+1
+        end
+    end
+    if not host then publish(VAR,own,function(v) players:SetPeerVar(VAR,v) end) end
+    for _,peer in ipairs(peers) do
+        local value
+        if host then
+            value=players:GetPeerVarOf(peer.nick,VAR)
+        else
+            value=players:GetPeerVar(peer.host and VAR.."_host" or VAR.."_"..peer.nick)
+        end
+        if host then
+            publish(peer.nick.."|host",own,function(v) players:SetPeerVarOf(peer.nick,VAR.."_host",v) end)
+            for _,other in ipairs(peers) do
+                if other.nick~=peer.nick and value and value~="" then
+                    publish(other.nick.."|"..peer.nick,value,function(v) players:SetPeerVarOf(other.nick,VAR.."_"..peer.nick,v) end)
+                end
+            end
+        end
+        if value and value~="" then
+            local avatar_id=peer.avatar_id
+            local avatar=avatar_id and counts[avatar_id]==1 and level.object_by_id(avatar_id)
+            -- Some xrRazom builds expose server dummy helpers only on the host.
+            -- Missing/throwing APIs disable remote replacement, never local rendering.
+            local ok,owned=pcall(function()
+                return avatar and not rawequal(avatar,db.actor) and avatar:alive()
+                    and avatar:id()==avatar_id and clsid and clsid.xrr_avatar
+                    and avatar:clsid()==clsid.xrr_avatar and players:IsPlayerDummy(avatar_id)
+                    and players:PlayerDummyPeerNetid(avatar_id)==peer.netid
+            end)
+            if ok and owned then
+                apply(avatar,peer.outfit,value)
+                keep[avatar]=avatar_id
+            end
+        end
+    end
+    release_remote(keep)
+end
+
+function update()
+    local actor=db and db.actor
+    if not actor or not actor:alive() or not data() then return end
+    local outfit=actor:item_in_slot(7)
+    local own=outfit and key(actor) or "-"
+    apply(actor,outfit and outfit:section(),own)
+    if in_session() then sync(own) else release_remote({}) end
+end
+
+function get_option()
+    local content={{"auto","trio_head_face_auto"}}
+    if data() then
+        for _,head in ipairs(data().heads) do
+            if not is_helmet(head.id) then content[#content+1]={head.id,"trio_head_face_"..head.id} end
+        end
+    end
+    return {id="face",type="list",val=0,def="auto",content=content}
+end
+
+function on_game_start()
+    if started or not available() then return end
+    started=true
+    RegisterScriptCallback("actor_on_update",function()
+        if time_global()<next_poll then return end
+        next_poll=time_global()+POLL
+        local ok,err=pcall(update)
+        if not ok and printf then
+            printf("[trio_head] update failed: %s",tostring(err))
+            next_poll=time_global()+10000
+        end
+    end)
+end

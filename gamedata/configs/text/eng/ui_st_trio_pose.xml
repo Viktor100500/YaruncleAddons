@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="ui_mcm_menu_trio_pose">
+        <text>! YaruncleAddons</text>
+    </string>
+    <string id="ui_mcm_trio_pose_keybind">
+        <text>Pose key</text>
+    </string>
+    <string id="ui_mcm_trio_pose_keybind_desc">
+        <text>Tap or hold to open the wheel. Sitting and Standing start a random pose. In Exercises, choose a movement to repeat. Select Leave pose to stop. Esc and RMB close the wheel. Co-op only.</text>
+    </string>
+    <string id="st_trio_pose_no_session">
+        <text>Sitting works only in a co-op session.</text>
+    </string>
+    <string id="st_trio_pose_wounded">
+        <text>You cannot sit while wounded.</text>
+    </string>
+    <string id="st_trio_pose_dead">
+        <text>You cannot sit now.</text>
+    </string>
+    <string id="st_trio_pose_vehicle">
+        <text>You cannot sit in a vehicle.</text>
+    </string>
+    <string id="st_trio_pose_busy">
+        <text>Finish the conversation first.</text>
+    </string>
+    <string id="st_trio_pose_moving">
+        <text>Stand still to sit down.</text>
+    </string>
+    <string id="st_trio_pose_no_motion">
+        <text>The sitting animation is unavailable.</text>
+    </string>
+    <string id="trio_pose_cat_sit">
+        <text>Crouching</text>
+    </string>
+    <string id="trio_pose_cat_sit_knee">
+        <text>One knee up</text>
+    </string>
+    <string id="trio_pose_cat_sit_ass">
+        <text>Both knees up</text>
+    </string>
+    <string id="trio_pose_cat_standing">
+        <text>Standing</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_0">
+        <text>Still</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_1">
+        <text>Straighten up</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_2">
+        <text>Lean down</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_3">
+        <text>Long pause</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_0">
+        <text>Still</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_1">
+        <text>Stir</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_2">
+        <text>Lean back</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_3">
+        <text>Pause</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_0">
+        <text>Still</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_1">
+        <text>Stir</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_2">
+        <text>Sway</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_3">
+        <text>Pause</text>
+    </string>
+    <string id="trio_pose_name_idle_0_idle_2">
+        <text>Shift weight</text>
+    </string>
+    <string id="trio_pose_name_idle_0_idle_4">
+        <text>Waiting</text>
+    </string>
+    <string id="trio_pose_name_drunk_idle_0">
+        <text>Sway in place</text>
+    </string>
+    <string id="trio_pose_cat_rest">
+        <text>Resting</text>
+    </string>
+    <string id="trio_pose_name_drink_idle_9">
+        <text>Lounge</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_0">
+        <text>Lie on side</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_2">
+        <text>Doze sitting</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_3">
+        <text>Nod off</text>
+    </string>
+    <string id="trio_pose_wheel_title">
+        <text>Choose a pose</text>
+    </string>
+    <string id="trio_pose_wheel_back">
+        <text>Back</text>
+    </string>
+    <string id="trio_pose_wheel_cancel">
+        <text>Cancel</text>
+    </string>
+    <string id="trio_pose_wheel_help">
+        <text>Choose a mode or leave the pose. Esc / RMB: close wheel.</text>
+    </string>
+    <string id="trio_pose_wheel_unavailable">
+        <text>You cannot take this pose now.</text>
+    </string>
+    <string id="ui_mcm_trio_pose_face">
+        <text>Face without helmet</text>
+    </string>
+    <string id="ui_mcm_trio_pose_face_desc">
+        <text>Your face when no helmet is worn.</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_auto">
+        <text>By faction</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f00">
+        <text>Moustache 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f01">
+        <text>Short hair 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f03">
+        <text>Short hair 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f04">
+        <text>Moustache 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f07">
+        <text>Short hair 3</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_camo">
+        <text>Camo paint</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_dolg">
+        <text>Duty</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh1">
+        <text>Sin 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh6">
+        <text>Sin 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh8">
+        <text>Sin 3</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_hero">
+        <text>Grey hair</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_isg">
+        <text>Goatee</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_max">
+        <text>Short hair 4</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_mono2">
+        <text>Monolith 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_mono3">
+        <text>Monolith 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_paint">
+        <text>Painted face</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_rngd1">
+        <text>Renegade 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_rngd2">
+        <text>Renegade 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army2">
+        <text>Military 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army3">
+        <text>Military 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army4">
+        <text>Military 3</text>
+    </string>
+    <string id="trio_head_face_auto">
+        <text>By faction</text>
+    </string>
+    <string id="trio_head_face_f00">
+        <text>Moustache 1</text>
+    </string>
+    <string id="trio_head_face_f01">
+        <text>Short hair 1</text>
+    </string>
+    <string id="trio_head_face_f03">
+        <text>Short hair 2</text>
+    </string>
+    <string id="trio_head_face_f04">
+        <text>Moustache 2</text>
+    </string>
+    <string id="trio_head_face_f07">
+        <text>Short hair 3</text>
+    </string>
+    <string id="trio_head_face_camo">
+        <text>Camo paint</text>
+    </string>
+    <string id="trio_head_face_dolg">
+        <text>Duty</text>
+    </string>
+    <string id="trio_head_face_greh1">
+        <text>Sin 1</text>
+    </string>
+    <string id="trio_head_face_greh6">
+        <text>Sin 2</text>
+    </string>
+    <string id="trio_head_face_greh8">
+        <text>Sin 3</text>
+    </string>
+    <string id="trio_head_face_hero">
+        <text>Grey hair</text>
+    </string>
+    <string id="trio_head_face_isg">
+        <text>Goatee</text>
+    </string>
+    <string id="trio_head_face_max">
+        <text>Short hair 4</text>
+    </string>
+    <string id="trio_head_face_mono2">
+        <text>Monolith 1</text>
+    </string>
+    <string id="trio_head_face_mono3">
+        <text>Monolith 2</text>
+    </string>
+    <string id="trio_head_face_paint">
+        <text>Painted face</text>
+    </string>
+    <string id="trio_head_face_rngd1">
+        <text>Renegade 1</text>
+    </string>
+    <string id="trio_head_face_rngd2">
+        <text>Renegade 2</text>
+    </string>
+    <string id="trio_head_face_army2">
+        <text>Military 1</text>
+    </string>
+    <string id="trio_head_face_army3">
+        <text>Military 2</text>
+    </string>
+    <string id="trio_head_face_army4">
+        <text>Military 3</text>
+    </string>
+    <string id="trio_pose_wheel_exit">
+        <text>Leave pose</text>
+    </string>
+    <string id="trio_pose_wheel_sit"><text>Sitting</text></string>
+    <string id="trio_pose_wheel_stand"><text>Standing</text></string>
+    <string id="ui_mcm_trio_pose_voice_key">
+        <text>Voice wheel key</text>
+    </string>
+    <string id="ui_mcm_trio_pose_voice_key_desc">
+        <text>Opens the voice wheel while standing or sitting; press again to cancel. Default: C. Rebind here if needed. Unavailable in other windows.</text>
+    </string>
+<string id="trio_pose_name_otzimani_2_idle"><text>Push-ups in place</text></string>
+<string id="trio_pose_name_otzhim"><text>Forward push-ups</text></string>
+<string id="trio_pose_name_drink_idle_8"><text>Stretch legs out</text></string>
+<string id="trio_pose_cat_exercise"><text>Exercises</text></string>
+<string id="trio_pose_name_cut_scene_idle_0"><text>Fold arms</text></string>
+<string id="trio_pose_name_prisyad"><text>Squats</text></string>
+</string_table>

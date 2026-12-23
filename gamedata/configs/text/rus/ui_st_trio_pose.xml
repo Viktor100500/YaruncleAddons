@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="ui_mcm_menu_trio_pose">
+        <text>! YaruncleAddons</text>
+    </string>
+    <string id="ui_mcm_trio_pose_keybind">
+        <text>Клавиша поз</text>
+    </string>
+    <string id="ui_mcm_trio_pose_keybind_desc">
+        <text>Нажмите или удерживайте клавишу, чтобы открыть круг. «Сидя» и «Стоя» выбирают случайную позу. В «Упражнениях» выберите движение для повтора. Для выхода выберите «Завершить позу». Esc и ПКМ закрывают круг. Только в кооперативе.</text>
+    </string>
+    <string id="st_trio_pose_no_session">
+        <text>Сидеть можно только в кооперативной сессии.</text>
+    </string>
+    <string id="st_trio_pose_wounded">
+        <text>В состоянии ранения сесть нельзя.</text>
+    </string>
+    <string id="st_trio_pose_dead">
+        <text>Сейчас сесть нельзя.</text>
+    </string>
+    <string id="st_trio_pose_vehicle">
+        <text>В транспорте сесть нельзя.</text>
+    </string>
+    <string id="st_trio_pose_busy">
+        <text>Сначала закончите разговор.</text>
+    </string>
+    <string id="st_trio_pose_moving">
+        <text>Остановитесь, чтобы сесть.</text>
+    </string>
+    <string id="st_trio_pose_no_motion">
+        <text>Анимация сидения недоступна.</text>
+    </string>
+    <string id="trio_pose_cat_sit">
+        <text>На корточках</text>
+    </string>
+    <string id="trio_pose_cat_sit_knee">
+        <text>Поджав ногу</text>
+    </string>
+    <string id="trio_pose_cat_sit_ass">
+        <text>Подняв колени</text>
+    </string>
+    <string id="trio_pose_cat_standing">
+        <text>Стоя</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_0">
+        <text>Спокойно</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_1">
+        <text>Выпрямляться</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_2">
+        <text>Наклоняться</text>
+    </string>
+    <string id="trio_pose_name_sit_0_idle_3">
+        <text>Долгая пауза</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_0">
+        <text>Спокойно</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_1">
+        <text>Шевелиться</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_2">
+        <text>Отклоняться</text>
+    </string>
+    <string id="trio_pose_name_sit_1_idle_3">
+        <text>Пауза</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_0">
+        <text>Спокойно</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_1">
+        <text>Шевелиться</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_2">
+        <text>Покачиваться</text>
+    </string>
+    <string id="trio_pose_name_sit_2_idle_3">
+        <text>Пауза</text>
+    </string>
+    <string id="trio_pose_name_idle_0_idle_2">
+        <text>Переминаться</text>
+    </string>
+    <string id="trio_pose_name_idle_0_idle_4">
+        <text>Ожидать</text>
+    </string>
+    <string id="trio_pose_name_drunk_idle_0">
+        <text>Пошатываться</text>
+    </string>
+    <string id="trio_pose_cat_rest">
+        <text>Отдыхать</text>
+    </string>
+    <string id="trio_pose_name_drink_idle_9">
+        <text>Расслабиться</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_0">
+        <text>Лечь на бок</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_2">
+        <text>Дремать сидя</text>
+    </string>
+    <string id="trio_pose_name_sleep_idle_3">
+        <text>Клевать носом</text>
+    </string>
+    <string id="trio_pose_wheel_title">
+        <text>Выберите позу</text>
+    </string>
+    <string id="trio_pose_wheel_back">
+        <text>Назад</text>
+    </string>
+    <string id="trio_pose_wheel_cancel">
+        <text>Отмена</text>
+    </string>
+    <string id="trio_pose_wheel_help">
+        <text>Выберите режим или завершите позу. Esc / ПКМ — закрыть круг.</text>
+    </string>
+    <string id="trio_pose_wheel_unavailable">
+        <text>Сейчас принять эту позу нельзя.</text>
+    </string>
+    <string id="ui_mcm_trio_pose_face">
+        <text>Лицо без шлема</text>
+    </string>
+    <string id="ui_mcm_trio_pose_face_desc">
+        <text>Лицо персонажа, когда шлем снят.</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_auto">
+        <text>По группировке</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f00">
+        <text>Усатый 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f01">
+        <text>Коротко стриженный 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f03">
+        <text>Коротко стриженный 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f04">
+        <text>Усатый 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_f07">
+        <text>Коротко стриженный 3</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_camo">
+        <text>В камуфляжной краске</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_dolg">
+        <text>Долговец</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh1">
+        <text>Грех 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh6">
+        <text>Грех 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_greh8">
+        <text>Грех 3</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_hero">
+        <text>Седой</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_isg">
+        <text>С бородкой</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_max">
+        <text>Коротко стриженный 4</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_mono2">
+        <text>Монолит 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_mono3">
+        <text>Монолит 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_paint">
+        <text>С раскрашенным лицом</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_rngd1">
+        <text>Ренегат 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_rngd2">
+        <text>Ренегат 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army2">
+        <text>Военный 1</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army3">
+        <text>Военный 2</text>
+    </string>
+    <string id="ui_mcm_lst_trio_head_face_army4">
+        <text>Военный 3</text>
+    </string>
+    <string id="trio_head_face_auto">
+        <text>По группировке</text>
+    </string>
+    <string id="trio_head_face_f00">
+        <text>Усатый 1</text>
+    </string>
+    <string id="trio_head_face_f01">
+        <text>Коротко стриженный 1</text>
+    </string>
+    <string id="trio_head_face_f03">
+        <text>Коротко стриженный 2</text>
+    </string>
+    <string id="trio_head_face_f04">
+        <text>Усатый 2</text>
+    </string>
+    <string id="trio_head_face_f07">
+        <text>Коротко стриженный 3</text>
+    </string>
+    <string id="trio_head_face_camo">
+        <text>В камуфляжной краске</text>
+    </string>
+    <string id="trio_head_face_dolg">
+        <text>Долговец</text>
+    </string>
+    <string id="trio_head_face_greh1">
+        <text>Грех 1</text>
+    </string>
+    <string id="trio_head_face_greh6">
+        <text>Грех 2</text>
+    </string>
+    <string id="trio_head_face_greh8">
+        <text>Грех 3</text>
+    </string>
+    <string id="trio_head_face_hero">
+        <text>Седой</text>
+    </string>
+    <string id="trio_head_face_isg">
+        <text>С бородкой</text>
+    </string>
+    <string id="trio_head_face_max">
+        <text>Коротко стриженный 4</text>
+    </string>
+    <string id="trio_head_face_mono2">
+        <text>Монолит 1</text>
+    </string>
+    <string id="trio_head_face_mono3">
+        <text>Монолит 2</text>
+    </string>
+    <string id="trio_head_face_paint">
+        <text>С раскрашенным лицом</text>
+    </string>
+    <string id="trio_head_face_rngd1">
+        <text>Ренегат 1</text>
+    </string>
+    <string id="trio_head_face_rngd2">
+        <text>Ренегат 2</text>
+    </string>
+    <string id="trio_head_face_army2">
+        <text>Военный 1</text>
+    </string>
+    <string id="trio_head_face_army3">
+        <text>Военный 2</text>
+    </string>
+    <string id="trio_head_face_army4">
+        <text>Военный 3</text>
+    </string>
+    <string id="trio_pose_wheel_exit">
+        <text>Завершить позу</text>
+    </string>
+    <string id="trio_pose_wheel_sit"><text>Сидя</text></string>
+    <string id="trio_pose_wheel_stand"><text>Стоя</text></string>
+    <string id="ui_mcm_trio_pose_voice_key">
+        <text>Клавиша круга реплик</text>
+    </string>
+    <string id="ui_mcm_trio_pose_voice_key_desc">
+        <text>Открывает круг реплик стоя и сидя; повторное нажатие отменяет выбор. По умолчанию C. Здесь можно переназначить клавишу. Недоступно в других окнах.</text>
+    </string>
+<string id="trio_pose_name_otzimani_2_idle"><text>Отжимания на месте</text></string>
+<string id="trio_pose_name_otzhim"><text>Отжимания вперёд</text></string>
+<string id="trio_pose_name_drink_idle_8"><text>Вытянуть ноги</text></string>
+<string id="trio_pose_cat_exercise"><text>Упражнения</text></string>
+<string id="trio_pose_name_cut_scene_idle_0"><text>Скрестить руки</text></string>
+<string id="trio_pose_name_prisyad"><text>Приседания</text></string>
+</string_table>

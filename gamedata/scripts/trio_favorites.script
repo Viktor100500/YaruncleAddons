@@ -1,0 +1,87 @@
+-- Exact section keys: has(section) -> bool; toggle(section) -> new bool.
+-- SortingPlus owns sorting, junk exclusion, Put All and the peer save keys.
+-- Keep the private set only for old saves and installations without SortingPlus.
+local legacy, loaded = {}, false
+local function sorting()
+    local sp = zzz_rax_sortingplus_mcm
+    if sp and sp.is_favorite and sp.set_favorite then return sp end
+end
+local function valid(sec)
+    return type(sec) == 'string' and sec ~= '' and not sec:find('[%s%c]')
+        and ini_sys:section_exist(sec)
+end
+local function refresh(sec)
+    if trio_favorites_ui then trio_favorites_ui.refresh(sec) end
+end
+function has(sec)
+    if type(sec) ~= 'string' then return false end
+    local sp = sorting()
+    if sp then return sp.is_favorite(sec) end
+    return legacy[sec] == true
+end
+function toggle(sec)
+    if not valid(sec) then return false end
+    local sp = sorting()
+    if sp then
+        sp.set_favorite(sec, not sp.is_favorite(sec))
+    else
+        legacy[sec] = not has(sec) or nil
+        refresh(sec)
+    end
+    return has(sec)
+end
+function save_state(data)
+    if sorting() and not next(legacy) then
+        data.trio_favorites_v1 = nil
+        return
+    end
+    local copy = {}
+    for sec in pairs(legacy) do copy[sec] = true end
+    data.trio_favorites_v1 = copy
+end
+function load_state(data)
+    legacy = {}
+    for sec, value in pairs(type(data.trio_favorites_v1) == 'table' and data.trio_favorites_v1 or {}) do
+        if value == true and valid(sec) then legacy[sec] = true end
+    end
+    loaded = sorting() ~= nil
+    if not loaded then refresh() end
+end
+-- Wait until both load_state callbacks have run. SortingPlus replaces its
+-- tables on load, so importing into them inside our callback would race it.
+local function ready()
+    local sp = sorting()
+    if sp and loaded then
+        for sec in pairs(legacy) do
+            if not sp.is_favorite(sec) and not (sp.is_junk and sp.is_junk(sec)) then
+                sp.set_favorite(sec, true)
+            end
+        end
+        legacy, loaded = {}, false
+        refresh()
+    end
+    trio_favorites_ui.install()
+end
+local function follow(sp, name)
+    local set = sp[name]
+    if not set then return end
+    sp[name] = function(sec, value)
+        local was = sp.is_favorite(sec)
+        local result = set(sec, value)
+        if sp.is_favorite(sec) ~= was then refresh(sec) end
+        return result
+    end
+end
+function on_game_start()
+    local sp = sorting()
+    if sp then
+        -- Menus, shortcuts and the junk action all write through these APIs.
+        follow(sp, 'set_favorite')
+        follow(sp, 'set_junk')
+    end
+    RegisterScriptCallback('save_state', save_state)
+    RegisterScriptCallback('load_state', load_state)
+    -- Run after all GAMMA on_game_start replacements, before opening an UI.
+    RegisterScriptCallback('actor_on_first_update', ready)
+    RegisterScriptCallback('GUI_on_show', ready)
+end

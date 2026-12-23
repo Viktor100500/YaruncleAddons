@@ -1,0 +1,569 @@
+-- Model axes are local to HF (metres). The chair faces +X. Keep the physical
+-- actor in front of its solid seat, with the NPC's pelvis 0.569 m behind it.
+models = {
+ placeable_chair = {
+  kind = "chair", offset = {x=0.39, y=0.01, z=-0.016}, yaw = math.pi/2,
+  icon = "ui_efp_prop_chair"
+ },
+ placeable_bed_1 = {
+  kind = "bed", offset = {x=-0.09, y=0.12, z=-0.10}, yaw = 0,
+  icon = "ui_efp_prop_bed1"
+ },
+ placeable_fchair = {
+  kind = "chair", offset = {x=0.001, y=-0.02, z=-0.57}, yaw = math.pi,
+  icon = "ui_decor_fchair"
+ },
+ placeable_stool = {
+  kind = "chair", offset = {x=0.569, y=0.01, z=-0.02}, yaw = math.pi/2,
+  icon = "ui_decor_stool"
+ },
+ child_bench = {
+  kind = "chair", offset = {x=0, y=0.02, z=0.569}, yaw = 0, native = true, world = true,
+  icon = "ui_efp_prop_chair"
+ },
+ placeable_bed_2 = {
+  kind = "bed", offset = {x=-0.09, y=0.61, z=-0.10}, yaw = 0,
+  icon = "ui_efp_prop_bed2"
+ },
+ placeable_bed_3 = {
+  kind = "bed", offset = {x=-0.16, y=0.73, z=-0.07}, yaw = 0,
+  icon = "ui_efp_prop_bed3"
+ },
+ ph_sleepbag = {
+  -- Visual direction: head at the light open lining, boots at the closed camo end.
+  -- Rotate around the prop centre; mirror the original root offset on both axes.
+  kind = "bed", offset = {x=0.09, y=0.12, z=0.10}, yaw = math.pi, native = true,
+  icon = "ui_efp_prop_bed1"
+ }
+}
+function transform(p,y,q)
+ return {x=p.x+q.x*math.cos(y)-q.z*math.sin(y),y=p.y+q.y,z=p.z+q.x*math.sin(y)+q.z*math.cos(y)}
+end
+local function vec(p)
+ return vector():set(p.x, p.y, p.z)
+end
+local function distance(a, b)
+ return math.sqrt((a.x-b.x)^2 + (a.y-b.y)^2 + (a.z-b.z)^2)
+end
+-- Conservative ray bundle over an actor-sized corridor; includes dynamic objects.
+function clear(a,b,ignore)
+ if not ray_pick or not db or not db.actor or not a or not b then return false end
+ local dx,dy,dz=b.x-a.x,b.y-a.y,b.z-a.z
+ local n=math.sqrt(dx*dx+dy*dy+dz*dz)
+ if n<0.01 then return false end
+ for _,h in ipairs({0.15,0.55,1.0,1.8}) do
+  for _,s in ipairs({-0.25,0,0.25}) do
+   local ray=ray_pick()
+   ray:set_flags(15)
+   ray:set_ignore_object(db.actor)
+   if ignore then ray:set_ignore_object(ignore) end
+   ray:set_position(vec({x=a.x-dz/n*s,y=a.y+h,z=a.z+dx/n*s}))
+   ray:set_direction(vec({x=dx/n,y=dy/n,z=dz/n}))
+   ray:set_range(n)
+   if ray:query() then return false end
+  end
+ end
+ return true
+end
+-- Require floor beneath the actor footprint; never land over a drop or on another storey.
+function supported(position, furniture)
+ if not ray_pick or not db or not db.actor then return false end
+ for _,x in ipairs({-0.24, 0.24}) do
+  for _,z in ipairs({-0.24, 0.24}) do
+   local ray = ray_pick()
+   ray:set_flags(15)
+   ray:set_ignore_object(db.actor)
+   -- The mattress may itself support a raised resting point.
+   ray:set_position(vec({x=position.x+x, y=position.y+0.15, z=position.z+z}))
+   ray:set_direction(vec({x=0,y=-1,z=0}))
+   ray:set_range(0.40)
+   if not ray:query() then return false end
+  end
+ end
+ return true
+end
+-- The engine may wrap one game_object pointer in several Lua userdata. HF's
+-- binder holds one wrapper for its lifetime and clears it on net_destroy.
+local world_identities = {}
+function binding(obj)
+ if not obj then return end
+ local model = models[obj:section()]
+ if model and model.native then
+  local binder = obj.binded_object and obj:binded_object()
+  if binder then return binder end
+  if not model.world then return end
+  -- These native physics props need no new binder or save payload. A stable
+  -- runtime token is scoped to the current object's id, section and name;
+  -- placement/menu checks additionally verify its position and angle.
+  local name = obj.name and obj:name()
+  if not name then return end
+  local token = world_identities[obj:id()]
+  if not token or token.name~=name or token.section~=obj:section() then
+   token={name=name,section=obj:section()}
+   world_identities[obj:id()]=token
+  end
+  return token
+ end
+ if bind_hf_base and bind_hf_base.get_wrapper then return bind_hf_base.get_wrapper(obj:id()) end
+ return obj
+end
+function prepare(obj,kind)
+ local m=obj and models[obj:section()]
+ if not m or m.kind~=kind or not db or not db.actor then return nil,"model" end
+ local wrapper = binding(obj)
+ if not wrapper then return nil,"missing" end
+ local p,r = obj:position(),obj:angle()
+ local target=transform(p,r.x,m.offset)
+ local origin=db.actor:position()
+ -- Sit uses the selected model's anchor, from any side of the prop.
+ -- The sleep/lie and packing paths still have their original constraints.
+ if kind~="chair" then
+  if wrapper.is_frozen == false then return nil,"unfrozen" end
+  if math.abs(r.y)>0.05 or math.abs(r.z)>0.05 then return nil,"tilted" end
+  if math.abs(origin.y-target.y)>0.85 then return nil,"height" end
+  if distance(origin,target)>2 or distance(origin,p)>2 then return nil,"distance" end
+  if not supported(target,obj) or not supported(origin,obj) then return nil,"support" end
+ end
+ return {
+  id = obj:id(), section = obj:section(), object = obj, wrapper = wrapper, chair = kind=="chair",
+  position = vec(p), angle = vec(r), target = vec(target),
+  actor = db.actor, origin = vec(origin), heading = -device().cam_dir:getH(), pitch = -device().cam_dir:getP(),
+  yaw = m.yaw - r.x
+ }
+end
+function valid(p)
+ if not p or not level or not db then return false end
+ if p.actor~=nil and not rawequal(db.actor,p.actor) then return false end
+ local object = level.object_by_id(p.id)
+ if not object or object:section() ~= p.section or not rawequal(binding(object), p.wrapper) then
+  return false
+ end
+ if (not p.chair and p.wrapper.is_frozen == false) or distance(object:position(), p.position) >= 0.02
+  or distance(object:angle(), p.angle) >= 0.02 then
+  return false
+ end
+ if p.placed then
+  -- A small physics correction must not tear down a chair pose. A teleport
+  -- elsewhere still takes ownership away from this controller.
+  return db.actor and distance(db.actor:position(), p.action_target or p.target) < (p.chair and .8 or .12) or false
+ end
+ return true
+end
+function place(p)
+ if not valid(p) or not db or not db.actor then return false end
+ if p.chair then
+  p.origin=vec(db.actor:position())
+  db.actor:set_actor_position(p.target,true,false)
+  db.actor:set_actor_direction(p.yaw)
+  p.placed=true
+  return true
+ end
+ local origin = db.actor:position()
+ if distance(origin,p.origin) > 0.08 then return false end
+ if not supported(p.target,p.object) or not supported(p.origin,p.object) then return false end
+ db.actor:set_actor_position(p.target)
+ p.placed = true
+ -- ForceTransform may resolve an overlap by moving the actor elsewhere.
+ if not valid(p) then
+  leave(p)
+  return false
+ end
+ db.actor:set_actor_direction(p.yaw)
+ return true
+end
+function leave(p)
+ if not p or not db or not db.actor or not level or not rawequal(db.actor,p.actor)
+  or not db.actor:alive() or XrrPlayers():IsLocalWounded() or db.actor:get_attached_vehicle()
+  or bit.band(level.actor_moving_state(),0x1F80)~=0 then return false end
+ -- Resolve by id before using any object pointer. A removed/replaced/moved prop
+ -- must not be ignored by the exit collision query.
+ local object = level.object_by_id(p.id)
+ local same = object and object:section() == p.section and rawequal(binding(object), p.wrapper)
+ if same then
+  same = distance(object:position(), p.position) < 0.02
+   and distance(object:angle(), p.angle) < 0.02
+ end
+ local ignore = same and object or nil
+ if not supported(p.origin, ignore) then return false end
+ if not clear(db.actor:position(), p.origin, ignore) then return false end
+ db.actor:set_actor_position(p.origin)
+ db.actor:set_actor_direction(p.heading, p.pitch)
+ p.placed = false
+ return true
+end
+-- The smart-cover idle has root Z=-.500. The paired NPC chair actions
+-- have root Z=0. Compensate along the seat's forward axis, keeping both
+-- feet, the pelvis and the camera at the same height throughout.
+local action_seats = {placeable_chair=true, placeable_stool=true, child_bench=true}
+local function anchor(m,back)
+ return {x=m.offset.x-back*math.sin(m.yaw), y=m.offset.y,
+         z=m.offset.z-back*math.cos(m.yaw)}
+end
+
+-- A reservation or a player standing next to the chair is not a sitter.
+function seated_at(obj,actor)
+ local m=models[obj:section()]
+ if not m or m.kind~="chair" or not actor:alive() then return false end
+ local pos,h=obj:position(),obj:angle().x
+ local root=actor:position()
+ if distance(root,pos)>1.2 then return false end
+ if distance(root,transform(pos,h,m.offset))>.24
+  and (not action_seats[obj:section()] or distance(root,transform(pos,h,anchor(m,.5)))>.24) then return false end
+ local hip=actor:bone_position("bip01_pelvis")
+ if not hip then return false end
+ local centre=transform(pos,h,anchor(m,.569))
+ return math.abs(hip.y-centre.y-.619)<.22 and (hip.x-centre.x)^2+(hip.z-centre.z)^2<.28^2
+end
+function action_yaw(p)
+ if p and action_seats[p.section] then return p.yaw end
+end
+function action_plan(p)
+ if not p or not action_seats[p.section] or not p.placed or p.action_target or not valid(p) then return end
+ local q=transform(p.position,p.angle.x,anchor(models[p.section],.5))
+ return {target=vec(q),actor=p.actor}
+end
+function action_valid(p,a)
+ return a and rawequal(db.actor,a.actor) and valid(p)
+end
+function action_place(p,a)
+ if not action_valid(p,a) or p.action_target then return false end
+ p.action_target=a.target
+ db.actor:set_actor_position(a.target,true,false)
+ return true
+end
+function action_leave(p,a)
+ if not action_valid(p,a) or not db.actor:alive()
+  or XrrPlayers():IsLocalWounded() or db.actor:get_attached_vehicle()
+  or bit.band(level.actor_moving_state(),0x1F80)~=0 then return false end
+ db.actor:set_actor_position(p.target,true,false)
+ p.action_target=nil
+ return true
+end
+function request(obj)
+ local m=obj and models[obj:section()]
+ return m and trio_furniture_pose and trio_furniture_pose.request(obj,m.kind) or false
+end
+local function occupied(obj)
+ return trio_furniture_motion and trio_furniture_motion.occupied(obj) or false
+end
+local installed=false
+local native_wrappers = {}
+local function session()
+ return (type(XrrIsHosted)=="function" and XrrIsHosted())
+  or (type(XrrIsConnected)=="function" and XrrIsConnected())
+end
+local function native_wrapper(obj)
+ local model = obj and models[obj:section()]
+ if not model or not model.native or not session() then return end
+ local binder = binding(obj)
+ if not binder then return end
+ local wrapper = native_wrappers[obj:id()]
+ if not wrapper or not rawequal(wrapper.binder,binder) then
+  wrapper = {object=obj, binder=binder, is_frozen=true}
+  native_wrappers[obj:id()] = wrapper
+ end
+ return wrapper
+end
+local function snapshot(obj)
+ return obj and {id=obj:id(), section=obj:section(), wrapper=binding(obj),
+  position=vec(obj:position()), angle=vec(obj:angle())}
+end
+local function menu_target(menu)
+ local p = menu.trio_furniture_target
+ if not p then return end
+ local current = placeable_furniture.get_wrapper_at_crosshair()
+ local obj = current and current.object
+ if not obj or obj:id()~=p.id or obj:section()~=p.section
+  or not rawequal(binding(obj),p.wrapper) or not level.object_by_id(p.id)
+  or distance(obj:position(),p.position)>=.02 or distance(obj:angle(),p.angle)>=.02 then return end
+ return obj
+end
+local function redraw(menu)
+ menu:DrawOptions()
+ -- arm keeps the old hover index even after destroying its buttons. Initialise
+ -- the new widgets directly, including the single-option native bench menu.
+ menu.hovered_option_i=1
+ local option=menu.option_data[1]
+ if not option then
+  if menu.title then menu.title:SetText("") end
+  if menu.description then menu.description:SetText("") end
+  return
+ end
+ if menu.options and menu.options[1] then menu.options[1].hover_bg:Show(true) end
+ if menu.title and option.GetText then
+  local text=option:GetText()
+  menu.title:SetText(text.title or "")
+  menu.title:AdjustHeightToText()
+  if menu.description then
+   menu.description:SetText(text.description or "")
+   if menu.description.SetWndPos then
+    menu.description:SetWndPos(vector2():set(menu.description:GetWndPos().x,
+     menu.title:GetWndPos().y+menu.title:GetHeight()+8))
+   end
+  end
+ end
+end
+local function add_pose(menu,model)
+ if not menu.trio_furniture_option then
+  menu.trio_furniture_option=arm.OptionData("trio_furniture_pose",model.icon)
+  menu:RegisterCallback("trio_furniture_pose",function()
+   local obj=menu_target(menu)
+   if obj then request(obj) end
+  end)
+ end
+ local option=menu.trio_furniture_option
+ option:SetTexture(model.icon)
+ -- Recheck a chair at click time. A menu opened while a peer was seated
+ -- must remain usable as soon as that player gets up.
+ option:SetState(model.kind~="chair" and occupied(level.object_by_id(menu.trio_furniture_target.id))
+  and arm.States.DISABLED or arm.States.ENABLED)
+ option:SetText({title=game.translate_string(model.kind=="chair"
+  and "st_trio_furniture_sit" or "st_trio_furniture_lie")})
+ if not menu:GetOption(option.callback_id) then
+  menu:AddOption(option)
+  redraw(menu)
+ elseif menu.option_data[menu.hovered_option_i]
+  and menu.option_data[menu.hovered_option_i].callback_id==option.callback_id then
+  menu.title:SetText(option:GetText().title)
+  menu.title:AdjustHeightToText()
+ end
+end
+function on_game_start()
+ if installed or not placeable_furniture then return end
+ installed=true
+ local pickup=placeable_furniture.pickup_obj
+ if pickup then placeable_furniture.pickup_obj=function(obj,...)
+  if occupied(obj) then return false end
+  return pickup(obj,...)
+ end end
+ if xrr_use_intent and xrr_use_intent.dispatch then
+  local dispatch=xrr_use_intent.dispatch
+  local world_dispatch=_G.OnWorldUseIntent
+  local function guard(original)
+   return function(verb,id,...)
+    if verb=="hf:pickup" and occupied(level.object_by_id(id)) then return end
+    return original(verb,id,...)
+   end
+  end
+  xrr_use_intent.dispatch=guard(dispatch)
+  if type(world_dispatch)=="function" then _G.OnWorldUseIntent=guard(world_dispatch) end
+ end
+ if bind_hf_base and bind_hf_base.hf_binder_wrapper then
+  local base=bind_hf_base.hf_binder_wrapper
+  local freeze=base.set_frozen
+  base.set_frozen=function(self,state,...)
+   if occupied(self.object) then return false end
+   return freeze(self,state,...)
+  end
+ end
+ -- No binder is attached to native world props: their save format,
+ -- destruction and physics remain owned by the game.
+ if RegisterScriptCallback then
+  RegisterScriptCallback("actor_on_first_update",function() native_wrappers={}; world_identities={} end)
+  RegisterScriptCallback("actor_on_update",function()
+   for id,token in pairs(world_identities) do
+    local obj=level.object_by_id(id)
+    if not obj or obj:section()~=token.section or obj:name()~=token.name then
+     world_identities[id]=nil
+     native_wrappers[id]=nil
+    end
+   end
+  end)
+ end
+ local original_use=bind_physic_object and bind_physic_object.generic_physics_binder
+  and bind_physic_object.generic_physics_binder.use_callback
+ local function sleep(obj)
+  if occupied(obj) then return false end
+  local binder=binding(obj)
+  if not binder or not original_use then return false end
+  -- Call the unmodified physic handler: item_tent still owns the actual sleep.
+  return original_use(binder,obj,db.actor)
+ end
+ if original_use then
+  bind_physic_object.generic_physics_binder.use_callback=function(self,obj,who,...)
+   if self.object:section()=="ph_sleepbag" and session()
+    and placeable_furniture.get_state()==placeable_furniture.states.IDLE then return end
+   return original_use(self,obj,who,...)
+  end
+ end
+ local get_wrapper=placeable_furniture.get_wrapper_at_crosshair
+ placeable_furniture.get_wrapper_at_crosshair=function(...)
+  local wrapper=get_wrapper(...)
+  if wrapper then return wrapper end
+  local obj=placeable_furniture.get_obj_at_crosshair and placeable_furniture.get_obj_at_crosshair()
+  local native=native_wrapper(obj)
+  if native and obj:section()=="ph_sleepbag" then
+   native.use_callback_simple=function() return sleep(obj) end
+  elseif native then
+   native.use_callback_simple=function() end
+  end
+  return native
+ end
+ -- Native packing consumes the compression bag synchronously. Reserve the
+ -- exact sleeping bag before invoking that original path, including on a
+ -- client's very first observation of a saved or currently occupied bridge.
+ if item_tent and item_tent.use_compression_bag and item_tent.get_spawned_sleepbags then
+  local pack=item_tent.use_compression_bag
+  local pending
+  local function same_actor(s)
+   local actor=db.actor
+   if not actor or not actor.id or actor:id()~=s.actor_id then return false end
+   -- A binder is a Lua lifetime token shared by wrappers of the same actor.
+   -- Losing an initially present binder must not fall back to a reused id.
+   if s.actor_binder then
+    return actor.binded_object and rawequal(actor:binded_object(),s.actor_binder)
+   end
+   return rawequal(actor,s.actor)
+  end
+  local function in_inventory(actor,expected)
+   if not actor.iterate_inventory then return false end
+   local found=false
+   actor:iterate_inventory(function(_,item)
+    if item:id()~=expected.id then return false end
+    local owner=item:parent()
+    found=item:section()==expected.section and item:name()==expected.name
+     and owner and owner:id()==actor:id() or false
+    return true
+   end,nil)
+   return found
+  end
+  local function cancel_pack()
+   if pending and pending.token then trio_furniture_motion.release(pending.token) end
+   pending=nil
+  end
+  local function next_bag(s)
+   s.token=nil
+   while #s.candidates>0 do
+    local candidate=table.remove(s.candidates,1)
+    local obj=level.object_by_id(candidate.id)
+    if candidate.wrapper and valid(candidate) and item_tent.get_spawned_sleepbags()[candidate.id]==true
+     and obj:position():distance_to(db.actor:position())<s.dist and not occupied(obj) then
+     local token=trio_furniture_motion.acquire(obj)
+     if token then s.token=token; s.bag=candidate; s.id=candidate.id; s.deadline=time_global()+5000; return true end
+    end
+   end
+   return false
+  end
+  item_tent.use_compression_bag=function(obj,dist,...)
+   if not session() then return pack(obj,dist,...) end
+   if pending or not obj or not db.actor then return false end
+   local owner=obj:parent()
+   if obj:section()~="compression_bag" or not owner or owner:id()~=db.actor:id() then return false end
+   -- Keep values, never a consumable game_object pointer, across the host wait.
+   local s={compression={id=obj:id(),section=obj:section(),name=obj:name()},
+    actor=db.actor,actor_id=db.actor:id(),actor_binder=db.actor.binded_object and db.actor:binded_object(),dist=dist or 1.5,args={...},candidates={}}
+   for id,enabled in pairs(item_tent.get_spawned_sleepbags()) do
+    local bag=enabled and level.object_by_id(id)
+    if bag and bag:section()=="ph_sleepbag" and bag:position():distance_to(db.actor:position())<s.dist then
+     s.candidates[#s.candidates+1]=snapshot(bag)
+    end
+   end
+   if not next_bag(s) then return false end
+   pending=s
+   return true
+  end
+  RegisterScriptCallback("actor_on_update",function()
+   local s=pending
+   if not s then return end
+   local bag=level.object_by_id(s.id)
+   local compression=level.object_by_id(s.compression.id)
+   local owner=compression and compression:parent()
+   if not session() or not db.actor or not same_actor(s) or not db.actor:alive()
+    or db.actor:id()~=s.actor_id or not compression or compression:section()~=s.compression.section
+    or compression:name()~=s.compression.name or not owner or owner:id()~=s.actor_id
+    or not in_inventory(db.actor,s.compression) or not valid(s.bag)
+    or item_tent.get_spawned_sleepbags()[s.id]~=true
+    or not bag or bag:section()~="ph_sleepbag"
+    or bag:position():distance_to(db.actor:position())>=s.dist then cancel_pack(); return end
+   local granted=trio_furniture_motion.is_held(s.token)
+   if granted==false or time_global()>=s.deadline then
+    trio_furniture_motion.release(s.token)
+    if not next_bag(s) then pending=nil end
+    return
+   end
+   if not granted then return end
+   -- item_tent owns consumption and spawning. Expose only the granted bag to
+   -- its unchanged loop, preserving every other entry even if that call fails.
+   local bags=item_tent.get_spawned_sleepbags()
+   local hidden={}
+   for id,value in pairs(bags) do if id~=s.id then hidden[id]=value; bags[id]=nil end end
+   local ok,err=pcall(pack,compression,s.dist,unpack(s.args))
+   for id,value in pairs(hidden) do bags[id]=value end
+   cancel_pack()
+   if not ok then printf("[trio_furniture] packing failed: %s",tostring(err)) end
+  end)
+  RegisterScriptCallback("actor_on_first_update",cancel_pack)
+  RegisterScriptCallback("actor_on_net_destroy",cancel_pack)
+  RegisterScriptCallback("on_before_level_changing",cancel_pack)
+ end
+ local native_menu, hf_menu
+ local open=placeable_furniture.open_interact_gui
+ if open then placeable_furniture.open_interact_gui=function(wrapper,...)
+  local obj=wrapper and wrapper.object
+  local model=obj and models[obj:section()]
+  if model and model.native then
+   if not native_menu then
+    native_menu=arm.UIRadialMenu()
+    local option=arm.OptionData("trio_furniture_sleep", "ui_hud_icon_sleep")
+    option:SetText({title=game.translate_string("st_sleep")})
+    native_menu.trio_sleep_option=option
+    native_menu:RegisterCallback("trio_furniture_sleep",function()
+     local target=menu_target(native_menu)
+     if target and target:section()=="ph_sleepbag" then sleep(target) end
+    end)
+   end
+   if not rawequal(placeable_furniture.RadialGUI,native_menu) then hf_menu=placeable_furniture.RadialGUI end
+   placeable_furniture.RadialGUI=native_menu
+  elseif rawequal(placeable_furniture.RadialGUI,native_menu) and native_menu then
+   placeable_furniture.RadialGUI=hf_menu
+  end
+  return open(wrapper,...)
+ end end
+ if RegisterScriptCallback then
+  RegisterScriptCallback("actor_on_update",function()
+   local menu=placeable_furniture.RadialGUI
+   if menu and menu.trio_furniture_target and menu.IsShown and menu:IsShown()
+    and not menu_target(menu) then
+    menu.trio_furniture_target=nil
+    for i=#menu.option_data,1,-1 do
+     local id=menu.option_data[i].callback_id
+     if id=="trio_furniture_pose" or id=="trio_furniture_sleep" then table.remove(menu.option_data,i) end
+    end
+    redraw(menu)
+    if menu.Close then menu:Close() end
+   end
+  end)
+ end
+ local update=placeable_furniture.update_radial_gui
+ placeable_furniture.update_radial_gui=function(wrapper,...)
+  local obj=wrapper and wrapper.object
+  local model=obj and models[obj:section()]
+  local result
+  if not (model and model.native) then result=update(wrapper,...) end
+  local menu=placeable_furniture.RadialGUI
+  if not menu then return result end
+  menu.trio_furniture_target=model and snapshot(obj) or nil
+  if model then
+   if model.native then
+    local sleep_option=menu.trio_sleep_option
+    local existing=menu:GetOption("trio_furniture_sleep")
+    if obj:section()=="ph_sleepbag" and not existing then table.insert(menu.option_data,1,sleep_option)
+    elseif obj:section()~="ph_sleepbag" and existing then
+     for i=#menu.option_data,1,-1 do
+      if menu.option_data[i].callback_id=="trio_furniture_sleep" then table.remove(menu.option_data,i) end
+     end
+    end
+    if sleep_option then sleep_option:SetState(occupied(obj) and arm.States.DISABLED or arm.States.ENABLED) end
+   end
+   add_pose(menu,model)
+   if model.native then redraw(menu) end
+  elseif menu.trio_furniture_option and menu:GetOption("trio_furniture_pose") then
+   for i=#menu.option_data,1,-1 do
+    if menu.option_data[i].callback_id=="trio_furniture_pose" then table.remove(menu.option_data,i) end
+   end
+   menu.hovered_option_i=1
+   redraw(menu)
+  end
+  return result
+ end
+end

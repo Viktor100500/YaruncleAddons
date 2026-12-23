@@ -1,0 +1,104 @@
+--[[
+    YaruncleAddons: настройка голоса на общей странице MCM.
+    Значение хранится в ui_mcm под ключом "trio_voice/voice": "auto" (по группировке) или id голоса.
+    Ключи MCM Voiced Actor Refined (varefined/...) не затрагиваются.
+]]
+
+local AUTO = "auto"
+local MCM_KEY = "trio_voice/voice"
+
+local function tr(id)
+    if game and game.translate_string then
+        return game.translate_string(id)
+    end
+    return id
+end
+
+local function voices()
+    if trio_voice and trio_voice.list_voices then
+        local ok, list = pcall(trio_voice.list_voices)
+        if ok and type(list) == "table" then
+            return list
+        end
+    end
+    return {}
+end
+
+-- Сохранённый вариант не меняем. Оборудование учитывается при воспроизведении.
+function voice_label(v)
+    local label = v.label_key and tr(v.label_key)
+    if not label or label == v.label_key then
+        local key = "trio_voice_comm_" .. tostring(v.community)
+        local name = tr(key)
+        if name == key then name = tostring(v.community) end
+        label = name .. " " .. tr("trio_voice_label_voice") .. " " .. tostring(v.index)
+    end
+    if v.mask then label = label .. " " .. tr("trio_voice_label_mask") end
+    if v.requires_ru then label = label .. " " .. tr("trio_voice_label_original_ru") end
+    return label
+end
+
+-- Список для MCM (вызывается при построении страницы, поэтому всегда свежий): {id, подпись} с no_str.
+function get_content()
+    local res = { { AUTO, tr("trio_voice_voice_auto") } }
+    for _, v in ipairs(voices()) do
+        res[#res + 1] = { v.id, voice_label(v) }
+    end
+    return res
+end
+
+-- Нормализация: пусто, "auto" и неизвестный (удалённый) id означают "auto".
+function normalize(id)
+    if type(id) ~= "string" or id == "" or id == AUTO then
+        return AUTO
+    end
+    for _, v in ipairs(voices()) do
+        if v.id == id then
+            return id
+        end
+    end
+    return AUTO
+end
+
+-- The stored voice stays at its original key. The shared page uses curr/functor,
+-- so its display path (trio_pose/voice) is never a source of the selected voice.
+-- Do not call ui_mcm.get here: trio_voice no longer registers a separate tree.
+function get_voice()
+    local raw
+    if axr_main and axr_main.config then
+        raw = axr_main.config:r_value("mcm", MCM_KEY, 0, AUTO)
+    end
+    return normalize(raw)
+end
+
+-- MCM runs this only on Apply (including Apply after Restore defaults).
+function set_voice(value)
+    ui_mcm.set(MCM_KEY, normalize(value))
+end
+
+-- Long manual gas-mask/Russian labels use the free space after the short caption.
+-- Stock MCM supplies this hook; keep the existing right edge and every other row.
+function fit_voice_list(_, handlers)
+    local ctrl = handlers and handlers.ctrl
+    if not ctrl then return end
+    local pos = ctrl:GetWndPos()
+    local old_width, height = ctrl:GetWidth(), ctrl:GetHeight()
+    local width = old_width * 1.55
+    ctrl:SetWndSize(vector2():set(width, height))
+    ctrl:SetWndPos(vector2():set(pos.x - (width - old_width), pos.y))
+end
+
+function get_option()
+    return {
+        id = "voice",
+        type = "list",
+        val = 0,
+        def = AUTO,
+        hint = "trio_voice_voice",
+        no_str = true,
+        content = { get_content },
+        curr = { get_voice },
+        functor = { set_voice },
+        ui_hook_functor = { fit_voice_list }
+    }
+end

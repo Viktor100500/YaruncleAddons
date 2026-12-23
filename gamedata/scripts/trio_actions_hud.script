@@ -1,0 +1,332 @@
+-- YaruncleAddons: passive pose/action HUD. No modal dialog or keyboard binds.
+-- Hold LMB, move onto an action, release to choose. Outside a button cancels.
+-- Fire ownership outlives the panel and, if held, the pose itself.
+local XML = 'trio_actions_panel.xml'
+local ICONS = { vodka='vodka', sausage='kolbasa', smoke='cigarettes', beer='beer', mineral='mineral_water',
+    guitar='guitar_a', bread='bread', energy='energy_drink', pda='device_pda_1' }
+HUD = nil
+local choosing = false
+local claimed = {}
+local signature = ''
+local cursor_x,cursor_y = 512,384
+local cached_id, cached_pose, browsing_rest
+local families = {"sit", "sit_knee", "sit_ass", "rest"}
+
+local function active_action()
+    return trio_pose and trio_pose.current_action_id and trio_pose.current_action_id()
+end
+
+local function current_pose()
+    local id = trio_pose and (active_action() or trio_pose.ground_idle and trio_pose.ground_idle())
+        and trio_pose.current_pose_id and trio_pose.current_pose_id() or nil
+    if id ~= cached_id then
+        cached_id = id
+        cached_pose = id and trio_pose_catalog and trio_pose_catalog.get(id) or nil
+    end
+    if cached_pose and cached_pose.category=="exercise" then return nil end
+    return cached_pose
+end
+
+local function tr(id) return game.translate_string(id) end
+local function v(x,y) return vector2():set(x,y) end
+
+-- Coordinates use the stock 1024x768 canvas with Haru's aspect correction.
+function geometry(count, width, height)
+    local ratio = (height / width) / 0.75
+    local cols = math.min(count, 4)
+    local rows = math.ceil(count / 4)
+    -- General and hover hints need the full text width even for a single action.
+    local w = (4 * 108 + 8) * ratio
+    local buttons_x = (1024 - (cols * 108 + 8) * ratio) / 2
+    local h = rows * 39 + 32
+    return { x=(1024-w)/2, y=746-h, w=w, h=h, ratio=ratio, cols=cols, buttons_x=buttons_x }
+end
+
+local function modal()
+    if type(_GUIs)=='table' and next(_GUIs) then return true end
+    if level and type(level.is_input_captured)=='function' and level.is_input_captured() then return true end
+    return db.actor:is_talking()
+end
+
+function selecting() return choosing end
+-- Logical HUD cursor only. No reads or warps of the OS/engine cursor.
+function cursor_position() return cursor_x,cursor_y end
+
+function available()
+    return db and db.actor and db.actor:alive() and trio_pose and
+        (active_action() or current_pose() or (trio_pose.actions_ready and trio_pose.actions_ready()))
+        and not modal() and main_hud_shown()
+end
+
+local function clear()
+    choosing = false
+    signature = ''
+    if HUD then
+        get_hud():RemoveDialogToRender(HUD.root)
+        HUD = nil
+    end
+    -- A cancelled gesture still owns its release.
+end
+
+local function icon_for(icon, id, ratio)
+    local section = ICONS[id]
+    if not (section and ini_sys:section_exist(section)) then
+        icon:Show(false)
+        return
+    end
+    icon:InitTexture(utils_xml.get_icons_texture(section))
+    icon:SetTextureRect(Frect():set(utils_xml.get_item_axis(section, nil, true)))
+    icon:SetStretchTexture(true)
+    local iw = SYS_GetParam(2,section,'inv_grid_width') or 1
+    local ih = SYS_GetParam(2,section,'inv_grid_height') or 1
+    local factor = math.min(22/iw, 22/ih)
+    icon:SetWndSize(v(iw*factor*ratio,ih*factor))
+    icon:SetWndPos(v((28-iw*factor)*ratio/2,(36-ih*factor)/2))
+end
+
+local function build(ids)
+    local xml = CScriptXmlInit()
+    xml:ParseFile(XML)
+    local g = geometry(#ids,device().width,device().height)
+    local root = CUIWindow()
+    root:SetWndRect(Frect():set(0,0,1024,768))
+    local panel = xml:InitStatic('panel',root)
+    panel:SetWndPos(v(g.x,g.y))
+    panel:SetWndSize(v(g.w,g.h))
+    local hint = xml:InitTextWnd('hint',panel)
+    hint:SetWndSize(v(g.w-8*g.ratio,24))
+    hint:SetWndPos(v(4*g.ratio,2))
+    hint:SetText(tr('st_trio_actions_hint'))
+    local buttons = {}
+    for i,id in ipairs(ids) do
+        local row = math.floor((i-1)/g.cols)
+        local in_row = math.min(g.cols, #ids - row*g.cols)
+        local x = g.buttons_x + (6 + (g.cols-in_row)*54 + ((i-1)%g.cols)*108)*g.ratio
+        local y = g.y + 26 + row*39
+        local button = xml:InitStatic('button',root)
+        button:SetWndPos(v(x,y))
+        button:SetWndSize(v(104*g.ratio,36))
+        local icon = xml:InitStatic('icon',button)
+        icon_for(icon,id,g.ratio)
+        local label = xml:InitTextWnd('label',button)
+        label:SetWndPos(v(28*g.ratio,0))
+        label:SetWndSize(v(74*g.ratio,36))
+        label:SetText(tr('st_trio_actions_'..id))
+        buttons[i] = { id=id, wnd=button, x=x, y=y, w=104*g.ratio, h=36 }
+    end
+    local cursor = xml:InitStatic('cursor',root)
+    cursor:SetWndSize(v(8*g.ratio,8))
+    cursor:Show(false)
+    HUD = {root=root, panel=panel, hint=hint, cursor=cursor, buttons=buttons, geometry=g}
+    get_hud():AddDialogToRender(root)
+end
+
+-- Side panels leave the actor and the normal camera view unobstructed. Sizes
+-- are logical 1024x768 units; the same aspect correction as the action strip.
+function mode_geometry(width, height)
+    local ratio = (height / width) / .75
+    return {ratio=ratio, w=250*ratio, left=24*ratio,
+        right=1024-274*ratio, bottom=722, y=734}
+end
+
+local function build_mode(ids, pose, category)
+    local xml = CScriptXmlInit()
+    xml:ParseFile(XML)
+    local root = CUIWindow()
+    root:SetWndRect(Frect():set(0,0,1024,768))
+    local g = mode_geometry(device().width,device().height)
+    local buttons, panels = {}, {}
+    local function panel(title, entries, x, bottom)
+        local h = 32 + math.max(1,#entries)*36
+        local y = bottom-h
+        local background = xml:InitStatic('panel',root)
+        background:SetWndPos(v(x,y)); background:SetWndSize(v(g.w,h))
+        local heading = xml:InitTextWnd('heading',background)
+        heading:SetWndPos(v(6*g.ratio,2)); heading:SetWndSize(v(g.w-12*g.ratio,26))
+        heading:SetText(tr(title))
+        panels[#panels+1] = {x=x,y=y,w=g.w,h=h,title=title}
+        if #entries==0 then
+            local empty = xml:InitTextWnd('label',background)
+            empty:SetWndPos(v(6*g.ratio,28)); empty:SetWndSize(v(g.w-12*g.ratio,32))
+            empty:SetText(tr('st_trio_actions_empty'))
+        end
+        for i,e in ipairs(entries) do
+            local bx,by,bw = x+6*g.ratio,y+28+(i-1)*36,g.w-12*g.ratio
+            local button = xml:InitStatic('button',root)
+            button:SetWndPos(v(bx,by)); button:SetWndSize(v(bw,32))
+            local label = xml:InitTextWnd('label',button)
+            label:SetWndPos(v(6*g.ratio,0)); label:SetWndSize(v(bw-12*g.ratio,32))
+            label:SetText((e.active and '> ' or '')..tr(e.label))
+            buttons[#buttons+1] = {id=e.id,wnd=button,x=bx,y=by,w=bw,h=32,
+                kind=e.kind,target=e.target,active=e.active,label=e.label}
+        end
+        return y
+    end
+    local standing = category=='standing'
+    local motions = {}
+    for _,p in ipairs(trio_pose_catalog.choices(category,pose.id)) do
+        motions[#motions+1]={id='pose:'..p.id,kind='pose',target=p.id,
+            label=p.label,active=p.id==pose.id}
+    end
+    local top = panel(standing and 'st_trio_actions_stance' or 'st_trio_actions_motion',motions,g.left,g.bottom)
+    if not standing then
+        local labels, groups = {}, {}
+        for _,c in ipairs(trio_pose_catalog.categories()) do labels[c.id]=c.label end
+        for _,cat in ipairs(families) do
+            local first = trio_pose_catalog.choices(cat,pose.id)[1]
+            if first then groups[#groups+1]={id='category:'..cat,kind='category',
+                target=first.id,label=labels[cat],active=cat==category} end
+        end
+        panel('st_trio_actions_position',groups,g.left,top-10)
+    end
+    local actions = {}
+    for _,id in ipairs(ids) do actions[#actions+1]={id=id,kind='action',target=id,label='st_trio_actions_'..id} end
+    panel('st_trio_actions_actions',actions,g.right,g.bottom)
+    local hint = xml:InitTextWnd('hint',root)
+    hint:SetWndPos(v((1024-440*g.ratio)/2,g.y)); hint:SetWndSize(v(440*g.ratio,24))
+    hint:SetText(tr('st_trio_actions_hint'))
+    local cursor = xml:InitStatic('cursor',root)
+    cursor:SetWndSize(v(8*g.ratio,8));cursor:Show(false)
+    HUD={root=root,hint=hint,cursor=cursor,buttons=buttons,panels=panels,geometry=g,mode=true,hover_id=false}
+    get_hud():AddDialogToRender(root)
+end
+
+function hovered()
+    if not HUD or not choosing then return nil end
+    for _,b in ipairs(HUD.buttons) do
+        if cursor_x>=b.x and cursor_x<b.x+b.w and cursor_y>=b.y and cursor_y<b.y+b.h then return b.id end
+    end
+end
+
+local function repaint()
+    if not HUD then return end
+    local active = active_action()
+    local id = active or hovered()
+    if HUD.hover_id~=id or HUD.active_id~=active then
+        for _,b in ipairs(HUD.buttons) do
+            b.wnd:InitTexture(b.id==id and 'ui_inGame2_big_inventory_button_h' or 'ui_inGame2_big_inventory_button_e')
+        end
+        local hint = 'st_trio_actions_hint'
+        for _,b in ipairs(HUD.buttons) do
+            if b.id==id then hint = (b.kind=='pose' or b.kind=='category')
+                and 'st_trio_actions_pose_hint' or ('st_trio_actions_tip_'..id); break end
+        end
+        HUD.hint:SetText(tr(active and ('st_trio_actions_'..active) or hint))
+        HUD.hover_id,HUD.active_id=id,active
+    end
+    HUD.cursor:Show(choosing)
+    if choosing then HUD.cursor:SetWndPos(v(cursor_x,cursor_y)) end
+end
+
+function update()
+    -- A modal window or lost focus can consume a physical release. Synthetic
+    -- engine events have no physical state and end via their release callback.
+    for key, physical in pairs(claimed) do
+        if physical and key_state(key)==0 then
+            claimed[key]=nil
+            if key==DIK_keys.MOUSE_1 then choosing=false end
+        end
+    end
+    if not available() then browsing_rest=nil;clear(); return end
+    local ids = trio_pose.action_ids(true)
+    if active_action() then choosing=false end
+    local pose = current_pose()
+    if #ids==0 and not pose then clear(); return end
+    if not pose or browsing_rest~=pose.id or active_action() then browsing_rest=nil end
+    local category=browsing_rest and 'rest' or pose and pose.category
+    local sig = table.concat(ids,'|')..':'..(pose and pose.id or '')..':'..(category or '')..':'..device().width..':'..device().height
+    if sig~=signature then
+        clear()
+        if pose then build_mode(ids,pose,category) else build(ids) end
+        signature = sig
+    end
+    repaint()
+end
+
+local function posed()
+    return trio_pose and trio_pose.is_posed and trio_pose.is_posed()
+end
+
+local function fire_bind(bind)
+    return key_bindings and bind==key_bindings.kWPN_FIRE
+end
+
+-- The level dispatches key callbacks before modal dialogs. Leave dialog
+-- clicks alone; the actor's separate fire callback is the last line of defence.
+function on_before_key_press(key, bind, disabled, flags)
+    if claimed[key]~=nil then flags.ret_value=false; return end
+    local left = key==DIK_keys.MOUSE_1
+    if not left and not fire_bind(bind) then return end
+    if disabled or not (db and db.actor) or modal() then return end
+    local panel = left and available()
+    if not panel and not (posed() and fire_bind(bind)) then return end
+    local start = panel and not active_action() and flags.ret_value~=false
+    flags.ret_value=false
+    claimed[key]=key_state and key_state(key)~=0 or false
+    if not start then return end
+    update()
+    if not HUD then return end
+    choosing = true
+    -- Start on the hint, never on a button: an ordinary click cannot select.
+    cursor_x,cursor_y = 512,HUD.geometry.y+12
+    repaint()
+end
+
+function on_before_key_hold(key, bind, disabled, flags)
+    if claimed[key]~=nil or (fire_bind(bind) and posed() and not modal()) then flags.ret_value=false end
+end
+
+function on_before_key_release(key, bind, disabled, flags)
+    if claimed[key]==nil then return end
+    claimed[key]=nil
+    flags.ret_value = false
+    if key~=DIK_keys.MOUSE_1 then return end
+    local id = not disabled and not active_action() and available() and hovered()
+    choosing = false
+    if id then
+        for _,b in ipairs(HUD.buttons) do
+            if b.id==id then
+                if b.id=='category:rest' and not b.active then
+                    -- Choose a rest before moving. Visiting this panel must not
+                    -- take the actor through the first lounge as an extra step.
+                    browsing_rest=trio_pose.current_pose_id()
+                elseif b.kind=='pose' or b.kind=='category' then
+                    local back=browsing_rest and b.id=='category:'..cached_pose.category
+                    browsing_rest=nil
+                    -- An active family or motion is a no-op, not a restart.
+                    if not b.active and not back then trio_pose.select_pose(b.target) end
+                else trio_pose.play_action(id) end
+                break
+            end
+        end
+    end
+    update()
+end
+
+function on_before_mouse_move(dx,dy,disabled,flags)
+    if not choosing then return end
+    if disabled or not available() then clear(); return end
+    cursor_x = math.max(0,math.min(1023,cursor_x+dx*1024/device().width))
+    cursor_y = math.max(0,math.min(767,cursor_y+dy*768/device().height))
+    flags.ret_value = true -- Level_input.cpp returns before camera/world mouse move.
+    repaint()
+end
+
+function on_before_fire(flags)
+    if posed() or next(claimed) then flags.ret_value=false end
+end
+
+function on_gui_show() browsing_rest=nil;clear() end
+function on_destroy() clear(); claimed={}; cached_id,cached_pose,browsing_rest=nil,nil,nil end
+
+function on_game_start()
+    RegisterScriptCallback('actor_on_update',update)
+    RegisterScriptCallback('on_before_key_press',on_before_key_press)
+    RegisterScriptCallback('on_before_key_hold',on_before_key_hold)
+    RegisterScriptCallback('on_before_key_release',on_before_key_release)
+    RegisterScriptCallback('actor_on_weapon_before_fire',on_before_fire)
+    RegisterScriptCallback('on_before_mouse_move',on_before_mouse_move)
+    RegisterScriptCallback('GUI_on_show',on_gui_show)
+    RegisterScriptCallback('actor_on_net_destroy',on_destroy)
+    RegisterScriptCallback('actor_on_before_death',on_gui_show)
+end

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+    <!-- Use GAMMA's installed SortingPlus texture, never a copy of the asset. -->
+    <star x="0" y="0" width="13" height="13" stretch="1">
+        <texture>ui\sortingplus\icon-favourite</texture>
+    </star>
+</w>

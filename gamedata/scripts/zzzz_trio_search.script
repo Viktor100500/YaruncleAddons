@@ -1,0 +1,220 @@
+-- Install after GAMMA's inventory extensions, before InitCallbacks takes
+-- references to the bulk actions. No stock script or transport is replaced.
+local function enabled(inv)
+    local s = inv and inv._trio_search_ui
+    return s and s.enabled and (inv.mode == "inventory" or inv.mode == "loot" or inv.mode == "trade")
+end
+
+local function shift()
+    return key_state(DIK_keys.DIK_LSHIFT) ~= 0 or key_state(DIK_keys.DIK_RSHIFT) ~= 0
+end
+
+local function invalidate(inv,bag,active)
+    local cc = inv.CC[bag]
+    local touched = active or cc._trio_projected
+    cc._trio_projected = active
+    if not touched then return end
+    -- A held key must not pick up a new occupant of the old grid position.
+    if shift() then cc._trio_hold = true end
+    if inv.hover.bag == bag then
+        inv.hover.bag, inv.hover.idx = false, false
+        inv:UnHighlight_All()
+    end
+    local picker = inv.CC.picker
+    if picker and picker.parent.bag == bag then inv:Picker_Toggle(nil,nil,nil,true) end
+end
+
+local function changed(inv,bag)
+    local a,b,actor_active,npc_active = trio_search_lists.counts(inv)
+    local actor = inv.mode == "trade" and "actor_trade_bag" or "actor_bag"
+    local npc = inv.mode == "trade" and "npc_trade_bag" or "npc_bag"
+    if trio_search_lists.pending(inv,actor) then a = nil end
+    if trio_search_lists.pending(inv,npc) then b = nil end
+    trio_search_ui.counts(inv,a,b,actor_active,npc_active)
+    if not bag or bag == actor then invalidate(inv,actor,actor_active) end
+    if inv.mode ~= "inventory" and (not bag or bag == npc) then invalidate(inv,npc,npc_active) end
+end
+
+local function filter(inv,bag,query,weighted)
+    if trio_search_lists.change(inv,bag,query,weighted) then changed(inv,bag) end
+end
+
+local function guard_bag(inv,cc)
+    if not cc then return end
+    trio_search_lists.install_scroll(cc)
+    -- Fast Transfer restores its own class method after each move. Keep the
+    -- guard local to the visible bags and call the current hook (including 01).
+    cc.On_Hover = function(self,idx)
+        if enabled(inv) and idx and shift() then
+            if trio_search_ui.focused(inv) then inv._trio_hold = true end
+            local cell = self.cell[idx]
+            local obj = cell and cell.ID and self:GetObj(idx)
+            if inv._trio_hold or self._trio_hold or trio_search_lists.pending(inv,self.ID) or not obj
+                or self.indx_id[obj:id()] ~= idx or cell.ID ~= obj:id()
+                or not cell:IsShown() or not cell:IsCursorOverWindow()
+                or not inv:ValidOwner(obj,self.ID:sub(1,5) == "actor") then
+                return ish_fast_transfer.Base_On_Hover(self,false)
+            end
+        end
+        return utils_ui.UICellContainer.On_Hover(self,idx)
+    end
+end
+
+local function close(inv)
+    if not inv or not inv._trio_search_ui or not inv._trio_search_ui.enabled then return end
+    trio_search_ui.close(inv)
+    trio_search_lists.reset(inv)
+    inv._trio_hold = false
+    for _, name in ipairs({"actor_bag","npc_bag","actor_trade_bag","npc_trade_bag"}) do
+        local cc = inv.CC[name]
+        if cc then cc._trio_hold, cc._trio_projected = false, false end
+    end
+end
+
+local function wrap_bags(class,name,full_reset,bulk)
+    local previous = class[name]
+    if not previous then return end
+    local bag = name == "LMode_ResetNPCInventory" and "npc_bag" or nil
+    class[name] = function(self,...)
+        if not enabled(self) or self._trio_native then return previous(self,...) end
+        if name == "LMode_ResetInventories" and ... then return previous(self,...) end -- empty first pass
+        if bulk and (trio_search_lists.pending(self) or trio_search_ui.focused(self)) then return end
+        self._trio_native = true
+        if not full_reset then trio_search_lists.before_native(self) end
+        previous(self,...)
+        self._trio_native = false
+        trio_search_lists.after_native(self,bag)
+        changed(self,bag)
+    end
+end
+
+-- The physical 6 is show_detector in GAMMA. Resolve the existing tab before
+-- level_input/global detector callbacks can consume it; the edit keeps priority.
+local function category_six(inv,dik,action)
+    if dik ~= DIK_keys.DIK_6 or trio_search_ui.focused(inv)
+        or not inv.sort_btn or not inv.sort_btn[6] then return false end
+    if action == ui_events.WINDOW_KEY_PRESSED then
+        inv:On_Sort(6,true)
+        inv:On_Sort(6)
+    end
+    return true
+end
+
+local function input(name,action)
+    local previous = level_input[name]
+    level_input[name] = function(dik,bind,disabled)
+        local inv = ui_inventory.GUI
+        if not disabled and enabled(inv) and not inv._trio_bulk and inv:IsShown() and not Overlapped_UI() then
+            local s = inv._trio_search_ui
+            local captured = s.blocked[dik]
+            if trio_search_ui.block_key(inv,dik,action) then
+                -- Mouse actions reach the dialog via the engine before OnKeyboard.
+                if dik == DIK_keys.MOUSE_1 or dik == DIK_keys.MOUSE_2 or dik == DIK_keys.MOUSE_3 then
+                    if shift() then inv._trio_hold = true end
+                    return false
+                end
+                local modifier = dik == DIK_keys.DIK_LSHIFT or dik == DIK_keys.DIK_RSHIFT
+                    or dik == DIK_keys.DIK_LCONTROL or dik == DIK_keys.DIK_RCONTROL
+                if modifier and action == ui_events.WINDOW_KEY_RELEASED and not captured then
+                    -- The edit consumes the UI release. Drop GAMMA's expanded
+                    -- stats latch, but still deliver pre-focus modifier key-up.
+                    if dik == DIK_keys.DIK_LCONTROL and ui_inventory.show_full_stats then
+                        ui_inventory.show_full_stats = false
+                        if inv.item_info then inv.item_info:Update() end
+                    end
+                    return previous(dik,bind,disabled)
+                end
+                if action ~= "hold" then trio_search_ui.keyboard(inv,dik,action) end
+                return true
+            end
+            if category_six(inv,dik,action) then return true end
+        end
+        return previous(dik,bind,disabled)
+    end
+end
+
+function on_game_start()
+    local class = ui_inventory.UIInventory
+    local reset,update,keyboard,hide = class.Reset,class.Update,class.OnKeyboard,class.Close
+    class.Reset = function(self,...)
+        close(self)
+        reset(self,...)
+        if self.mode == "loot" or self.mode == "inventory" or self.mode == "trade" then
+            if not self._trio_search_ui then
+                trio_search_ui.init(self,filter)
+                guard_bag(self,self.CC.actor_bag)
+                guard_bag(self,self.CC.npc_bag)
+                guard_bag(self,self.CC.actor_trade_bag)
+                guard_bag(self,self.CC.npc_trade_bag)
+                guard_bag(self,self.CC.actor_trade)
+                guard_bag(self,self.CC.npc_trade)
+            end
+            trio_search_ui.reset(self,true)
+        end
+    end
+    class.Update = function(self,...)
+        if enabled(self) then
+            if not shift() then
+                self._trio_hold = false
+                for _, name in ipairs({"actor_bag","npc_bag","actor_trade_bag","npc_trade_bag"}) do
+                    if self.CC[name] then self.CC[name]._trio_hold = false end
+                end
+            end
+            trio_search_ui.update(self)
+        end
+        update(self,...)
+        if enabled(self) then
+            local actor = self.mode == "trade" and "actor_trade_bag" or "actor_bag"
+            local npc = self.mode == "trade" and "npc_trade_bag" or "npc_bag"
+            if trio_search_lists.settle(self,actor) then changed(self,actor) end
+            if self.mode ~= "inventory" and trio_search_lists.settle(self,npc) then changed(self,npc) end
+        end
+    end
+    class.OnKeyboard = function(self,dik,action)
+        if enabled(self) and self:IsShown() and not Overlapped_UI() then
+            if trio_search_ui.keyboard(self,dik,action) or category_six(self,dik,action) then return true end
+        end
+        return keyboard(self,dik,action)
+    end
+    class.Close = function(self,...)
+        close(self)
+        return hide(self,...)
+    end
+    RegisterScriptCallback("GUI_on_hide",function(name)
+        if name == "UIInventory" then close(ui_inventory.GUI) end
+    end)
+    wrap_bags(class,"IMode_ResetInventories",true)
+    wrap_bags(class,"LMode_ResetInventories",true)
+    wrap_bags(class,"IMode_RefreshInventories")
+    wrap_bags(class,"LMode_RefreshInventories")
+    wrap_bags(class,"LMode_ResetNPCInventory",true)
+    wrap_bags(class,"LMode_TakeAll",false,true)
+    wrap_bags(class,"LMode_PutAll",false,true)
+    wrap_bags(class,"TMode_ResetInventories",true)
+    wrap_bags(class,"TMode_RefreshInventories")
+    local sort,transfer = class.On_Sort,class.On_CC_Trasfer
+    if sort then
+        class.On_Sort = function(self,ii,ignore)
+            if not enabled(self) or self.mode ~= "trade" or self._trio_native or ignore then
+                return sort(self,ii,ignore)
+            end
+            self._trio_native = true
+            trio_search_lists.before_native(self)
+            sort(self,ii,ignore) -- native removes basket IDs AFTER ResetInventories
+            self._trio_native = false
+            trio_search_lists.after_native(self)
+            changed(self)
+        end
+    end
+    if transfer then
+        class.On_CC_Trasfer = function(self,from,to,...)
+            local result = transfer(self,from,to,...)
+            if enabled(self) then trio_search_lists.transferred(self,from,to) end
+            return result
+        end
+    end
+    -- level_input runs before on_before_key_*, actor callbacks and global binds.
+    input("on_key_press",ui_events.WINDOW_KEY_PRESSED)
+    input("on_key_release",ui_events.WINDOW_KEY_RELEASED)
+    input("on_key_hold","hold")
+end

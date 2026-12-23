@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+  <!-- Clean part of the same GAMMA frame: standalone has no native tabs.
+       Applied only by TrioServiceDialog, never by the physical workshop. -->
+  <standalone_header x="0" y="0" width="775" height="55" stretch="1">
+    <texture x="710" y="0" width="250" height="55">ui\items\ui_workshop</texture>
+  </standalone_header>
+  <panel x="0" y="0" width="775" height="669" />
+  <nav x="462" y="20" width="116" height="26">
+    <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_title</text>
+    <texture>ui_button_ordinary</texture>
+  </nav>
+  <categories>
+    <armor x="20" y="60" width="90" height="30">
+      <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_armor</text>
+      <texture>ui_button_ordinary</texture>
+    </armor>
+    <weapon x="112" y="60" width="95" height="30">
+      <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_weapon</text>
+      <texture>ui_button_ordinary</texture>
+    </weapon>
+    <weapon_parts x="209" y="60" width="171" height="30">
+      <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_weapon_parts</text>
+      <texture>ui_button_ordinary</texture>
+    </weapon_parts>
+    <armor_parts x="382" y="60" width="171" height="30">
+      <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_armor_parts</text>
+      <texture>ui_button_ordinary</texture>
+    </armor_parts>
+    <artifacts x="555" y="60" width="99" height="30">
+      <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_artifacts</text>
+      <texture>ui_button_ordinary</texture>
+    </artifacts>
+    <devices x="656" y="60" width="99" height="30">
+      <text complex_mode="1" r="190" g="190" b="190" font="letterica16" align="c" vert_align="c">st_trio_service_category_devices</text>
+      <texture>ui_button_ordinary</texture>
+    </devices>
+  </categories>
+  <filter>
+    <check x="541" y="94" width="35" height="23" stretch="1">
+      <texture>ui_inGame2_checkbox</texture>
+    </check>
+    <label x="578" y="94" width="177" height="23">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c">st_trio_service_hide_unavailable</text>
+    </label>
+  </filter>
+  <target>
+    <empty x="31" y="178" width="231" height="116">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </empty>
+    <grid_bg x="20" y="120" width="253" height="207" stretch="1">
+      <texture>ui_inGame2_workshop_upgrade_inv</texture>
+    </grid_bg>
+    <grid x="27" y="127" width="239" height="193" stretch="1">
+      </grid>
+    <well x="20" y="335" width="253" height="196" stretch="1">
+      <texture>ui_inGame2_workshop_big_item_menu</texture>
+    </well>
+    <heading x="20" y="94" width="253" height="24">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica18" align="c" vert_align="c">st_trio_service_target_heading</text>
+    </heading>
+    <name x="31" y="340" width="231" height="36">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </name>
+    <source x="26" y="490" width="241" height="32">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </source>
+    <stock x="31" y="471" width="231" height="18">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </stock>
+    <effect x="31" y="518" width="231" height="1">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </effect>
+    <reason x="26" y="517" width="241" height="14">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </reason>
+    <icon x="58" y="378" width="177" height="92" />
+  </target>
+  <tool>
+    <grid_bg x="286" y="120" width="247" height="155" stretch="1">
+      <texture>ui_inGame2_workshop_upgrade_inv</texture>
+    </grid_bg>
+    <grid x="293" y="127" width="233" height="141" stretch="1">
+      </grid>
+    <slot x="594" y="160" width="108" height="46" stretch="1">
+      <texture>ui_inGame2_workshop_item_window_clean</texture>
+    </slot>
+    <well x="541" y="120" width="214" height="187" stretch="1">
+      <texture>ui_inGame2_workshop_big_item_menu</texture>
+    </well>
+    <heading x="286" y="94" width="247" height="24">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica18" align="c" vert_align="c">st_trio_service_tool_heading</text>
+    </heading>
+    <name x="549" y="124" width="198" height="34">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </name>
+    <source x="545" y="207" width="206" height="32">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </source>
+    <stock x="549" y="239" width="198" height="17">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </stock>
+    <effect x="549" y="256" width="198" height="17">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </effect>
+    <reason x="545" y="273" width="206" height="32">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </reason>
+    <icon x="598" y="164" width="100" height="38" />
+  </tool>
+  <bonus>
+    <grid_bg x="286" y="341" width="247" height="155" stretch="1">
+      <texture>ui_inGame2_workshop_upgrade_inv</texture>
+    </grid_bg>
+    <grid x="293" y="348" width="233" height="141" stretch="1">
+      </grid>
+    <slot x="594" y="381" width="108" height="46" stretch="1">
+      <texture>ui_inGame2_workshop_item_window_clean</texture>
+    </slot>
+    <well x="541" y="341" width="214" height="190" stretch="1">
+      <texture>ui_inGame2_workshop_big_item_menu</texture>
+    </well>
+    <heading x="286" y="315" width="247" height="24">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica18" align="c" vert_align="c">st_trio_service_bonus_heading</text>
+    </heading>
+    <name x="549" y="345" width="198" height="34">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </name>
+    <source x="545" y="428" width="206" height="32">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </source>
+    <stock x="549" y="460" width="198" height="17">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </stock>
+    <effect x="549" y="477" width="198" height="17">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </effect>
+    <reason x="545" y="494" width="206" height="32">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+    </reason>
+    <icon x="598" y="385" width="100" height="38" />
+  </bonus>
+  <parts>
+    <well x="286" y="341" width="469" height="190" stretch="1">
+      <texture>ui_inGame2_workshop_upgrade_inv</texture>
+    </well>
+    <heading x="286" y="315" width="469" height="24">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica18" align="c" vert_align="c">st_trio_service_part_heading</text>
+    </heading>
+    <button x="293" y="346" width="455" height="29">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
+      <texture>ui_button_ordinary</texture>
+    </button>
+    <text x="337" y="350" width="407" height="22">
+      <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c" />
+    </text>
+    <icon x="297" y="348" width="32" height="25" />
+    <slot x="295" y="346" width="36" height="29" stretch="1">
+      <texture>ui_inGame2_workshop_item_window</texture>
+    </slot>
+  </parts>
+  <preview x="105" y="559" width="446" height="22">
+    <text complex_mode="1" r="190" g="195" b="187" font="letterica16" align="l" vert_align="c" />
+  </preview>
+  <hint x="105" y="543" width="608" height="16">
+    <text complex_mode="1" r="145" g="158" b="150" font="letterica16" align="l" vert_align="c" />
+  </hint>
+  <range x="470" y="647" width="243" height="16">
+    <text complex_mode="1" r="145" g="158" b="150" font="letterica16" align="r" vert_align="c" />
+  </range>
+  <confirm x="574" y="564" width="139" height="28">
+    <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c">st_trio_service_confirm</text>
+    <texture>ui_button_ordinary</texture>
+  </confirm>
+  <back x="574" y="608" width="139" height="28">
+    <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c">st_trio_service_back</text>
+    <texture>ui_button_ordinary</texture>
+  </back>
+  <bonus_badge>
+    <bg x="1" y="1" width="30" height="18" stretch="1"><texture a="235">ui_item_count_back</texture></bg>
+    <text x="3" y="1" width="28" height="18"><text font="letterica16" align="l" vert_align="c" r="255" g="240" b="170" /></text>
+  </bonus_badge>
+</w>

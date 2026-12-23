@@ -1,0 +1,359 @@
+local function tr(k) return game.translate_string("st_trio_craft_"..k) end
+local function percent(value)
+    local text=string.format("%.2f",value*100):gsub("0+$",""):gsub("%.$","")
+    return text.."%"
+end
+local function condition(label,item)
+    local value=item and item.cond
+    label:Show(value~=nil)
+    if value==nil then return end
+    label:Enable(false)
+    label:SetText(string.format("%.0f%%",value*100))
+    label:SetTextColor(utils_xml.get_color_con(value*100,true))
+end
+local function preview_text(w,p)
+    p=p or w._bench_plan
+    if not p or not w._bench_recipe then return "" end
+    local preview=trio_bench_craft_logic.preview(p,w._bench_recipe.sec)
+    if preview.mode=="unknown" or preview.mode=="standard" then return "" end
+    local text=ui_item.get_sec_name(w._bench_recipe.sec)..": "..tr("preview_"..preview.mode)
+    if preview.mode=="exact" then text=text.." "..percent(preview.condition)
+    elseif preview.mode=="random" then text=text.." "..preview.min.."-"..preview.max.."%" end
+    return text
+end
+local function choice(w,r)
+    -- Selection is one required unit: confirmation always replaces the ID.
+    return {r}
+end
+local function enable_native(w,value)
+    local s=w._bench_ui
+    if value then
+        for o,enabled in pairs(s.native_enabled or {}) do o:Enable(enabled) end
+        s.native_enabled=nil
+        return
+    end
+    s.native_enabled=s.native_enabled or {}
+    local function block(o)
+        if not o then return end
+        if s.native_enabled[o]==nil then s.native_enabled[o]=o:IsEnabled() end
+        o:Enable(false)
+    end
+    block(w.list_menu); block(w.btn_back); block(w.btn_craft)
+    for _,cc in pairs(w.CC) do block(cc.prof) end
+    for _,button in ipairs(s.hit) do block(button) end
+    -- Popups block clicks through to the workshop, but keep its header visible.
+    for _,name in ipairs({"btn_tab_state","btn_tab_repair","btn_tab_upgrade","btn_tab_craft","trio_button","trio_disassembly_nav"}) do block(w.owner[name]) end
+end
+-- Only the workshop's background tooltip is suppressed. Window-owned details
+-- and any tooltip created by the active window keep their normal lifecycle.
+function hide_background(w)
+    local hint=w.owner and w.owner.item_info
+    if hint then hint:Update(); hint:Show(false) end
+end
+-- A generic condition() result also exists on food and other stateless items.
+-- Follow the inventory's condition semantics, not the number of IDs in stock.
+function can_choose(w,n)
+    local component=w._bench_recipe and w._bench_recipe[n]
+    if not component then return false end
+    local sec=component[1]
+    if component[2]*(IsItem("ammo",sec) or 1)~=1 or IsItem("multiuse",sec) then return false end
+    if utils_item.is_degradable(nil,sec) or IsItem("artefact",sec) then return true end
+    local row=w._bench_plan and w._bench_plan.rows[n]
+    local obj=row and row.ids and row.ids[1] and level.object_by_id(row.ids[1])
+    return obj and obj:section()==sec and (IsWeapon(obj) or IsOutfit(obj) or IsHeadgear(obj)) or false
+end
+local tile_width,tile_height=72,74
+local function instances(w,s)
+    local xml=s.xml
+    s.panel=CUIScriptWnd()
+    xml:InitWindow("instances",0,s.panel); w:AttachChild(s.panel)
+    s.background=xml:InitStatic("instances:background",s.panel)
+    s.grid=xml:InitScrollView("instances:grid",s.panel)
+    s.panel:Show(false)
+    s.registered=0
+end
+local function cell(w,parent,index,item)
+    local s=w._bench_ui
+    local xml=s.xml
+    local tile=xml:Init3tButton("instances:tile",parent)
+    tile:SetWndPos(vector2():set(((index-1)%4)*tile_width,0))
+    local temp=xml:InitStatic("instances:icon",tile)
+    local icon=xml:InitStatic("instances:icon",tile)
+    temp:Show(false); temp:Enable(false); icon:Enable(false)
+    utils_xml.set_icon(item.sec,false,temp,icon)
+    condition(xml:InitTextWnd("instances:condition",tile),item)
+    local key="bench_instance_"..index
+    w:Register(tile,key)
+    -- Register by name once. The scroll view owns the replaceable row windows.
+    if index>s.registered then
+        w:AddCallback(key,ui_events.BUTTON_CLICKED,function() choose(w,index) end,w)
+        s.registered=index
+    end
+end
+local function favorites_api()
+    local f=trio_favorites
+    return f and type(f.has)=="function" and type(f.toggle)=="function" and f or nil
+end
+function ingredient_menu(w,n)
+    if w._bench_tx then return end
+    local component=w._bench_recipe and w._bench_recipe[n]
+    if not component then return end
+    hide_background(w)
+    local s=w._bench_ui
+    s.row,s.open,s.context_open=n,true,true
+    local f=favorites_api()
+    s.favorite:TextControl():SetText(tr(f and (f.has(component[1]) and "favorite_remove" or "favorite_add") or "favorite_unavailable"))
+    s.favorite:Enable(f~=nil)
+    local pos=w.itm_b[n]:GetWndPos()
+    s.menu:SetWndPos(vector2():set(math.min(pos.x,495),math.min(pos.y,485)))
+    s.menu:Show(true); enable_native(w,false)
+end
+function mouse2(w)
+    local s=w._bench_ui
+    if not s or s.open or w._bench_tx then return false end
+    for n,b in ipairs(s.hit) do
+        if b:IsShown() and b:IsCursorOverWindow() then ingredient_menu(w,n);return true end
+    end
+    return false
+end
+function init(w)
+    if w._bench_ui then return end
+    local xml=CScriptXmlInit(); xml:ParseFile("trio_bench_craft.xml")
+    local s={xml=xml,hit={},component={},conditions={}}; w._bench_ui=s
+    s.preview=xml:InitTextWnd("preview",w)
+    for n=1,4 do
+        local b=xml:Init3tButton("hit",w); s.hit[n]=b
+        b:SetWndPos(w.itm_b[n]:GetWndPos())
+        b:SetWndSize(vector2():set(w.itm_b[n]:GetWidth(),w.itm_b[n]:GetHeight()))
+        s.conditions[n]=xml:InitTextWnd("condition",b)
+        s.conditions[n]:Show(false)
+        w:Register(b,"bench_component_"..n)
+        local row=n
+        s.component[n]=function()
+            open(w,row,false)
+        end
+        w:AddCallback("bench_component_"..n,ui_events.BUTTON_CLICKED,s.component[n],w)
+        b:Show(false)
+    end
+    instances(w,s)
+    s.menu=CUIScriptWnd(); xml:InitWindow("ingredient_menu",0,s.menu); w:AttachChild(s.menu)
+    xml:InitStatic("ingredient_background",s.menu)
+    s.menu_breakdown=xml:Init3tButton("ingredient_breakdown",s.menu)
+    s.favorite=xml:Init3tButton("ingredient_favorite",s.menu)
+    for _,key in ipairs({"menu_breakdown","favorite"}) do w:Register(s[key],"bench_"..key) end
+    w:AddCallback("bench_menu_breakdown",ui_events.BUTTON_CLICKED,function() open(w,s.row,true) end,w)
+    w:AddCallback("bench_favorite",ui_events.BUTTON_CLICKED,function()
+        local f=favorites_api()
+        local component=w._bench_recipe and w._bench_recipe[s.row]
+        if f and component then f.toggle(component[1]); close(w) end
+    end,w)
+    s.menu:Show(false)
+end
+function spent_hint(w)
+    local names={}
+    for n=1,4 do
+        local sec=w._bench_reselect and w._bench_reselect[n]
+        if sec then names[#names+1]=ui_item.get_sec_name(sec) end
+    end
+    return tr("spent_detail").." "..table.concat(names,", ")
+end
+function paint(w)
+    local s=w._bench_ui
+    if not s then return end
+    local recipe=w._bench_recipe
+    for n,b in ipairs(s.hit) do b:Show(recipe and recipe[n]~=nil and w.itm_b[n]:IsShown() or false) end
+    for n,label in ipairs(s.conditions or {}) do
+        local row=w._bench_plan and w._bench_plan.rows[n]
+        local id=row and row.ids and #row.ids==1 and row.ids[1]
+        local cost=id and w._bench_plan.by_id[id]
+        local spent=w._bench_reselect and w._bench_reselect[n]
+        condition(label,not spent and cost and can_choose(w,n) and cost.item or nil)
+    end
+    s.name_colors=s.name_colors or {}
+    for n=1,4 do
+        local name=w.itm_name and w.itm_name[n]
+        local component=recipe and recipe[n]
+        if name then
+            local needed=component and w._bench_reselect and w._bench_reselect[n]
+            if needed then
+                if s.name_colors[n]==nil then s.name_colors[n]=name:GetTextColor() end
+                name:SetTextColor(GetARGB(255,235,195,100))
+            elseif s.name_colors[n] then name:SetTextColor(s.name_colors[n]);s.name_colors[n]=nil end
+            if component then name:SetText((needed and "[!] " or "")..ui_item.get_sec_name(component[1])) end
+        end
+    end
+    if w._bench_tx then s.preview:SetText(tr("pending")); return end
+    if w._bench_reason=="spent_selection" then s.preview:SetText(tr("spent_selection")); return end
+    local text=preview_text(w)
+    if w._bench_reason then
+        text=(text~="" and text.."\\n" or "")..tr(w._bench_reason)
+    end
+    s.preview:SetText(text)
+end
+function close(w,defer_enable)
+    local s=w._bench_ui
+    if not s then return end
+    if s.disassembly_open then return close_disassembly(w) end
+    s.panel:Show(false); if s.menu then s.menu:Show(false) end
+    s.open,s.context_open=false,false
+    hide_background(w)
+    if defer_enable then return end
+    s.dismiss_key=nil
+    enable_native(w,true)
+    w.btn_craft:Enable(w._bench_plan~=nil and not w._bench_plan.missing and not w._bench_reason and w.craft_allow_r and not w._bench_tx and not w._bench_done or false)
+end
+function open(w,n,disassemble)
+    if w._bench_tx then return end
+    if disassemble then return open_disassembly(w,n) end
+    local s=w._bench_ui
+    local recipe=w._bench_recipe
+    if n and (not recipe or not recipe[n]) then return end
+    if n and not can_choose(w,n) then return end
+    hide_background(w)
+    if s.menu then s.menu:Show(false) end
+    s.context_open=false
+    w._bench_inv=trio_bench_craft_logic.scan(w.stashId or w.owner.stashId)
+    local reserved={}
+    for other,pins in pairs(w._bench_pins or {}) do
+        if other~=n then for _,pin in ipairs(pins) do reserved[pin.id]=(reserved[pin.id] or 0)+1 end end
+    end
+    s.rows={}
+    for _,item in ipairs(trio_bench_craft_logic.candidates(w._bench_inv,recipe[n][1],recipe.sec)) do
+        if (item.uses or item.rounds or 1)>(reserved[item.id] or 0) then s.rows[#s.rows+1]=item end
+    end
+    if #s.rows==0 then return end
+    s.row,s.disassemble,s.open=n,false,true
+    local width=math.min(4,#s.rows)*tile_width+(#s.rows>12 and 22 or 0)
+    local height=math.min(3,math.ceil(#s.rows/4))*tile_height
+    local pos=w.itm_b[n]:GetWndPos()
+    s.panel:SetWndPos(vector2():set(math.max(0,pos.x-width-18),math.max(0,math.min(pos.y,540-height))))
+    s.panel:SetWndSize(vector2():set(width+12,height+12))
+    s.background:SetWndSize(vector2():set(width+12,height+12))
+    s.grid:Clear(); s.grid:SetWndSize(vector2():set(width,height))
+    local line
+    for i,item in ipairs(s.rows) do
+        if (i-1)%4==0 then
+            line=s.xml:InitStatic("instances:line",s.grid)
+            line:SetWndSize(vector2():set(math.min(4,#s.rows)*tile_width,tile_height))
+        end
+        cell(w,line,i,item)
+    end
+    s.grid:ScrollToBegin()
+    s.panel:Show(true); enable_native(w,false)
+end
+function choose(w,index)
+    local s=w._bench_ui
+    local r=s.rows and s.rows[index]
+    if not s.open or s.context_open or not r or s.disassemble or w._bench_tx or not can_choose(w,s.row) then return end
+    local keep=choice(w,r)
+    w._bench_pins[s.row]=keep
+    if w._bench_reselect then
+        for _,pin in ipairs(keep) do
+            if pin.id==r.id then w._bench_reselect[s.row]=nil;break end
+        end
+        if next(w._bench_reselect)==nil then w._bench_reselect,w._bench_reselect_key=nil,nil end
+    end
+    zzzzzzzzzz_trio_bench_craft.refresh(w)
+    close(w)
+end
+function reset(w)
+    if w._bench_ui then close(w); w._bench_ui.preview:SetText("") end
+    w._bench_pins,w._bench_plan,w._bench_recipe,w._bench_reason,w._bench_tx,w._bench_recheck={}
+end
+
+-- The physical workshop owns this page, so no recipe or visible craft tab is
+-- required. Keep the existing page and recipe alive underneath it.
+function refresh_disassembly(w,changed)
+    local s=w._bench_ui
+    if not s or not s.disassembly_open then return end
+    if changed then s.disassembly_changed=true end
+    local inv=trio_bench_craft_logic.scan(w.stashId or w.owner.stashId)
+    local recipe=w._bench_recipe
+    local sec=s.row and recipe and recipe[s.row] and recipe[s.row][1]
+    local rows=trio_bench_craft_logic.salvage(inv,sec)
+    if trio_nearby_equipped then
+        local filtered={}
+        for _,row in ipairs(rows) do
+            if trio_nearby_equipped.filter(w.owner,level.object_by_id(row.item.id)) then filtered[#filtered+1]=row end
+        end
+        rows=filtered
+    end
+    local context
+    if sec then
+        local count=0
+        for _,r in pairs(inv.items) do if r.sec==sec then count=count+(r.rounds or r.uses or 1) end end
+        context={recipe=ui_item.get_sec_name(recipe.sec),material=ui_item.get_sec_name(sec),missing=math.max(0,recipe[s.row][2]*(IsItem("ammo",sec) or 1)-count)}
+    end
+    s.disassembly:open(rows,context)
+end
+function open_disassembly(w,n)
+    local owner=w.owner
+    if owner.trio_standalone or w._bench_tx or owner.trio_tx
+        or (owner.trio_panel and owner.trio_panel.pending)
+        or (owner.dlg_repair and owner.dlg_repair._trio_native_tx)
+        or (owner.dlg_upgrade and owner.dlg_upgrade._trio_native_tx) then return end
+    local s=w._bench_ui
+    if n and not (w._bench_recipe and w._bench_recipe[n]) then return end
+    if not s.disassembly then attach_disassembly(owner) end
+    if not s.disassembly or s.disassembly_open then return end
+    close(w)
+    s.row,s.disassemble,s.open,s.disassembly_open=n,true,true,true
+    s.disassembly_changed=false
+    s.saved_pages={}
+    -- Show() also resets Enable() in X-Ray. Snapshot buttons before hiding
+    -- them, then restore their enabled state after showing the original page.
+    enable_native(w,false)
+    for _,page in pairs({owner.dlg_state,owner.dlg_repair,owner.dlg_upgrade,owner.dlg_craft,owner.trio_panel,owner.info_ico,
+        owner.btn_tab_state,owner.btn_tab_repair,owner.btn_tab_upgrade,owner.btn_tab_craft,
+        owner.trio_button,owner.trio_disassembly_nav}) do
+        s.saved_pages[page]=page:IsShown();page:Show(false)
+    end
+    if owner.cap_tab then owner.cap_tab:Show(false) end
+    hide_background(w)
+    refresh_disassembly(w)
+    if trio_nearby_equipped then trio_nearby_equipped.update(owner) end
+end
+function close_disassembly(w,discard)
+    local s=w._bench_ui
+    if not s or not s.disassembly_open then return end
+    s.disassembly:close()
+    s.open,s.disassembly_open,s.disassemble=false,false,false
+    local saved=s.saved_pages or {}
+    -- The owner's Close hides native pages itself. Don't leave its navigation
+    -- hidden on the next open when closing directly from disassembly.
+    for page,shown in pairs(saved) do page:Show(shown) end
+    s.saved_pages=nil
+    if w.owner.cap_tab then w.owner.cap_tab:Show(false) end
+    enable_native(w,true)
+    hide_background(w)
+    if not discard then
+        if s.disassembly_changed then
+            for _,page in pairs({w.owner.dlg_repair,w.owner.dlg_upgrade}) do
+                if saved[page] then page:Reset() end
+            end
+        end
+        zzzzzzzzzz_trio_bench_craft.refresh(w)
+        if w.owner.trio_active and w.owner.trio_panel then w.owner.trio_panel:refresh(false) end
+    end
+end
+function disassembly_error(w,reason)
+    local s=w._bench_ui
+    if s and s.disassembly_open then
+        s.disassembly:busy(false)
+        s.disassembly:error(reason and tr(reason) or '')
+    end
+end
+function attach_disassembly(owner)
+    if owner.trio_standalone or not owner.dlg_craft then return end
+    local w=owner.dlg_craft;local s=w._bench_ui
+    if s.disassembly then return end
+    s.disassembly=trio_bench_disassembly.create(owner,function(row)
+        zzzzzzzzzz_trio_bench_craft.disassemble(w,row)
+    end,function() if not w._bench_tx and not w._bench_recheck then close_disassembly(w) end end)
+    local xml=CScriptXmlInit();xml:ParseFile('trio_bench_disassembly.xml')
+    owner.trio_disassembly_nav=xml:Init3tButton('nav',owner.dialog)
+    owner:Register(owner.trio_disassembly_nav,'trio_disassembly_nav')
+    owner:AddCallback('trio_disassembly_nav',ui_events.BUTTON_CLICKED,function() open_disassembly(w) end,owner)
+    -- The stock caption at x581 overlaps the new navigation.
+    if owner.cap_tab then owner.cap_tab:Show(false) end
+end

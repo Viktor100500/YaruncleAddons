@@ -1,0 +1,378 @@
+-- Cosmetic NPC actions. No inventory, consumption or world objects.
+-- The caller owns pose/camera, play_cycle, repetition and peer announcements.
+-- Durations come from the active xrRazom OMF, frames / (30 fps * clip speed).
+local attachment_name = "trio_actions_prop"
+local active
+local last_stamp = 0
+
+-- Declared while scripts load, before consumers register their on_game_start.
+axr_main.callback_add("trio_guitar_start")
+local ids = {"vodka", "sausage", "bread", "energy", "guitar", "smoke", "pda"}
+local chair_ids = {"vodka", "sausage", "bread", "energy", "guitar", "beer", "mineral"}
+local stage_fields = {"clip", "duration", "clip_ms", "item", "sound", "loop", "delay", "continuation", "cycles", "blend"}
+local alternate={}
+local function select_phase(spec, index)
+    for _, key in ipairs(stage_fields) do spec[key] = spec.phases[index][key] end
+    spec.phase_index = index
+end
+local actions = {
+    vodka = {clip="item_4_attack_0", duration=3367, item="vodka", sound="actor\\drink_2"},
+    sausage = {clip="item_1_attack_0", duration=3367, item="kolbasa", sound="interface\\item_usage\\mfs_use_kolbasa", min_distance=1, max_distance=6},
+    bread = {clip="item_2_attack_0", duration=3367, item="bread", sound="interface\\item_usage\\mfs_use_kolbasa", min_distance=1, max_distance=6},
+    energy = {clip="item_5_attack_0", duration=3367, item="energy_drink", sound="interface\\item_usage\\drink_soda_use"},
+    guitar = {clip="guitar_0", duration=5367, clip_ms=5367, item="guitar_a", loop=true},
+    smoke = {clip="item_3_attack_0", duration=19167, item="sigaret_for_nps"},
+    pda = {clip="item_5_attack_1_0", duration=6767, item="pda_for_nps"},
+    beer = {clip="item_4_attack_0", duration=3367, item="beer", sound="actor\\drink_2"},
+    mineral = {clip="item_4_attack_0", duration=3367, item="mineral_water", sound="actor\\drink_2"},
+    harmonica = {clip="harmonica_0", clip_ms=6700, item="harmonica_a", loop=true},
+    radio = {item="hand_radio"},
+    laugh = {clip="smeh",duration=274/30*1000,item=""},
+    wave = {clip="hello_0_idle_0",duration=61/30*1000,item=""},
+    refuse = {clip="net_0_0",duration=61/30*1000,item=""},
+    face = {clip="stoya_nos",duration=304/30*1000,item=""},
+    roast_bread = {item="stick_bred"},
+    roast_sausage = {item="stick_kolbasa"},
+    roast_both = {item="stick_kolbasa_bred"},
+}
+
+-- state_mgr_animation_list_animpoint: only motions with a transition from
+-- animpoint_sit_normal. The chair guitar is held by the left hand.
+local chair_actions = {
+    vodka = {family="drink", item="vodka", sound=actions.vodka.sound},
+    sausage = {family="eat", item="kolbasa", sound=actions.sausage.sound, min_distance=1, max_distance=6},
+    bread = {family="eat", item="bread", sound=actions.bread.sound, min_distance=1, max_distance=6},
+    energy = {family="drink", item="energy_drink", sound=actions.energy.sound},
+    guitar = {family="guitar", item="guitar_b"},
+    beer = {family="drink", item="beer", sound=actions.vodka.sound},
+    mineral = {family="drink", item="mineral_water", sound=actions.vodka.sound},
+}
+
+function list(variant)
+    local result = {}
+    for i, id in ipairs(variant == "chair" and chair_ids or ids) do result[i] = id end
+    return result
+end
+
+local function phase(clip, frames, item, sound)
+    local ms=frames/30*1000
+    return {clip=clip, duration=ms, clip_ms=ms, item=item or "", sound=sound or "", loop=false}
+end
+
+-- Some models have a single animation for reaching back and returning
+-- with an item. Change the attachment at the hand's rearmost frame without
+-- replaying the beginning of that animation.
+local function reach(clip, frames, at, before, after)
+    local a,b=phase(clip,at,before),phase(clip,frames-at,after)
+    b.continuation=true
+    return a,b
+end
+
+local function food_phases(spec,seat)
+    local item=spec.item
+    local body=phase(spec.clip,101,item,spec.sound)
+    if spec.id=="sausage" then
+        if seat~=2 then return end
+        return {phase("item_1_draw_0",26),phase("item_1_draw_1",26,item),body,
+                phase("item_1_holster_0",26,item),phase("item_1_holster_1",36)}
+    end
+    if seat==1 then
+        return {phase("item_2_draw_0",41),phase("item_2_draw_1",61,item),body,
+                phase("item_2_holster_0",41,item),phase("item_2_holster_1",41)}
+    end
+    local a,b,c,d
+    if seat==0 then
+        a,b=reach("sit_0_item_1",101,58,nil,item)
+        c,d=reach("item_2_sit_0",91,29,item,nil)
+    else
+        a,b=reach("sit_2_item_2",101,45,nil,item)
+        c,d=reach("item_2_sit_2",81,44,item,nil)
+    end
+    return {a,b,body,c,d}
+end
+
+-- Both drink cycles and the NPC's roast_* states have matching endpoints
+-- with these six directed seat transitions. No inventory item is consumed.
+local function held_phases(spec,seat)
+    local item=spec.item
+    local a,b,c,d
+    if seat==0 then
+        a,b=reach("sit_0_item_4",101,29,nil,item)
+        c,d=reach("item_4_sit_0",121,46,item,nil)
+    elseif seat==1 then
+        a,b=reach("sit_1_item_4",101,34,nil,item)
+        c,d=reach("item_4_sit_1",101,43,item,nil)
+    else
+        a,b=phase("sit_2_item_4_0",41),phase("sit_2_item_4_1",61,item)
+        c,d=phase("item_4_sit_2_0",51,item),phase("item_4_sit_2_1",51)
+    end
+    local body=phase(spec.clip or "item_4_aim_0",101,item,spec.sound)
+    if not spec.clip then
+        body.loop=true
+        body.duration=body.clip_ms*3
+    end
+    return {a,b,body,c,d}
+end
+
+local function music(spec,clip,frames)
+    local body=phase(clip,frames,spec.item,spec.sound)
+    body.duration,body.loop=spec.duration,true
+    return body
+end
+
+local function guitar_phases(spec)
+    local item=spec.item
+    local body=music(spec,"guitar_0",161)
+    -- Each variation meets the main picking pose at both ends.
+    body.cycles={{"guitar_0",161},{"guitar_1",231},{"guitar_0",161},
+                 {"guitar_2",231},{"guitar_0",161},{"guitar_3",61}}
+    return {phase("sit_1_guitar_0_0",31),phase("sit_1_guitar_0_1",71,item),body,
+            phase("guitar_0_sit_1_0",61,item),phase("guitar_0_sit_1_1",31)}
+end
+
+local function harmonica_phases(spec)
+    local item=spec.item
+    -- Starting directly with harmonica_0 would snap both hands to the face.
+    -- The instrument reaches the lips at frame 105 of harmonica_2.
+    local body=music(spec,"harmonica_0",201)
+    body.blend=true
+    local rest=phase(alternate.harmonica and "harmonica_3" or "harmonica_1",81,item)
+    rest.blend=true
+    return {phase("sit_2_harmonica_1_0",51),phase("sit_2_harmonica_1_1",51,item),
+            phase("harmonica_2",105,item),body,rest,
+            phase("harmonica_1_sit_2_0",51,item),phase("harmonica_1_sit_2_1",51)}
+end
+
+local seats={sit=0,sit_knee=1,sit_ass=2}
+local gestures={laugh=true,wave=true,refuse=true,face=true}
+local function pose_phases(spec)
+    local id,item=spec.id,spec.item
+    if spec.variant=="standing" and id=="smoke" then
+        local smoke=alternate.smoke and phase("stoya_kurit_1",1522,item) or phase("stoya_kurit_2",1261,item)
+        return {phase("stoya_kurit_in1",30),phase("stoya_kurit_in2",199,item),smoke,
+                phase("stoya_kurit_out1",17,item),phase("stoya_kurit_out2",20)}
+    end
+    if spec.variant=="standing" and id=="radio" then
+        return {phase("raciya_0_draw_0",31),phase("raciya_0_draw_1",51,item),
+                phase("raciya_0_idle_0",51,item),phase("raciya_0_talk_0",51,item),
+                phase("raciya_0_hide_0",51,item),phase("raciya_0_hide_1",31)}
+    end
+    local seat=seats[spec.variant]
+    if not seat then return end
+    if id=="guitar" and seat==1 then return guitar_phases(spec) end
+    if id=="harmonica" and seat==2 then return harmonica_phases(spec) end
+    if id=="bread" or id=="sausage" then return food_phases(spec,seat) end
+    if id=="vodka" or id=="energy" or id=="beer" or id=="mineral"
+       or id=="roast_bread" or id=="roast_sausage" or id=="roast_both" then
+        return held_phases(spec,seat)
+    end
+end
+
+local function chair_phases(spec)
+    local prefix = "animpoint_sit_normal_" .. spec.family .. "_"
+    local function stage(name, frames, speed, item)
+        local ms = frames * 1000 / (30 * speed)
+        return {clip=prefix..name, duration=ms, clip_ms=ms, item=item or "", sound="", loop=false}
+    end
+    local item = spec.item
+    local phases
+    if spec.family == "guitar" then
+        phases = {stage("in_1",31,.8), stage("in_2",51,.8,item), stage("idle_1",181,.7,item),
+                  stage("out_1",46,.8,item), stage("out_2",28,.8)}
+        phases[3].duration, phases[3].loop = spec.duration, true
+    elseif spec.family == "eat" then
+        phases = {stage("in_1",31,1), stage("in_2",31,.8,item), stage("idle_rnd_2",301,1,item),
+                  stage("out_1",31,.8,item), stage("out_2",31,.8)}
+        phases[3].delay = .45
+    else
+        phases = {stage("in_1",31,.9), stage("in_2",31,.8,item), stage("idle_rnd_2",301,.9,item),
+                  stage("out_1",31,.9,item), stage("out_2",31,.9)}
+        -- The NPC raises the bottle several seconds into the drinking cycle.
+        phases[3].delay = 4.3
+    end
+    phases[3].sound = spec.sound
+    return phases
+end
+
+-- Called ONCE by the sender; serialize the chosen sound, never randomize at peers.
+function choose(id, sound_key, variant)
+    local catalog = variant == "chair" and chair_actions or actions
+    local action = catalog[id]
+    if not action then return nil, "unknown_action" end
+    -- Variants are fixed clip sets, never caller-supplied paths or animation names.
+    if not variant and (not action.clip or gestures[id] or
+        (not sound_key and (id=="beer" or id=="mineral" or id=="harmonica"))) then
+        return nil, "incompatible_variant"
+    end
+    if variant and variant~="chair" and ((id=="guitar" and variant~="sit_knee")
+        or (id=="harmonica" and variant~="sit_ass")) then return nil,"incompatible_variant" end
+    local result = {id=id, loop=false, sound="", variant=variant}
+    for k, v in pairs(action) do result[k] = v end
+    if id == "guitar" or id=="harmonica" then
+        local prefix="music\\"..id.."_"
+        local count=id=="guitar" and 28 or 5
+        if sound_key ~= nil then
+            local valid = false
+            for i = 1, count do
+                if sound_key == prefix .. tostring(i) then valid = true; break end
+            end
+            if not valid then return nil, "invalid_sound" end
+            result.sound = sound_key
+        else
+            result.sound = prefix .. tostring(math.random(count))
+        end
+        local ok, length = pcall(function()
+            return sound_object(result.sound):length()
+        end)
+        if not ok or not length or length <= 0 then return nil, "missing_"..id.."_track" end
+        result.duration = math.ceil(length)
+    end
+    if sound_key ~= nil and result.sound ~= sound_key then return nil, "invalid_sound" end
+    result.clip_ms = result.clip_ms or result.duration
+    if variant == "chair" then
+        result.phases = chair_phases(result)
+        select_phase(result, 1)
+    elseif variant and not (variant=="standing" and gestures[id]) then
+        result.phases=pose_phases(result)
+        if not result.phases then return nil,"incompatible_variant" end
+        select_phase(result,1)
+    end
+    return result
+end
+
+-- Audio-only events identify the chair family so observers use the same
+-- timing. Never accept a delay, clip, item or duration from a packet.
+function audio_spec(id, key)
+    local chair_id = id:match("^chair(%a+)$")
+    if not chair_id then return choose(id, key) end
+    local spec = choose(chair_id, key, "chair")
+    if spec then select_phase(spec, 3) end
+    return spec
+end
+
+-- INI's Lua API exports r_string (r_fvector3 is a C++ method, not Lua).
+local function read_vector(ini, section, key)
+    local csv = ini:r_string(section, key)
+    local x, y, z = string.match(csv or "", "^%s*([^,]+),%s*([^,]+),%s*([^,]+)%s*$")
+    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    if not x or not y or not z or x ~= x or y ~= y or z ~= z
+        or math.abs(x) == math.huge or math.abs(y) == math.huge or math.abs(z) == math.huge then
+        error("invalid_prop_vector: " .. section .. "/" .. key)
+    end
+    return vector():set(x, y, z)
+end
+
+-- Mirror xrr_avatar_prop.cpp exactly so local and remote props use the same offsets.
+local function attach(actor, section)
+    if not section or section == "" then return end
+    local ini = system_ini()
+    if not ini:line_exist(section, "visual") then error("missing_prop_visual: " .. section) end
+    local att = actor:add_attachment(attachment_name, ini:r_string(section, "visual"))
+    if not att then error("attachment_failed: " .. section) end
+    local bone = ini:line_exist(section, "attach_bone_name") and ini:r_string(section, "attach_bone_name") or "bip01_r_hand"
+    att:set_parent_bone(bone)
+    if ini:line_exist(section, "xrr_hand_offset_pos") then
+        att:set_position(read_vector(ini, section, "xrr_hand_offset_pos"))
+    elseif ini:line_exist(section, "attach_position_offset") then
+        att:set_position(read_vector(ini, section, "attach_position_offset"))
+    end
+    if ini:line_exist(section, "xrr_hand_offset_rot") then
+        att:set_rotation(read_vector(ini, section, "xrr_hand_offset_rot"))
+    elseif ini:line_exist(section, "attach_angle_offset") then
+        local a = read_vector(ini, section, "attach_angle_offset")
+        local degrees = 180 / math.pi
+        att:set_rotation(a.x * degrees, a.y * degrees, a.z * degrees)
+    end
+end
+
+-- A dedicated mono FDDA bite, not the stereo inventory UI cue. The distance
+-- belongs only to cosmetic eating; it never changes voice or global volume.
+function audible(actor, spec)
+    if not spec.max_distance then return true end
+    return db.actor and actor:position():distance_to_sqr(db.actor:position()) <= spec.max_distance^2
+end
+
+-- Keep a stoppable local 2D handle even when the third-person camera is away.
+-- Remote sounds are explicitly positioned and only mono food receives our range.
+function play_sound(actor, spec, local_listener)
+    local snd = sound_object(spec.sound)
+    local ok, err = pcall(function()
+        if local_listener then
+            snd:play(actor, spec.delay or 0, sound_object.s2d)
+        else
+            snd:play_at_pos(actor, actor:position(), spec.delay or 0, sound_object.s3d)
+            if spec.max_distance then
+                snd.min_distance = spec.min_distance
+                snd.max_distance = spec.max_distance
+            end
+        end
+    end)
+    if not ok then pcall(function() snd:stop() end); error(err, 0) end
+    return snd
+end
+
+-- Host observers and the performer each emit once; no extra network event and
+-- no competing xrr_script_event handler. ID is local to the receiving world.
+function guitar_started(actor, spec, sender)
+    if spec.id ~= "guitar" then return end
+    local ok, err = pcall(SendScriptCallback, "trio_guitar_start", actor:id(), sender, spec.stamp, spec.sound)
+    if not ok then printf("[trio_actions] guitar callback failed: %s", tostring(err)) end
+end
+
+-- Idempotent; touches only the attachment and sound owned by this module.
+function stop(actor)
+    local state = active
+    active = nil
+    if state and state.sound then pcall(function() state.sound:stop() end) end
+    local owner = state and state.actor or actor
+    if owner then pcall(function() owner:remove_attachment(attachment_name) end) end
+end
+
+-- Does NOT play the skeletal clip or send packets. Call stop on finish AND cancel.
+-- Hold returned success before exposing the animation to observers.
+function start(actor, spec)
+    local catalog = spec and spec.variant == "chair" and chair_actions or actions
+    if not actor or not spec or not catalog[spec.id] then return false, "invalid_action" end
+    stop(actor)
+    if spec.phases then select_phase(spec, 1) end
+    spec.announced = nil
+    active = {actor=actor, spec=spec, item=spec.item}
+    local ok, err = pcall(function()
+        attach(actor, spec.item)
+        if spec.sound and spec.sound ~= "" then
+            active.sound = play_sound(actor, spec, true)
+        end
+    end)
+    if not ok then stop(actor); return false, tostring(err) end
+    last_stamp = math.max(time_global(), last_stamp + 1)
+    spec.stamp = tostring(last_stamp)
+    if spec.id=="harmonica" or (spec.id=="smoke" and spec.variant=="standing") then
+        alternate[spec.id]=not alternate[spec.id]
+    end
+    spec.cycle_index=1
+    return true
+end
+
+-- The shared pose controller owns timing, local clip acceptance and network sends.
+-- nil = complete (spec unchanged), false = failed and cleaned, true = advanced.
+function next_phase(actor, spec)
+    if not spec or not spec.phases then return nil end
+    local index = spec.phase_index + 1
+    local phase = spec.phases[index]
+    if not phase then return nil end
+    if not active or active.actor ~= actor or active.spec ~= spec then
+        return false, "inactive_sequence"
+    end
+    local ok, err = pcall(function()
+        if active.sound then active.sound:stop(); active.sound=nil end
+        if active.item ~= phase.item then
+            actor:remove_attachment(attachment_name)
+            active.item = phase.item
+            attach(actor, phase.item)
+        end
+        if phase.sound ~= "" then active.sound = play_sound(actor, phase, true) end
+    end)
+    if not ok then stop(actor); return false, tostring(err) end
+    select_phase(spec, index)
+    return true
+end

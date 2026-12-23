@@ -1,0 +1,200 @@
+-- View only. Exact-item validation, spending and native navigation belong to
+-- the workshop adapter; this module never scans or changes the inventory.
+local function tr(key) return game.translate_string('st_trio_disassembly_'..key) end
+local function name(sec) return ui_item.get_sec_name(sec) end
+local function source(item)
+    local value=item.source_label or item.source
+    return (value==nil or value=='actor') and tr('actor') or value
+end
+local function state(item)
+    local parts={}
+    if item.cond~=nil then parts[#parts+1]=string.format('%.0f%%',item.cond*100) end
+    if item.rounds~=nil then parts[#parts+1]=tostring(item.rounds)..' '..tr('rounds')
+    elseif item.uses~=nil then parts[#parts+1]=tostring(item.uses)..' '..tr('uses') end
+    return table.concat(parts,' | ')
+end
+local function icon(xml,prefix,parent,sec)
+    local temp=xml:InitStatic(prefix..'_temp',parent)
+    local image=xml:InitStatic(prefix..'_icon',parent)
+    temp:Show(false); temp:Enable(false); image:Enable(false)
+    utils_xml.set_icon(sec,false,temp,image)
+    return image,temp
+end
+local function label(xml,key,parent,value)
+    local text=xml:InitTextWnd(key,parent)
+    text:SetText(value or ''); text:Enable(false)
+    text:SetEllipsis(true)
+    return text
+end
+class 'TrioDisassemblyRow' (CUIListBoxItem)
+function TrioDisassemblyRow:__init(xml,index,row) super(index,'')
+    xml:InitWindow('row',0,self)
+    self.idx=index
+    self:GetTextItem():Show(false)
+    icon(xml,'row',self,row.item.sec)
+    label(xml,'row_name',self,name(row.item.sec))
+    label(xml,'row_source',self,source(row.item))
+    label(xml,'row_state',self,state(row.item))
+end
+local View={}
+View.__index=View
+local function bind(v,key,control,event,fn)
+    local id='trio_disassembly_'..key
+    v.panel:Register(control,id)
+    v.panel:AddCallback(id,event,fn,v.panel)
+end
+function View:controls()
+    local enabled=not self.pending
+    self.search:Enable(enabled); self.clear:Enable(enabled)
+    self.list:Enable(enabled); self.sources:Enable(enabled); self.back:Enable(enabled)
+    for key,button in pairs(self.filters) do
+        -- Keep the selected category visible in the native warm text color.
+        button:Enable(enabled)
+        button:TextControl():SetTextColor(key==self.category and GetARGB(255,235,220,186) or GetARGB(255,160,160,150))
+    end
+    self.change:Enable(enabled and self.selected~=nil and #(self.selected.tools or {})>1)
+    self.breakdown:Enable(enabled and self.selected~=nil and self.selected.tool~=nil)
+end
+function View:detail(row)
+    self.selected=row
+    self.message:SetText('')
+    self.outputs:Clear()
+    local tool=row and row.tool
+    self.tool_name:SetText(tool and name(tool.sec) or tr(row and 'no_tool' or 'select'))
+    self.tool_state:SetText(tool and (source(tool)..'  '..state(tool)) or '')
+    self.tool_icon:Show(tool~=nil)
+    if tool then utils_xml.set_icon(tool.sec,false,self.tool_temp,self.tool_icon) end
+    if row then
+        for _,output in ipairs(row.outputs or {}) do
+            -- InitStatic attaches the row to the scroll view as its sole owner.
+            -- AddWindow(..., true) on a Lua-created static would also let Lua free it.
+            local entry=self.xml:InitStatic('output_row',self.outputs)
+            icon(self.xml,'output',entry,output.sec)
+            label(self.xml,'output_name',entry,name(output.sec))
+            label(self.xml,'output_amount',entry,'x'..tostring(output.amount))
+        end
+    end
+    self:controls()
+end
+function View:update_search()
+    if self.pending or not self.panel:IsShown() then return end
+    local query=trio_search_lists.fold(self.search:GetText())
+    if self.query~=query then self.query=query; self:rebuild() end
+end
+function View:rebuild()
+    self.placeholder:Show(self.query=='')
+    self.clear:Show(self.query~='')
+    self.list:RemoveAll()
+    self.visible={}
+    for _,row in ipairs(self.rows) do
+        local ammo=IsItem('ammo',row.item.sec) and true or false
+        if (self.category=='all' or (self.category=='ammo')==ammo)
+            and (self.source_id==nil or row.item.owner==self.source_id)
+            and trio_search_lists.predicate(name(row.item.sec),self.query) then
+            self.visible[#self.visible+1]=row
+            self.list:AddExistingItem(TrioDisassemblyRow(self.xml,#self.visible,row))
+        end
+    end
+    self.empty:SetText(tr(#self.rows==0 and 'empty' or 'empty_filter'))
+    self.empty:Show(#self.visible==0)
+    -- Never silently select another concrete item after filtering or refresh.
+    self:detail(nil)
+end
+function View:open(rows,context)
+    if not self.panel:IsShown() then self.search:SetText(''); self.query='' end
+    self.rows=rows or {}; self.context=context
+    self.pending=false; self.category='all'; self.source_id=nil
+    self.recipe:Show(context~=nil and context.recipe~=nil)
+    self.recipe:SetText(context and context.recipe and (tr('recipe')..': '..context.recipe) or '')
+    local missing=context and (tonumber(context.missing) or 0) or 0
+    self.missing:Show(missing>0)
+    self.missing:SetText(missing>0 and (tr('missing')..': '..(context.material or '')..' x'..missing) or '')
+    self.back:TextControl():SetText(tr(context and 'recipe_back' or 'back'))
+    self.painting=true
+    self.sources:ClearList(); self.sources:AddItem(tr('sources'),-1)
+    local seen={}
+    for _,row in ipairs(self.rows) do
+        local item=row.item
+        if item.owner~=nil and not seen[item.owner] then
+            seen[item.owner]=true; self.sources:AddItem(source(item),item.owner)
+        end
+        -- Only tools supplied by salvage are eligible. Preserve a valid
+        -- recommendation; omit an obsolete tool rather than substituting it.
+        local chosen=row.tool; row.tool=nil
+        for _,tool in ipairs(row.tools or {}) do
+            if chosen and chosen.id==tool.id then row.tool=tool; break end
+        end
+    end
+    self.sources:SetCurrentIdx(0); self.sources:SetText(tr('sources'))
+    self.painting=false
+    self:rebuild(); self.panel:Show(true)
+end
+function View:close()
+    self.panel:Show(false); self.rows={}; self.selected=nil
+    self.list:RemoveAll(); self.outputs:Clear()
+    self:controls()
+end
+function View:busy(value)
+    self.pending=value and true or false
+    self:controls()
+end
+function View:error(text)
+    self.message:SetText(text or '')
+end
+function create(owner,on_break,on_back)
+    local v=setmetatable({owner=owner,rows={},visible={},category='all',filters={}},View)
+    local xml=CScriptXmlInit(); xml:ParseFile('trio_bench_disassembly.xml'); v.xml=xml
+    v.panel=CUIScriptWnd(); xml:InitWindow('panel',0,v.panel)
+    owner.dialog:AttachChild(v.panel)
+    xml:InitStatic('header',v.panel):Enable(false)
+    xml:InitStatic('background',v.panel)
+    xml:InitStatic('search_background',v.panel):Enable(false)
+    v.search=xml:InitEditBox('search',v.panel)
+    v.placeholder=xml:InitTextWnd('placeholder',v.panel); v.placeholder:Enable(false)
+    v.clear=xml:Init3tButton('clear',v.panel)
+    bind(v,'clear',v.clear,ui_events.BUTTON_CLICKED,function()
+        if not v.pending then v.search:SetText(''); v:update_search() end
+    end)
+    xml:InitStatic('tool_well',v.panel)
+    for _,key in ipairs({'title','items_heading','tool_heading','output_heading'}) do xml:InitTextWnd(key,v.panel) end
+    for _,key in ipairs({'recipe','missing','empty','tool_name','tool_state'}) do v[key]=xml:InitTextWnd(key,v.panel) end
+    v.message=xml:InitTextWnd('error',v.panel)
+    v.tool_temp=xml:InitStatic('tool_temp',v.panel); v.tool_temp:Show(false)
+    v.tool_icon=xml:InitStatic('tool_icon',v.panel); v.tool_icon:Show(false)
+    v.list=xml:InitListBox('list',v.panel); v.list:ShowSelectedItem(true)
+    v.outputs=xml:InitScrollView('outputs',v.panel)
+    v.sources=xml:InitComboBox('sources',v.panel)
+    for _,key in ipairs({'all','items','ammo'}) do
+        local category=key
+        local button=xml:Init3tButton('filter_'..key,v.panel); v.filters[key]=button
+        bind(v,'filter_'..key,button,ui_events.BUTTON_CLICKED,function()
+            if v.pending then return end
+            v.category=category; v:rebuild()
+        end)
+    end
+    for _,key in ipairs({'change','breakdown','back'}) do v[key]=xml:Init3tButton(key,v.panel) end
+    bind(v,'list',v.list,ui_events.LIST_ITEM_CLICKED,function()
+        if v.pending then return end
+        local item=v.list:GetSelectedItem()
+        v:detail(item and v.visible[item.idx])
+    end)
+    bind(v,'sources',v.sources,ui_events.LIST_ITEM_SELECT,function()
+        if v.painting or v.pending then return end
+        local id=v.sources:CurrentID(); v.source_id=id~=-1 and id or nil
+        v:rebuild()
+    end)
+    bind(v,'change',v.change,ui_events.BUTTON_CLICKED,function()
+        if v.pending or not v.selected then return end
+        local row=v.selected; local tools=row.tools or {}
+        if #tools<2 then return end
+        local next_index=1
+        for i,tool in ipairs(tools) do if row.tool and tool.id==row.tool.id then next_index=i%#tools+1; break end end
+        row.tool=tools[next_index]; v:detail(row)
+    end)
+    bind(v,'breakdown',v.breakdown,ui_events.BUTTON_CLICKED,function()
+        if not v.pending and v.selected and v.selected.tool then on_break(v.selected) end
+    end)
+    bind(v,'back',v.back,ui_events.BUTTON_CLICKED,function() if not v.pending then on_back() end end)
+    v.panel:Show(false); v:controls()
+    return v
+end

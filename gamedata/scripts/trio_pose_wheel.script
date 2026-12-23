@@ -1,0 +1,216 @@
+-- Peaceful pose picker. Only trio_pose owns the MCM key, timing, camera and actions.
+local UI_NAME = "UITrioPoseWheel"
+local XML_NAME = "trio_pose_wheel.xml"
+local classes_ready = false
+GUI = nil
+local function tr(id)
+    return game and game.translate_string and game.translate_string(id) or id
+end
+local function hint()
+    if actor_menu and actor_menu.set_msg then
+        actor_menu.set_msg(1, tr("trio_pose_wheel_unavailable"), 3)
+    end
+end
+local function other_ui()
+    for name in pairs(_GUIs or {}) do if name ~= UI_NAME then return true end end
+    return false
+end
+local function actor_ok()
+    local actor = db and db.actor
+    if not actor or not actor:alive() or actor:is_talking() then return false end
+    if not ((XrrIsHosted and XrrIsHosted()) or (XrrIsConnected and XrrIsConnected())) then return false end
+    local ok, wounded = pcall(function() return XrrPlayers():IsLocalWounded() end)
+    if ok and wounded then return false end
+    if actor.get_attached_vehicle and actor:get_attached_vehicle() then return false end
+    return true
+end
+function close_wheel()
+    local w = GUI
+    GUI = nil
+    if w then w:Close() end
+end
+local function posed()
+    return trio_pose and trio_pose.is_posed and trio_pose.is_posed() or false
+end
+local function can_choose()
+    return not posed() or trio_pose.ground_idle()
+end
+local function can_exit()
+    return posed() and trio_pose.phase() ~= "exit"
+end
+local function current_mode()
+    local id = trio_pose and trio_pose.current_pose_id and trio_pose.current_pose_id()
+    local pose = id and trio_pose_catalog.get(id)
+    if not pose then return end
+    if pose.category=="exercise" then return "exercise" end
+    return pose.category=="standing" and "stand" or "sit"
+end
+local function context()
+    return tostring(posed()) .. ":" .. tostring(can_choose()) .. ":" .. tostring(can_exit())
+        .. ":" .. tostring(trio_pose and trio_pose.phase())
+        .. ":" .. tostring(trio_pose and trio_pose.current_pose_id and trio_pose.current_pose_id())
+end
+local modes={sit="seated",stand="standing",exercise="exercise"}
+local function choices(mode)
+    local source=posed() and trio_pose.current_pose_id() or nil
+    return trio_pose_catalog.choices(modes[mode],source)
+end
+function build_sectors(page)
+    local result = {}
+    local mode = posed() and current_mode() or nil
+    if page=="exercise" and can_choose() and mode~="exercise" then
+        for _,p in ipairs(choices("exercise")) do
+            result[#result+1]={kind="pose",target=p.id,label=p.label}
+        end
+        result[#result+1]={kind="back",label="trio_pose_wheel_back"}
+        return result
+    end
+    if can_choose() then
+        for _, id in ipairs({"sit", "stand", "exercise"}) do
+            if mode==id then
+                result[#result+1]={kind="exit",label="trio_pose_wheel_exit"}
+            elseif mode~="exercise" and #choices(id)>0 then
+                result[#result+1]={kind=id,label=id=="exercise" and "trio_pose_cat_exercise" or "trio_pose_wheel_"..id}
+            end
+        end
+    elseif can_exit() then
+        result[#result+1] = {kind="exit", label="trio_pose_wheel_exit"}
+    end
+    result[#result+1] = {kind="cancel", label="trio_pose_wheel_cancel"}
+    return result
+end
+function select_mode(mode)
+    -- Unregister before trio_pose tests other_ui; never start under a modal dialog.
+    local allowed = actor_ok() and not other_ui() and can_choose()
+        and (mode == "sit" or mode == "stand") and (not posed() or mode ~= current_mode()) and #choices(mode)>0
+    close_wheel()
+    if not allowed or not (trio_pose and trio_pose.select_mode) then hint(); return false end
+    local accepted = trio_pose.select_mode(mode)
+    if not accepted then hint() end
+    return accepted == true
+end
+function exit_pose()
+    local allowed = actor_ok() and not other_ui() and can_exit()
+    close_wheel()
+    if not allowed or not trio_pose.stop then hint(); return false end
+    local accepted = trio_pose.stop("command")
+    if not accepted then hint() end
+    return accepted == true
+end
+local function scaled(xml, kind, path, parent)
+    local el = xml["Init"..kind](xml, path, parent)
+    local ratio = (device().height / device().width) / .75
+    local pos = el:GetWndPos()
+    el:SetWndSize(vector2():set(el:GetWidth()*ratio, el:GetHeight()))
+    el:SetWndPos(vector2():set(pos.x*ratio, pos.y))
+    return el
+end
+local function ensure_classes()
+    if classes_ready then return true end
+    if not (haru_arm and haru_arm.WheelOption and haru_arm.UIAdvancedRadialMenu) then return false end
+    class "TrioPoseWheel" (haru_arm.UIAdvancedRadialMenu)
+    function TrioPoseWheel:__init(xml) super(xml)
+        self.closed = false
+        -- Child of bg: darken its ring before the root cursor, highlights and text.
+        -- bg already has Haru's aspect correction; do not scale this copy again.
+        self.ring_shade = self.xml:InitStatic("ring_shade", self.bg)
+        self.ring_shade:SetWndPos(vector2():set(0, 0))
+        self.ring_shade:SetWndSize(vector2():set(self.bg:GetWidth(), self.bg:GetHeight()))
+        self.title = scaled(self.xml, "TextWnd", "title", self)
+        -- Centre horizontally; keep the vertical clearance declared by the XML.
+        self.title:SetWndPos(vector2():set(512-self.title:GetWidth()/2, self.title:GetWndPos().y))
+        self.help = scaled(self.xml, "TextWnd", "help", self)
+        self.help:SetWndPos(vector2():set(512-self.help:GetWidth()/2, 622))
+        self.help:SetText(tr("trio_pose_wheel_help"))
+    end
+    function TrioPoseWheel:SetPage(page)
+        self:Reset()
+        self.page=page
+        self.pose_context = context()
+        self.title:SetText(tr(page=="exercise" and "trio_pose_cat_exercise" or "trio_pose_wheel_title"))
+        for _, sector in ipairs(build_sectors(page)) do
+            self:AddOption(TrioPoseWheelOption(self.xml, self, sector))
+        end
+        self:DrawOptions()
+    end
+    function TrioPoseWheel:UpdateCallback()
+        if not actor_ok() or other_ui() then self:Close()
+        elseif self.pose_context ~= context() then self:SetPage(nil) end
+    end
+    function TrioPoseWheel:OnKeyboardCallback(dik, action)
+        if action == ui_events.WINDOW_KEY_PRESSED and
+           (dik == DIK_keys.MOUSE_2 or dik == DIK_keys.DIK_ESCAPE) then
+            self:Close()
+            return true
+        end
+        return false
+    end
+    function TrioPoseWheel:Close()
+        if self.closed then return end
+        self.closed = true
+        self:HideDialog()
+        Unregister_UI(UI_NAME)
+        if GUI == self then GUI=nil end
+    end
+    class "TrioPoseWheelOption" (haru_arm.WheelOption)
+    function TrioPoseWheelOption:__init(xml, parent, sector) super(xml, parent)
+        self.sector=sector
+        self.pose_context=parent.pose_context
+        self.page=parent.page
+    end
+    function TrioPoseWheelOption:Draw(x,y)
+        haru_arm.WheelOption.Draw(self,x,y)
+        self.hover_bg=scaled(self.xml,"Static","hover_bg",self.container)
+        self:CenterElement(self.hover_bg)
+        self.hover_bg:Show(false)
+        self.label=scaled(self.xml,"TextWnd","label",self.container)
+        self.label:SetText(tr(self.sector.label))
+        self:CenterElement(self.label)
+    end
+    function TrioPoseWheelOption:OnState(previous,state)
+        if self.hover_bg then self.hover_bg:Show(state==haru_arm.States.TOUCHED) end
+        if self.label then
+            self.label:SetTextColor(GetARGB(state==haru_arm.States.TOUCHED and 255 or 210,255,255,255))
+        end
+    end
+    function TrioPoseWheelOption:OnClick()
+        local s=self.sector
+        -- A phase/pose change can happen between the last UI tick and a click.
+        if not GUI or self.page~=GUI.page or self.pose_context ~= context() or not actor_ok() or other_ui() then
+            close_wheel(); return false
+        end
+        if s.kind=="sit" or s.kind=="stand" then return select_mode(s.kind)
+        elseif s.kind=="exercise" then GUI:SetPage("exercise")
+        elseif s.kind=="back" then GUI:SetPage()
+        elseif s.kind=="pose" then
+            local allowed=false
+            for _,p in ipairs(choices("exercise")) do if p.id==s.target then allowed=true end end
+            close_wheel()
+            if not allowed or not trio_pose.select_pose(s.target) then hint();return false end
+            return true
+        elseif s.kind=="exit" then return exit_pose()
+        else close_wheel() end
+    end
+    classes_ready=true
+    return true
+end
+function open_wheel()
+    if GUI or other_ui() or not actor_ok() then return false end
+    if not (trio_pose and trio_pose.select_mode and trio_pose.current_pose_id and trio_pose_catalog
+        and trio_pose_catalog.get) or not ensure_classes() then hint(); return false end
+    local w=TrioPoseWheel(XML_NAME)
+    w:SetPage(nil)
+    GUI=w
+    w:ShowDialog(true)
+    Register_UI(UI_NAME,script_name())
+    return true
+end
+local function on_gui_show(name)
+    if GUI and name~=UI_NAME then close_wheel() end
+end
+function on_game_start()
+    RegisterScriptCallback("GUI_on_show",on_gui_show)
+    RegisterScriptCallback("actor_on_net_destroy",close_wheel)
+    RegisterScriptCallback("actor_on_before_death",close_wheel)
+    if type(_G.xrr_register_cleanup)=="function" then _G.xrr_register_cleanup(close_wheel) end
+end

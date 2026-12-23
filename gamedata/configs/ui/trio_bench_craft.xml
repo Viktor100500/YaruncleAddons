@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+ <hit x="0" y="0" width="100" height="78"><text font="letterica16" /></hit>
+ <preview x="634" y="224" width="133" height="126"><text complex_mode="1" font="letterica16" r="225" g="225" b="216" /></preview>
+ <ingredient_menu x="0" y="0" width="280" height="74" />
+ <ingredient_background x="0" y="0" width="280" height="74" stretch="1"><texture a="255" r="24" g="26" b="24">ui_inGame2_white_rect</texture></ingredient_background>
+
+ <ingredient_breakdown x="5" y="5" width="270" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c">st_trio_craft_disassemble</text></ingredient_breakdown>
+ <ingredient_favorite x="5" y="39" width="270" height="30"><texture>ui_button_ordinary</texture><text font="letterica16" align="c" vert_align="c" /></ingredient_favorite>
+
+ <condition x="4" y="50" width="56" height="21"><text font="letterica16" align="c" vert_align="c"/></condition>
+ <instances x="0" y="0" width="300" height="234">
+  <background x="0" y="0" width="300" height="234" stretch="1"><texture a="250" r="24" g="26" b="24">ui_inGame2_white_rect</texture></background>
+  <grid x="6" y="6" width="288" height="222" vertical_interval="0" />
+  <line x="0" y="0" width="288" height="74" />
+  <tile x="0" y="0" width="70" height="72" stretch="1"><texture>ui_button_ordinary</texture></tile>
+  <icon x="9" y="3" width="52" height="43" stretch="1" />
+  <condition x="2" y="46" width="66" height="22"><text font="letterica16" align="c" vert_align="c"/></condition>
+ </instances>
+</w>

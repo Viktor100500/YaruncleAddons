@@ -1,0 +1,223 @@
+-- Shared target filters. Resource scans deliberately never use these choices.
+local installed
+function only(w) return w and w._trio_equipped==true or false end
+function inventory(w) return w and w._trio_inventory==true or false end
+local function sync(w)
+    if w._trio_equipped_check then w._trio_equipped_check:SetCheck(only(w)) end
+    if w._trio_inventory_check then w._trio_inventory_check:SetCheck(inventory(w)) end
+end
+function reset(w)
+    w._trio_equipped,w._trio_inventory=false,w.trio_standalone==true
+    sync(w)
+end
+function filter(w,obj)
+    if not only(w) and not inventory(w) then return true end
+    local actor=db.actor
+    local parent=obj and obj:parent()
+    if not actor or not parent or parent:id()~=actor:id() then return false end
+    if not only(w) then return true end
+    for slot=1,13 do
+        local item=actor:item_in_slot(slot)
+        if item and item:id()==obj:id() then return true end
+    end
+    local found=false
+    actor:iterate_belt(function(_,item) if item:id()==obj:id() then found=true end end,nil)
+    return found
+end
+local function blocked(w)
+    local craft=w.dlg_craft
+    return w.trio_tx or (w.dlg_repair and w.dlg_repair._trio_native_tx)
+        or (w.dlg_upgrade and w.dlg_upgrade._trio_native_tx)
+        or (w.trio_panel and w.trio_panel.pending)
+        or (craft and (craft._bench_tx or craft._bench_recheck or (craft._bench_ui and craft._bench_ui.open and not craft._bench_ui.disassembly_open)))
+end
+local function change(w,key,value)
+    if blocked(w) then sync(w);return false end
+    w[key]=value==true
+    sync(w)
+    if w.dlg_craft and w.dlg_craft._bench_ui and w.dlg_craft._bench_ui.disassembly_open then trio_bench_craft_ui.refresh_disassembly(w.dlg_craft,true)
+    elseif w.trio_active and w.trio_panel then w.trio_panel:refresh(false)
+    elseif w.dlg_repair and w.dlg_repair:IsShown() then w.dlg_repair:Reset()
+    elseif w.dlg_upgrade and w.dlg_upgrade:IsShown() then w.dlg_upgrade:Reset() end
+end
+function set(w,value) return change(w,"_trio_equipped",value) end
+function set_inventory(w,value) return change(w,"_trio_inventory",value) end
+function attach(w,parent,x,y)
+    if w._trio_equipped_check then return end
+    local xml=CScriptXmlInit()
+    xml:ParseFile("trio_nearby.xml")
+    w._trio_filters_bg=xml:InitStatic("target_filters_bg",w)
+    for _,key in ipairs({"equipped","inventory"}) do
+        -- The extended footer stays in the same place across native pages.
+        local check=xml:InitCheck(key,w)
+        local label=xml:Init3tButton(key.."_label",w)
+        w["_trio_"..key.."_check"],w["_trio_"..key.."_label"]=check,label
+        w:Register(check,"trio_"..key)
+        w:Register(label,"trio_"..key.."_label")
+        local setter=key=="equipped" and set or set_inventory
+        local getter=key=="equipped" and only or inventory
+        w:AddCallback("trio_"..key.."_label",ui_events.BUTTON_CLICKED,function() setter(w,not getter(w)) end,w)
+        w:AddCallback("trio_"..key,ui_events.BUTTON_CLICKED,function() setter(w,check:GetCheck()) end,w)
+    end
+    reset(w)
+    -- Inventory entry has its own Update, outside UIWorkshop's class hook.
+    if w.trio_standalone then
+        local old=w.Update
+        w.Update=function(self,...) old(self,...);update(self) end
+    end
+end
+function update(w)
+    if not w._trio_equipped_check then return end
+    local native=(w.dlg_repair and w.dlg_repair:IsShown()) or (w.dlg_upgrade and w.dlg_upgrade:IsShown())
+    local service=w.trio_active==true
+    local visible=not w.trio_standalone or service
+    local salvage=w.dlg_craft and w.dlg_craft._bench_ui and w.dlg_craft._bench_ui.disassembly_open
+    local enabled=(native or service or salvage) and not blocked(w) or false
+    w._trio_filters_bg:Show(visible)
+    for _,key in ipairs({"equipped","inventory"}) do
+        for _,part in ipairs({"check","label"}) do
+            local control=w["_trio_"..key.."_"..part]
+            control:Show(visible)
+            control:Enable(enabled)
+        end
+    end
+end
+local function target_hook(cls,name,container,eligible)
+    local old=cls[name]
+    cls[name]=function(self,...)
+        local cc=container(self)
+        local reinit=cc.Reinit
+        cc.Reinit=function(c,items,...)
+            local rows,seen={},{}
+            for _,obj in pairs(items or {}) do
+                if filter(self.owner,obj) then rows[#rows+1]=obj;seen[obj:id()]=true end
+            end
+            if not only(self.owner) and not inventory(self.owner) then
+                local snap=trio_nearby_storage.scan(self.owner.stashId)
+                for _,obj in ipairs(snap.items) do
+                    local id=obj:id()
+                    if obj and not seen[id] and filter(self.owner,obj) and eligible(obj) then rows[#rows+1]=obj;seen[id]=true end
+                end
+            end
+            self._trio_target_stock={}
+            for _,obj in ipairs(rows) do
+                local parent=obj:parent()
+                self._trio_target_stock[obj:id()]={owner=parent and parent:id(),sec=obj:section(),cond=obj:condition()}
+            end
+            return reinit(c,rows,...)
+        end
+        local ok,result=pcall(old,self,...)
+        cc.Reinit=reinit
+        if not ok then error(result) end
+        return result
+    end
+end
+local function native_plan(p,method)
+    local function encode(v)
+        if type(v)~="table" then return type(v)..":"..tostring(v) end
+        local keys,out={},{}
+        for k in pairs(v) do keys[#keys+1]=k end
+        table.sort(keys,function(a,b)return tostring(a)<tostring(b)end)
+        for _,k in ipairs(keys) do out[#out+1]=encode(k).."="..encode(v[k]) end
+        return "{"..table.concat(out,";").."}"
+    end
+    if method=="Repair" then return encode({p.new_con,p.toolkit_pick,p.parts}) end
+    return encode({p.upgr_tools_pick,p.inst_upgr,p.upgr_order})
+end
+
+-- Native effects still run unchanged, after exact source/access and TAKE checks.
+local function native_gate(cls,method,container,tools)
+    local old,update,reset,close=cls[method],cls.Update,cls.Reset,cls.Close
+    local function cancel(p) p._trio_native_tx=nil end
+    cls.Reset=function(p,...) cancel(p);return reset(p,...) end
+    cls.Close=function(p,...) cancel(p);return close(p,...) end
+    cls[method]=function(p)
+        if p._trio_native_tx then return end
+        local obj=container(p):GetCell_Selected(true)
+        local stock=obj and p._trio_target_stock and p._trio_target_stock[obj:id()]
+        if not stock or not filter(p.owner,obj) then p:Reset();return end
+        local parent=obj:parent()
+        if not parent or parent:id()~=stock.owner or obj:section()~=stock.sec or obj:condition()~=stock.cond then p:Reset();return end
+        local ids={obj:id()}
+        for _,id in pairs(p[tools] or {}) do ids[#ids+1]=id end
+        if method=="Repair" then for _,row in pairs(p.new_con or {}) do if row.id then ids[#ids+1]=row.id end end end
+        local tx={plan=native_plan(p,method),rows={},actor=db.actor:id(),deadline=time_continual()+5000,level=level.name(),peer=XrrIsConnected() and not XrrIsHost()}
+        local seen={}
+        for _,id in ipairs(ids) do if not seen[id] then
+            seen[id]=true
+            local o=level.object_by_id(id);local holder=o and o:parent()
+            if not holder then p:Reset();return end
+            tx.rows[#tx.rows+1]={id=id,owner=holder:id(),sec=o:section(),cond=o:condition(),uses=IsItem("multiuse",o:section()) and o:get_remaining_uses() or nil}
+        end end
+        local local_ready=true
+        for _,r in ipairs(tx.rows) do
+            if r.owner~=tx.actor or not trio_service_logic.ownership_ready(r.id,tx.actor) then local_ready=false;break end
+        end
+        if local_ready then return old(p) end
+        p._trio_native_tx=tx
+    end
+    cls.Update=function(p,...)
+        update(p,...)
+        local tx=p._trio_native_tx
+        if not tx then return end
+        if native_plan(p,method)~=tx.plan or not p:IsShown() or db.actor:id()~=tx.actor or level.name()~=tx.level or time_continual()>tx.deadline
+            or XrrPeerWorldOrphaned or tx.peer~=(XrrIsConnected() and not XrrIsHost()) then p:Reset();return end
+        local snap=trio_nearby_storage.scan(p.owner.stashId)
+        for _,r in ipairs(tx.rows) do
+            local o=level.object_by_id(r.id);local holder=o and o:parent()
+            if not holder or o:section()~=r.sec or o:condition()~=r.cond or (r.uses and o:get_remaining_uses()~=r.uses) then p:Reset();return end
+            if holder:id()~=tx.actor then
+                if r.requested or holder:id()~=r.owner or not trio_nearby_storage.check_item(p.owner.stashId,r.owner,r.id,false,snap) then
+                    if r.requested and holder:id()==r.owner then return end
+                    p:Reset();return
+                end
+                r.requested=true;holder:transfer_item(o,db.actor);return
+            end
+            if not trio_service_logic.ownership_ready(r.id,tx.actor) then return end
+        end
+        -- The selection and filter must still refer to the original target.
+        local selected=container(p):GetCell_Selected(true)
+        if not selected or selected:id()~=tx.rows[1].id or not filter(p.owner,selected) then p:Reset();return end
+        p._trio_native_tx=nil
+        if tx.peer then
+            local net=XrrNet();local prior=net:PeerChainWindow();net:SetPeerChainWindow(true)
+            local ok,err=pcall(old,p);net:SetPeerChainWindow(prior);if not ok then error(err) end
+        else old(p) end
+    end
+end
+function install()
+    if installed then return end
+    installed=true
+    local cls=ui_workshop.UIWorkshop
+    local init,reset_native,update_native,close_native=cls.InitCallBacks,cls.Reset,cls.Update,cls.Close
+    function cls:InitCallBacks()
+        init(self)
+        attach(self,self.dialog)
+    end
+    function cls:Reset(...)
+        reset(self) -- actual open/Reset, never a tab transition
+        return reset_native(self,...)
+    end
+    function cls:Close(...)
+        if self.dlg_repair then self.dlg_repair._trio_native_tx=nil end
+        if self.dlg_upgrade then self.dlg_upgrade._trio_native_tx=nil end
+        return close_native(self,...)
+    end
+    function cls:Update(...)
+        for _,p in pairs({self.dlg_repair,self.dlg_upgrade}) do
+            if not p:IsShown() then p._trio_native_tx=nil end
+        end
+        update_native(self,...)
+        update(self)
+    end
+    target_hook(ui_workshop.UIWorkshopRepair,"ListInventory",function(p) return p.CC.inventory end,function(obj)
+        local sec=ini_sys:r_string_ex(obj:section(),"parent_section") or obj:section()
+        return itms_manager.ini_parts:r_string_ex("con_parts_list",sec)~=nil
+    end)
+    target_hook(ui_workshop.UIWorkshopUpgrade,"LoadInventory",function(p) return p.CC end,function(obj)
+        local upgrades=ini_sys:r_string_ex(obj:section(),"upgrades")
+        return upgrades and upgrades~=""
+    end)
+    native_gate(ui_workshop.UIWorkshopRepair,"Repair",function(p) return p.CC.inventory end,"toolkit_pick")
+    native_gate(ui_workshop.UIWorkshopUpgrade,"Upgrade",function(p) return p.CC end,"upgr_tools_pick")
+end

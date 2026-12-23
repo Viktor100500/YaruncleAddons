@@ -1,0 +1,191 @@
+-- Hideout Furniture owns the menu and placement. The shared pose owns input, camera,
+-- animation and peer playback. Keep the reservation until its final callback.
+local current
+local WAIT_MS = 5000
+local MOVE_OR_AIR = 0x1F8F -- mcAnyMove, jump, fall, land, climb, sprint
+
+local function refuse(id)
+    if db.actor and news_manager and news_manager.send_tip then
+        news_manager.send_tip(db.actor, game.translate_string(id), nil, nil, 3000)
+    end
+    return false
+end
+
+local function ready(chair)
+    local a = db.actor
+    return a and a:alive() and (XrrIsHosted() or XrrIsConnected())
+        and not XrrPlayers():IsLocalWounded() and not a:get_attached_vehicle()
+        and not a:is_talking() and (chair or bit.band(level.actor_moving_state(), MOVE_OR_AIR) == 0)
+        and not trio_pose.is_posed()
+end
+
+-- Chair actions compensate for the horizontal offset of the regular idle.
+-- Only a position reached by our own placement is eligible for a later return.
+local function owns_position(p)
+    return db.actor and rawequal(db.actor, p.actor)
+        and db.actor:position():distance_to(p.action_target or p.target)
+            < (p.action_target and .025 or .12)
+end
+
+-- Neither a delayed answer nor a second end notification can free a newer occupant.
+local function finish(s, reason)
+    if current ~= s then return end
+    if s.action then end_action(reason) end
+    current = nil
+    trio_furniture_motion.release(s.token)
+    -- Never move a wounded player, a passenger or a freshly loaded actor to an old level.
+    if s.placed and owns_position(s.placement) and (reason == "command" or reason == "complete" or reason == "move"
+            or reason == "hit" or reason == "cancel" or reason == "refused")
+        and db.actor and db.actor:alive() and not XrrPlayers():IsLocalWounded()
+        and not db.actor:get_attached_vehicle() then
+        trio_furniture.leave(s.placement)
+    end
+end
+
+function request(obj, kind)
+    -- A standalone copy of stage 07 accepts and ignores extra start arguments.
+    -- Do not reserve, move or accidentally play its ground pose without the shared API.
+    local chair = kind == "chair"
+    if chair and current and current.placement.chair then
+        -- HF may dispatch again before the next actor update.
+        return current.placement.id == obj:id()
+    end
+    if not trio_pose.kind or not trio_pose.ground_idle or current or not ready(chair) then
+        if chair then return false end
+        return refuse("st_trio_furniture_busy")
+    end
+    local clips = trio_furniture_motion.clips(kind)
+    if not clips then return refuse("st_trio_pose_no_motion") end
+    local p, why = trio_furniture.prepare(obj, kind)
+    if not p then
+        printf("[trio_furniture] refused %s: %s", tostring(kind), tostring(why))
+        return refuse("st_trio_furniture_blocked")
+    end
+    local token, reason = trio_furniture_motion.acquire(obj)
+    if not token and chair and reason ~= "occupied" then return false end
+    if not token then return refuse("st_trio_furniture_busy") end
+    current = { token = token, placement = p, clips = clips, deadline = time_global() + WAIT_MS }
+    -- The radial menu closes after its callback. Even the host enters on the next update.
+    return true
+end
+
+-- Only the current seated actor can start an action on this prop.
+local function action_ready(s)
+ return s and s.active and not s.lost and not s.action
+  and trio_furniture_motion.is_held(s.token)==true and trio_furniture.valid(s.placement)
+end
+function action_yaw()
+ return current and trio_furniture.action_yaw(current.placement)
+end
+function action_available()
+ local s=current
+ return action_ready(s) and trio_furniture.action_yaw(s.placement)~=nil or false
+end
+function begin_action()
+ local s=current
+ if not action_ready(s) then return false end
+ local a=trio_furniture.action_plan(s.placement)
+ if not a then return false end
+ s.action=a
+ local ok,placed=pcall(trio_furniture.action_place,s.placement,a)
+ if not ok or not placed then
+  -- Keep a partial move for the controller's ordered rollback.
+  if not s.placement.action_target then
+   s.action=nil
+  end
+  return false
+ end
+ return true
+end
+function end_action(reason)
+ local s=current
+ if not s or not s.action then return true end
+ local a=s.action; s.action=nil
+ if reason=='death' or reason=='destroy' or reason=='level' or reason=='load'
+  or reason=='disconnect' or reason=='wounded' or reason=='vehicle' or reason=='alignment'
+  or not trio_furniture.action_leave(s.placement,a) then
+  s.placed=false; s.lost=true
+  return false
+ end
+ return true
+end
+local function advance(s)
+    if s.active and trio_pose.kind() ~= "furniture" then return finish(s, "cancel") end
+    -- The first stop may still be turning back from an action. Its callback
+    -- owns completion; another stop would overwrite the pending command.
+    if s.lost then return end
+    local held = trio_furniture_motion.is_held(s.token)
+    local valid = trio_furniture.valid(s.placement)
+        and (not s.action or trio_furniture.action_valid(s.placement,s.action))
+    if s.active then
+        if not held or not valid then
+            -- A stationary actor needs the actual stand-up clip. A plain stop
+            -- drops the override but leaves its last frame until the next step.
+            -- The shared controller still interrupts immediately on a wound.
+            s.lost = true
+            if not owns_position(s.placement) then
+                s.placed = false -- an external relocation supersedes our return point
+            end
+            trio_pose.stop("command")
+        elseif s.placement.chair and trio_pose.phase() ~= "exit" then
+            -- Physics can settle an action root through a non-colliding seat.
+            -- Keep the actor on the selected anchor, without changing the orbit.
+            local target = s.placement.action_target or s.placement.target
+            if db.actor:position():distance_to(target) > .012 then
+                db.actor:set_actor_position(target, true, false)
+            end
+        end
+        return
+    end
+    if not valid or not ready(s.placement.chair) then return finish(s, "cancel") end
+    if s.placement.chair then
+        if not held then return finish(s, "cancel") end
+        if trio_furniture_motion.occupied(s.placement.object) then
+            finish(s, "cancel")
+            return refuse("st_trio_furniture_busy")
+        end
+    elseif held == false or time_global() >= s.deadline then
+        finish(s, "cancel")
+        return refuse("st_trio_furniture_busy")
+    end
+    if held == nil then return end
+    -- The native menu has closed. Use this chair's anchor immediately.
+    if not trio_furniture.place(s.placement) then
+        finish(s, "cancel")
+        return refuse("st_trio_furniture_blocked")
+    end
+    s.placed = true
+    s.clips.heading = s.placement.yaw
+    if trio_furniture.action_yaw(s.placement) then
+        s.clips.actions=trio_actions_motion.list("chair")
+        s.clips.action_variants={}
+        for _,id in ipairs(s.clips.actions) do s.clips.action_variants[id]="chair" end
+    end
+    s.active = trio_pose.start("furniture", s.clips, function(reason) finish(s, reason) end)
+    if s.placement.chair then s.token.active = s.active end
+    if not s.active then finish(s, "refused") end
+end
+
+local function update()
+    local s = current
+    if not s then return end
+    local ok, err = pcall(advance, s)
+    if not ok then
+        printf("[trio_furniture] lost seat: %s", tostring(err))
+        if s.active and trio_pose.kind() == "furniture" then trio_pose.stop("cancel") end
+        finish(s, "cancel")
+    end
+end
+
+-- Also cover requests which never got as far as starting a shared pose.
+local function reset()
+    if current then finish(current, "destroy") end
+end
+
+function on_game_start()
+    RegisterScriptCallback("actor_on_update", update)
+    RegisterScriptCallback("actor_on_before_death", reset)
+    RegisterScriptCallback("on_before_level_changing", reset)
+    RegisterScriptCallback("actor_on_net_destroy", reset)
+    RegisterScriptCallback("actor_on_first_update", reset)
+end

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="trio_nearby_equipped"><text>Надето на мне</text></string>
+    <string id="trio_nearby_loading"><text>Загрузка окружения...</text></string>
+<string id="trio_nearby_timeout"><text>Нет подтверждения хоста. Обновите источник.</text></string>
+    <string id="trio_nearby_inventory"><text>В инвентаре</text></string>
+    <string id="trio_nearby_rename"><text>Переименовать</text></string>
+    <string id="trio_nearby_pickup"><text>Подобрать</text></string>
+    <string id="trio_nearby_save"><text>Сохранить</text></string>
+    <string id="trio_nearby_cancel"><text>Отмена</text></string>
+    <string id="trio_nearby_reset"><text>Сбросить</text></string>
+    <string id="trio_nearby_invalid"><text>Введите имя без разметки</text></string>
+    <string id="trio_nearby_conflict"><text>Имя изменилось. Откройте меню заново.</text></string>
+    <string id="trio_nearby_name_timeout"><text>Нет подтверждения от хоста</text></string>
+</string_table>

@@ -1,0 +1,35 @@
+-- AMCM supplies its collected pages before building the key map. Run after
+-- zzz_player_injuries_mcm. No extra page and no change to conflict handling.
+function on_mcm_load(pages)
+    if not pages or not getFS():exist("$game_scripts$","trio_health_atlas.script") then return end
+    local h,f8=DIK_keys.DIK_H,DIK_keys.DIK_F8
+    local keys={
+        trio_pose={"health_key",h,f8},
+        body_health_system={"hud_toggle_key_bind",f8,h},
+        exo_power={"keybind",f8,h}
+    }
+    for _,page in ipairs(pages) do
+        local entry=keys[page.id]
+        if entry then
+            for _,opt in ipairs(page.gr or {}) do
+                if opt.id==entry[1] and opt.type=="key_bind" then
+                    opt.def=entry[2]
+                    entry.path=page.id.."/"..opt.id
+                end
+            end
+        end
+    end
+    local config=axr_main.config
+    local flag="trio_pose/health_layout_pt3"
+    if config:r_value("mcm",flag,1,false) then return end
+    -- Never overwrite a hand-edited profile, even one with a single change.
+    -- Missing values on a new profile are filled by AMCM from the defaults.
+    for _,entry in pairs(keys) do
+        if not entry.path then return end
+        local key=config:r_value("mcm",entry.path,2)
+        if key~=nil and key~=entry[3] then return end
+    end
+    for _,entry in pairs(keys) do config:w_value("mcm",entry.path,entry[2]) end
+    config:w_value("mcm",flag,true)
+    config:save()
+end

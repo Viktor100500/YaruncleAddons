@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="trio_nearby_equipped"><text>Equipped by me</text></string>
+    <string id="trio_nearby_loading"><text>Loading nearby storage...</text></string>
+<string id="trio_nearby_timeout"><text>Host response timed out. Refresh the source.</text></string>
+    <string id="trio_nearby_inventory"><text>In inventory</text></string>
+    <string id="trio_nearby_rename"><text>Rename</text></string>
+    <string id="trio_nearby_pickup"><text>Pick up</text></string>
+    <string id="trio_nearby_save"><text>Save</text></string>
+    <string id="trio_nearby_cancel"><text>Cancel</text></string>
+    <string id="trio_nearby_reset"><text>Reset</text></string>
+    <string id="trio_nearby_invalid"><text>Enter a name without formatting</text></string>
+    <string id="trio_nearby_conflict"><text>Name changed. Reopen the menu.</text></string>
+    <string id="trio_nearby_name_timeout"><text>No confirmation from the host</text></string>
+</string_table>

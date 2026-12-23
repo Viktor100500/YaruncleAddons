@@ -1,0 +1,558 @@
+-- A scoped loot view of real workshop sources. No replacement for loot.start,
+-- no synthetic partner and no change to repair or parts replacement.
+local installed, native
+local left, right = "npc_bag", "actor_bag"
+
+local function shift()
+    return key_state(DIK_keys.DIK_LSHIFT) ~= 0 or key_state(DIK_keys.DIK_RSHIFT) ~= 0
+end
+
+local function message(inv,reason)
+    local s = inv._trio_nearby
+    trio_nearby_ui.refresh(inv,s.snap,s.selected,trio_nearby_transfer.busy() or s.scan_job ~= nil or s.build ~= nil,reason)
+end
+
+local function invalidate(inv)
+    inv.hover.bag,inv.hover.idx = false,false
+    inv:UnHighlight_All()
+    inv:Picker_Toggle()
+    if inv.item_props:IsShown() then inv.item_props:OnHide() end
+    inv.item_info:Update()
+    if shift() then inv._trio_hold = true end
+end
+
+local function left_reset(inv)
+    trio_nearby_view.remember(inv)
+    invalidate(inv)
+    local cc = inv.CC.npc_bag
+    local saved = cc.disable_callback.On_CC_Add
+    cc.disable_callback.On_CC_Add = true
+    inv:LMode_ResetNPCInventory()
+    cc.disable_callback.On_CC_Add = saved
+end
+
+local function bind(inv,snap,selected,reason)
+    local s = inv._trio_nearby
+    local src = selected and snap.by_id[selected]
+    local old = selected and s.snap.by_id[selected]
+    if selected and (not src or not old or old.section ~= src.section or old.access_id ~= src.access_id) then
+        selected,reason = nil,"unavailable"
+    end
+    s.snap,s.selected = snap,selected
+    inv.npc_id,inv.npc_is_box = selected or false,selected ~= nil
+    message(inv,reason)
+end
+
+local function finish(inv,reason)
+    local s = inv._trio_nearby
+    if not s then return end
+    s.dirty,s.reason = true,reason
+    -- Keep the actor bag current without replacing the independent left view.
+    inv:On_Item_Update()
+end
+
+local function request_contents(inv)
+    local s=inv._trio_nearby
+    local ids=trio_nearby_transfer.request_contents(s.snap,s.selected) or {}
+    trio_nearby_reply.begin(s,ids,time_continual())
+end
+
+local function begin_scan(inv)
+    local s=inv._trio_nearby
+    s.scan_job=trio_nearby_storage.begin_scan(s.stash)
+    s.scan_generation=s.generation
+    if s.first or s.selection_changed then message(inv,"loading") end
+end
+local function rescan(inv)
+    local s=inv._trio_nearby
+    if s.choose then
+        trio_nearby_view.cancel(inv)
+        inv.CC.npc_bag:Reset()
+        s.selected=s.choose.id
+        s.selection_changed=true
+        s.choose=nil
+        s.generation=s.generation+1
+        s.scan_job=nil
+        -- A choice only binds a snapshot built for that choice. Late remote
+        -- content callbacks can mark dirty, never restore an old selection.
+        request_contents(inv)
+    end
+    if not s.scan_job then begin_scan(inv) end
+    local snap=trio_nearby_storage.step_scan(s.scan_job,96)
+    if not snap then return end
+    if s.scan_generation~=s.generation then s.scan_job=nil; return end
+    s.scan_job=nil
+    local selected=s.selected
+    local repaint=s.first or s.selection_changed or trio_nearby_view.changed(s.snap,snap,selected)
+    local delta=repaint and not s.first and not s.selection_changed and trio_nearby_view.remove_delta(inv,snap)
+    bind(inv,snap,selected,s.reason)
+    if repaint and not delta then left_reset(inv) end
+    if s.first then request_contents(inv) end
+    s.first,s.dirty,s.reason,s.selection_changed=nil,nil,nil,nil
+    s.next_scan=time_continual()+1200
+end
+
+-- Snapshot selection is local to the left bag. Native actor ParseInventory and
+-- its category/search state are never mutated, even during category callbacks.
+local function parse(inv,npc,all,id_list,ignore_kind)
+    local s=inv._trio_nearby
+    if not s or (npc and npc:id()==AC_ID) then
+        return native.ParseInventory(inv,npc,all,id_list,ignore_kind)
+    end
+    local items={}
+    for _,source in ipairs(s.snap.sources) do
+        if not s.selected or s.selected==source.id then
+            local box=level.object_by_id(source.id)
+            if box and box:section()==source.section then
+                for _,entry in ipairs(source.item_ids or source.items) do
+                    local id=type(entry)=="number" and entry or entry:id()
+                    local obj=level.object_by_id(id)
+                    local parent=obj and obj:parent()
+                    if parent and parent:id()==source.id and s.snap.owner_by_id[id]==source.id
+                        and trio_nearby_view.category(obj,s.kind,ignore_kind) then
+                        if id_list then items[id]=obj else items[#items+1]=obj end
+                    end
+                end
+            end
+        end
+    end
+    return items
+end
+
+-- Keep FindSimilar's condition, upgrade, multiuse and dont_stack rules intact.
+-- Both lookup paths (by section and by condition) see just the source's cells.
+function similar(cc,obj,sec,owners,find)
+    local id = obj and owners[obj:id()]
+    if not id then return false end
+    local section = sec or obj:section()
+    local cells,indices = {},{}
+    for item,idx in pairs(cc.indx_sec[section] or {}) do
+        local cell = cc.cell[idx]
+        if cell and owners[cell.ID] == id then
+            cells[idx],indices[item] = cell,idx
+        end
+    end
+    if not next(cells) then return false end
+    local view = {cell=cells,indx_sec={[section]=indices}}
+    return find(setmetatable(view,{__index=cc}),obj,section)
+end
+
+function category_click(inv,i,ignore)
+    local s=inv._trio_nearby
+    if not s then return end
+    -- These are the existing central buttons. In nearby they control only
+    -- the left projection; possible_kind still belongs to the actor bag.
+    if not inv.sort_btn[i]:GetCheck() then
+        inv.sort_btn[i]:SetCheck(true)
+        return
+    end
+    for j,b in ipairs(inv.sort_btn) do b:SetCheck(i==j) end
+    s.kind=parse_list(ini_sys,"button_sort_tab_"..i,"kinds",true) or {s_all=true}
+    if ignore then return end
+    s.generation=s.generation+1;s.scan_job=nil
+    left_reset(inv)
+    s.anchor=nil -- an intentional category choice starts at the top
+end
+
+local function install_controls(inv)
+    if inv._trio_nearby_controls then return end
+    inv._trio_nearby_controls=true
+    trio_nearby_view.install(inv)
+    local cc = inv.CC.npc_bag
+    local find = cc.FindSimilar
+    cc.FindSimilar = function(self,obj,sec)
+        local s = inv._trio_nearby
+        if not s or s.selected then return find(self,obj,sec) end
+        return similar(self,obj,sec,s.snap.owner_by_id,find)
+    end
+    trio_nearby_ui.init(inv,function(id)
+        -- Defer ClearList until after CUIComboBox has returned from its click.
+        local s = inv._trio_nearby
+        if s then s.choose = {id=id} end
+    end)
+end
+
+local function allowed(inv,obj,bag,id)
+    local previous,box = inv.npc_id,inv.npc_is_box
+    inv.npc_id,inv.npc_is_box = id,true
+    local ok,pass = pcall(native.Cond_Move,inv,obj,bag)
+    inv.npc_id,inv.npc_is_box = previous,box
+    if not ok then
+        printf("![Trio nearby] move veto: %s",tostring(pass))
+        return false
+    end
+    return pass
+end
+
+local function blocked(inv,bag)
+    local s = inv._trio_nearby
+    if bag ~= left and not s.selected then message(inv,"choose"); return true end
+    if bag ~= right and bag ~= left then return true end
+    if s.choose or s.scan_job or s.build or trio_nearby_transfer.busy() or trio_search_lists.pending(inv,bag) then
+        message(inv,"pending")
+        return true
+    end
+    return false
+end
+
+local function permitted(inv,obj,bag,temp,to)
+    if not inv._trio_nearby then return native.Cond_Move(inv,obj,bag,temp,to) end
+    if to and to ~= (bag == left and right or left) then return false end
+    if bag ~= right and bag ~= left then return false end
+    local s = inv._trio_nearby
+    if not obj then return false end
+    if type(obj) == "number" then obj = level.object_by_id(obj) end
+    if not obj or not inv:ValidOwner(obj,bag==right) then
+        s.dirty,s.reason = true,"stale"
+        return false
+    end
+    if bag == right and not s.selected then
+        -- Preserve Move in the context menu. Its invocation, double click,
+        -- Shift and drag all end at the same pre-transfer refusal.
+        if temp then return true end
+        message(inv,"choose")
+        return false
+    end
+    if not s.bulk and blocked(inv,bag) then return false end
+    local id = s.selected or s.snap.owner_by_id[obj:id()]
+    if not id then return false end
+    local dest = level.object_by_id(id)
+    if not dest or not s.snap.by_id[id] or dest:section() ~= s.snap.by_id[id].section then
+        s.dirty,s.reason = true,"unavailable"
+        return false
+    end
+    -- Bulk must still run SortingPlus' PUTALL favourites veto. Transfer
+    -- validates all retained IDs and re-runs Cond_Move on a fresh snapshot.
+    if s.bulk or temp then
+        if bag == right and not trio_nearby_storage.can_fit(s.snap.by_id[id],obj) then
+            if s.bulk then s.bulk.reason = "full" end
+            return not s.bulk
+        end
+        return allowed(inv,obj,bag,id)
+    end
+    return true
+end
+
+local function collect(inv,list,id)
+    if not id or list.seen[id] then return end
+    local s = inv._trio_nearby
+    local cc = inv.CC[list.bag]
+    local obj = level.object_by_id(id)
+    local src = list.bag == left and s.snap.owner_by_id[id] or s.selected
+    local cell = cc.cell[cc.indx_id[id]]
+    if not obj or not cell or cell.section ~= obj:section() or src ~= list.box
+        or (list.bag == left and not s.snap.owner_by_id[id]) then
+        list.reason = "stale"
+        return
+    end
+    list.seen[id]=true
+    list.rows[#list.rows+1] = {box=src,id=id,sec=obj:section()}
+end
+
+local function send(inv,list)
+    local s = inv._trio_nearby
+    if #list.rows == 0 then
+        if list.reason then finish(inv,list.reason) end
+        return
+    end
+    local reason = trio_nearby_transfer.start(inv,s.snap.by_id[list.box],list.bag,list.rows,allowed,finish,list.reason,list.bulk)
+    if reason or trio_nearby_transfer.busy() then message(inv,reason) end
+end
+
+local function move(inv,obj,bag,stack)
+    local s = inv._trio_nearby
+    if not s then
+        if stack then return native.Action_Move_All(inv,obj,bag) end
+        return native.Action_Move(inv,obj,bag)
+    end
+    if blocked(inv,bag) then return end
+    local id = type(obj)=="number" and obj or obj and obj:id()
+    if s.bulk then return collect(inv,s.bulk,id) end
+    local box = s.selected or s.snap.owner_by_id[id]
+    local list = {bag=bag,box=box,rows={},seen={}}
+    local cc = inv.CC[bag]
+    local cell = cc.cell[cc.indx_id[id]]
+    if not cell or not box then return finish(inv,"stale") end
+    if stack then
+        for child in pairs(cell.childs or {}) do
+            if child ~= id then collect(inv,list,child) end
+        end
+    end
+    collect(inv,list,id)
+    send(inv,list)
+end
+
+local function bulk(inv,bag)
+    local s = inv._trio_nearby
+    local action = bag == left and native.LMode_TakeAll or native.LMode_PutAll
+    if not s then return action(inv) end
+    if s.bulk or blocked(inv,bag) or not s.selected or trio_search_ui.focused(inv) then return end
+    -- Hideout Furniture treats TakeAll on an empty grid as a request to
+    -- dismantle the box. Never call it on a genuinely empty category.
+    if bag == left then
+        trio_search_lists.before_native(inv,bag)
+        if not next(inv.CC[bag].indx_id) then
+            trio_search_lists.after_native(inv,bag)
+            return
+        end
+    end
+    local list = {bulk=true,bag=bag,box=s.selected,rows={},seen={}}
+    s.bulk = list
+    local ok,err=pcall(action,inv)
+    s.bulk = nil
+    if not ok then error(err) end
+    send(inv,list)
+end
+
+local function drag(inv,bag,idx)
+    if not inv._trio_nearby then return native.On_CC_DragDrop(inv,bag,idx) end
+    if game.only_movekeys_allowed() then return end
+    local obj = inv.CC[bag]:GetObj(idx)
+    if not obj then return end
+    local from = inv:Picker_Ownership(bag,idx,obj)
+    if (from == right or from == "actor_equ" or from == "actor_belt") and inv.CC[left]:IsCursorOverWindow() then
+        if from ~= right then
+            if not inv._trio_nearby.selected then message(inv,"choose") end
+            return
+        end
+        return move(inv,obj,right,inv.holding_ctrl)
+    end
+    if from == left and inv.CC[right]:IsCursorOverWindow() then return move(inv,obj,left,inv.holding_ctrl) end
+    return native.On_CC_DragDrop(inv,bag,idx)
+end
+
+local function install_fast_transfer()
+    -- 04's instance guard runs first. Capture the stack here, never let a
+    -- delayed Fast Transfer batch look up a new occupant after a switch.
+    local fast = ish_fast_transfer
+    local previous = fast.Ishy_On_Hover
+    local function hover(cc,idx)
+        local inv = ui_inventory.GUI
+        local s = inv and inv._trio_nearby
+        if not s or not idx or (cc.ID ~= left and cc.ID ~= right) or not shift() then
+            return previous(cc,idx)
+        end
+        if s.held_bag == cc.ID and s.held_index == idx then return end
+        if inv._trio_nearby_ui.combo:GetHeight() > 21 or game.only_movekeys_allowed() then return end
+        local cell = cc.cell[idx]
+        local obj = cell and cc:GetObj(idx)
+        if not obj or obj:id() ~= cell.ID then return end
+        s.held_bag,s.held_index = cc.ID,idx
+        move(inv,obj,cc.ID,true)
+    end
+    fast.Ishy_On_Hover = hover
+    if utils_ui.UICellContainer.On_Hover == previous then utils_ui.UICellContainer.On_Hover = hover end
+end
+
+local function update(inv,...)
+    local s = inv._trio_nearby
+    if not s then return native.Update(inv,...) end
+    trio_nearby_transfer.poll()
+    if not shift() then s.held_bag,s.held_index = nil,nil end
+    local waiting=trio_nearby_reply.poll(s,time_continual())
+    local busy = trio_nearby_transfer.busy()
+    if not busy and (s.scan_job or s.choose or s.dirty or time_continual() >= s.next_scan) then rescan(inv) end
+    trio_nearby_view.step(inv)
+    native.Update(inv,...)
+    if inv._trio_nearby then
+        trio_nearby_view.restore(inv) -- after native deferred display AND search settle
+        local loading=(s.scan_job~=nil and (s.first or s.selection_changed)) or s.build~=nil or waiting
+        -- A background scan leaves the existing view live. blocked() still
+        -- gates transfers on scan_job, without flashing a progress message.
+        trio_nearby_ui.pending(inv,trio_nearby_transfer.busy() or loading,loading)
+        trio_nearby_ui.update(inv)
+    end
+end
+
+local function detach(inv)
+    local s = inv._trio_nearby
+    trio_nearby_transfer.detach(inv)
+    trio_nearby_view.cancel(inv)
+    inv._trio_nearby = nil
+    -- Return the shared controls to the unchanged actor category.
+    for i,b in ipairs(inv.sort_btn) do b:SetCheck(s.actor_tabs[i]) end
+    trio_nearby_ui.close(inv)
+    inv.npc_id,inv.npc_is_box = false,false
+    return s
+end
+
+local function close(inv,...)
+    if not inv._trio_nearby then return native.Close(inv,...) end
+    if inv._trio_nearby.reclaiming then return end
+    local s = detach(inv)
+    native.Close(inv,...)
+    local w = s.workshop
+    if not db.actor or not db.actor:alive() or level.name() ~= s.level or XrrPeerWorldOrphaned then return end
+    if s.furniture then
+        if level.object_by_id(s.furniture) then ui_furniture_workshop.start_dialog(s.furniture) end
+        return
+    end
+    if w.stashId and not level.object_by_id(w.stashId) then return end
+    w:Reset(w.owner,w.mechanic,w.toolkits_workshop,w.dbg)
+    if s.page == "service" then zzzzzzzz_trio_service.open(w)
+    elseif s.page then w["OnButton_" .. s.page](w) end
+    w:ShowDialog(true)
+    Register_UI("UIWorkshop","ui_workshop")
+end
+
+function open(w)
+    if (not w.return_furniture and (not w:IsShown() or w.trio_tx)) or (ui_inventory.GUI and ui_inventory.GUI:IsShown()) then return end
+    local s = {workshop=w,level=level.name(),stash=w.stashId,furniture=w.return_furniture,
+        kind={s_all=true},next_scan=0,generation=1,first=true}
+    s.snap = {sources={},by_id={},items={},owner_by_id={},item_state_by_id={}}
+    if w.trio_active then
+        s.page = "service"
+        w.trio_panel:close()
+        w.trio_active = false
+        w.trio_button:Show(true)
+    elseif not s.furniture then
+        for _,page in ipairs({"repair","upgrade","craft"}) do
+            if w["dlg_" .. page]:IsShown() then s.page=page; break end
+        end
+    end
+    -- Suspend instead of Close: the real tab objects retain their stashId.
+    if not s.furniture then
+        w:HideDialog()
+        w:Show(false)
+        Unregister_UI("UIWorkshop")
+    end
+    if not ui_inventory.GUI then ui_inventory.GUI = ui_inventory.UIInventory() end
+    local inv = ui_inventory.GUI
+    ui_inventory.change_last_mode(4)
+    inv.mode = "loot"
+    inv:Reset(nil)
+    inv.box_init_update.state = false
+    inv._trio_nearby = s
+    install_controls(inv)
+    s.actor_tabs={}
+    for i,b in ipairs(inv.sort_btn) do s.actor_tabs[i]=b:GetCheck();b:SetCheck(i==1) end
+    trio_nearby_ui.open(inv,s.snap,nil)
+    inv:LMode_ResetInventories()
+    inv:UpdateInfo(true)
+    inv:ShowDialog(true)
+    _GUIs_keyfree.UIInventory = false
+    Register_UI("UIInventory","ui_inventory")
+    begin_scan(inv)
+end
+
+local furniture_serial=0
+function open_furniture(dlg)
+    local id=dlg.obj_id
+    local actor=db.actor
+    local fixture=level.object_by_id(id)
+    if not actor or not actor:alive() or not fixture then return end
+    furniture_serial=furniture_serial+1
+    local serial,actor_id,where,section=furniture_serial,actor:id(),level.name(),fixture:section()
+    local peer=XrrIsConnected() and not XrrIsHost()
+    local session,hosted=XrrSessionActive,XrrIsHosted()
+    local deadline=time_continual()+7000
+    dlg:Close()
+    local function ready(stash)
+        CreateTimeEvent("trio_nearby","furniture_open",0.1,function()
+            if serial~=furniture_serial or not db.actor or not db.actor:alive() or db.actor:id()~=actor_id
+                or level.name()~=where or XrrPeerWorldOrphaned
+                or (XrrIsConnected() and not XrrIsHost())~=peer
+                or XrrSessionActive~=session or XrrIsHosted()~=hosted or time_continual()>deadline then return true end
+            local obj=level.object_by_id(id)
+            if not obj or obj:section()~=section or obj:parent() or distance_between_safe(db.actor,obj)>3 then return true end
+            if not level.object_by_id(stash) then return false end
+            open({stashId=stash,return_furniture=id})
+            return true
+        end)
+    end
+    if peer then
+        xrr_use_intent.request{verb="hf:workshop_stash",obj_id=id,state=true,
+            resolve=xrr_use_intent.mdata_box_resolver("workshop_stashes"),on_ready=ready}
+    else
+        local stash=ui_furniture_workshop.GetStash(id)
+        if stash then ready(stash) end
+    end
+end
+
+function on_game_start()
+    if installed then return end
+    installed = true
+    trio_nearby_equipped.install()
+    local furniture=ui_furniture_workshop.UIFurnitureWorkshop
+    local init=furniture.InitControls
+    function furniture:InitControls()
+        init(self)
+        local xml=CScriptXmlInit()
+        xml:ParseFile("trio_nearby.xml")
+        self.trio_nearby_button=xml:Init3tButton("furniture_entry",self.back)
+        self.btn_use_workshop:SetWndPos(vector2():set(20,184))
+        self.btn_access_stash:SetWndPos(vector2():set(133,184))
+        self:Register(self.trio_nearby_button,"trio_nearby_entry")
+        self:AddCallback("trio_nearby_entry",ui_events.BUTTON_CLICKED,function()
+            open_furniture(self)
+        end,self)
+    end
+
+    local cls = ui_inventory.UIInventory
+    native = {}
+    for _,name in ipairs({"Update","Close","ParseInventory","ValidOwner","LMode_Init",
+        "Cond_Move","Action_Move","Action_Move_All","On_CC_DragDrop","LMode_RefreshInventories",
+        "LMode_TakeAll","LMode_PutAll","On_Sort"}) do native[name] = cls[name] end
+    cls.Update,cls.Close,cls.ParseInventory = update,close,parse
+    function cls:On_Sort(i,ignore)
+        if self._trio_nearby then return category_click(self,i,ignore) end
+        return native.On_Sort(self,i,ignore)
+    end
+    cls.Cond_Move,cls.On_CC_DragDrop = permitted,drag
+    function cls:Action_Move(obj,bag) return move(self,obj,bag,false) end
+    function cls:Action_Move_All(obj,bag) return move(self,obj,bag,true) end
+    function cls:LMode_TakeAll() return bulk(self,left) end
+    function cls:LMode_PutAll() return bulk(self,right) end
+    function cls:ValidOwner(obj,actor)
+        local s = self._trio_nearby
+        if not s or actor then return native.ValidOwner(self,obj,actor) end
+        local parent = obj and obj:parent()
+        return parent and s.snap.owner_by_id[obj:id()] == parent:id()
+            and (not s.selected or s.selected == parent:id())
+    end
+    function cls:LMode_Init(obj)
+        if not self._trio_nearby then return native.LMode_Init(self,obj) end
+        if not trio_nearby_transfer.busy() then
+            finish(self)
+            request_contents(self)
+        end
+    end
+    function cls:LMode_RefreshInventories()
+        local s=self._trio_nearby
+        if not s then return native.LMode_RefreshInventories(self) end
+        if s.scan_job or s.build or trio_nearby_transfer.busy() then return end
+        -- Search's ordinary loot refresh restores/projects both bags. Our left
+        -- bag belongs to the scanner; touching it here loses its scroll anchor.
+        trio_search_lists.before_native(self,"actor_bag")
+        local cc=self.CC.actor_bag
+        local items=self:ParseInventory(db.actor,nil,true)
+        for id,obj in pairs(items) do if not cc.indx_id[id] then cc:AddItem(obj,obj:section()) end end
+        for id in pairs(cc.indx_id) do if not items[id] then cc:RemoveItem_byID(id) end end
+        trio_search_lists.after_native(self,"actor_bag")
+    end
+    local capture = trio_search_ui.block_key
+    trio_search_ui.block_key = function(inv,dik,action)
+        -- The expanded native list can cover the edit if there are many boxes.
+        if inv._trio_nearby and inv._trio_nearby_ui.combo:GetHeight() > 21
+            and dik == DIK_keys.MOUSE_1 and action == ui_events.WINDOW_KEY_PRESSED then return false end
+        return capture(inv,dik,action)
+    end
+    local refresh=xrr_net_client.on_container_ui_refresh
+    local function refresh_nearby(id)
+        local inv = ui_inventory.GUI
+        local s = inv and inv._trio_nearby
+        if not s then if refresh then return refresh(id) end;return end
+        trio_nearby_reply.arrive(s,id,time_continual())
+        if s.snap.by_id[id] and (not s.selected or s.selected==id) then s.dirty = true end
+    end
+    xrr_net_client.on_container_ui_refresh=function(id) return refresh_nearby(id) end
+    install_fast_transfer()
+    RegisterScriptCallback("GUI_on_hide",function(name)
+        local inv = ui_inventory.GUI
+        if name == "UIInventory" and inv and inv._trio_nearby and not inv.trio_service_suspended then detach(inv) end
+    end)
+    xrr_register_cleanup(function()
+        local inv = ui_inventory.GUI
+        if inv and inv._trio_nearby then detach(inv) end
+    end)
+end

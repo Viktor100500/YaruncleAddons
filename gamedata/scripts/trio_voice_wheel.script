@@ -1,0 +1,448 @@
+--[[
+    YaruncleAddons: круг голосовых реплик на отдельной клавише MCM (по умолчанию C).
+    Одиннадцать утверждённых категорий в одном кольце. Esc, правая кнопка мыши и повторное
+    нажатие клавиши закрывают круг и ничего не проигрывают.
+
+    Зависимости (все необязательны на загрузке, проверяются при открытии):
+      trio_voice   - выбор записи, звук, сеть (CATEGORIES, has_category, is_busy, play)
+      trio_voice_mcm - выбранный голос
+      haru_arm     - класс радиального меню Haru Quick Action Wheel (текстуры ui_qaw_* берутся оттуда же)
+      agdd_voiced_actor - старый обработчик комментариев на этой клавише снимается с on_key_press
+]]
+
+local UI_NAME = "UITrioVoiceWheel"
+local XML_NAME = "trio_voice_wheel.xml"
+local DEBOUNCE_MS = 250
+local DEFAULT_CATEGORIES = { "fight", "post_combat", "hello", "conversation", "music_positive", "music_negative", "joke_positive", "joke_negative", "thanks", "joke", "story" }
+local CATEGORY_STR = {
+    fight = "trio_voice_cat_fight",
+    post_combat = "trio_voice_cat_post_combat",
+    hello = "trio_voice_cat_hello",
+    conversation = "trio_voice_cat_conversation",
+    music_positive = "trio_voice_cat_music_positive",
+    music_negative = "trio_voice_cat_music_negative",
+    joke_positive = "trio_voice_cat_joke_positive",
+    joke_negative = "trio_voice_cat_joke_negative",
+    thanks = "trio_voice_cat_thanks",
+    joke = "trio_voice_cat_joke",
+    story = "trio_voice_cat_story",
+}
+
+local REASON_STR = {
+    busy = "trio_voice_msg_busy",
+    dead = "trio_voice_msg_dead",
+    no_line = "trio_voice_msg_no_line",
+    bad_arg = "trio_voice_msg_error",
+    missing_files = "trio_voice_msg_missing_files",
+    no_voice = "trio_voice_msg_no_line",
+}
+
+GUI = nil               -- текущий круг (nil, когда закрыт)
+local last_press = 0
+local owns_click = false
+local classes_ready = false
+local old_dropped = false
+
+-- ---------------------------------------------------------------- вспомогательное
+
+local function tr(id)
+    if game and game.translate_string then
+        return game.translate_string(id)
+    end
+    return id
+end
+
+local function show_hint(id)
+    if actor_menu and actor_menu.set_msg then
+        pcall(actor_menu.set_msg, 1, tr(id), 3)
+    end
+end
+
+local function read_key(path, default)
+    if ui_mcm and ui_mcm.get then
+        local ok, v = pcall(ui_mcm.get, path)
+        if ok and type(v) == "number" and v > 0 then
+            return v
+        end
+    end
+    return default
+end
+
+-- Собственная штатная key_bind на общей странице YaruncleAddons.
+-- Старые настройки VA Refined не мигрируем и не изменяем.
+function get_comments_key()
+    local key = read_key("trio_pose/voice_key", DIK_keys.DIK_C)
+    -- O is reserved for the squad wheel. Do not rewrite saved MCM values.
+    return key == DIK_keys.DIK_O and DIK_keys.DIK_C or key
+end
+
+function get_categories()
+    if trio_voice and type(trio_voice.CATEGORIES) == "table" then
+        return trio_voice.CATEGORIES
+    end
+    return DEFAULT_CATEGORIES
+end
+
+local function current_voice()
+    if trio_voice_mcm and trio_voice_mcm.get_voice then
+        return trio_voice_mcm.get_voice()
+    end
+    return "auto"
+end
+
+-- Сектора по порядку: { {category=, enabled=}, ... }. Отмена добавляется кругом отдельно.
+function build_sectors(voice)
+    local res = {}
+    for _, cat in ipairs(get_categories()) do
+        local enabled = false
+        if trio_voice and trio_voice.has_category then
+            enabled = trio_voice.has_category(voice, cat) and true or false
+        end
+        res[#res + 1] = { category = cat, enabled = enabled }
+    end
+    return res
+end
+
+local function other_ui_open()
+    if type(_GUIs) ~= "table" then
+        return false
+    end
+    for name, _ in pairs(_GUIs) do
+        if name ~= UI_NAME then
+            return true
+        end
+    end
+    return false
+end
+
+local function actor_ok()
+    local a = db and db.actor
+    return a and a:alive() and true or false
+end
+
+-- Можно ли держать круг открытым прямо сейчас.
+local function can_stay_open()
+    if not actor_ok() then return false end
+    if other_ui_open() then return false end
+    return true
+end
+
+-- ---------------------------------------------------------------- закрытие и выбор
+
+local function forget_wheel(w)
+    if GUI == w then
+        GUI = nil
+    end
+end
+
+function close_wheel()
+    local w = GUI
+    GUI = nil
+    if w and w.Close then
+        w:Close()
+    end
+end
+
+-- Выбор сектора. Круг закрывается раньше проигрывания; play решает всё остальное (рандом, звук, сеть).
+function select_category(category)
+    local voice = current_voice()
+    close_wheel()
+    if not trio_voice or not trio_voice.play then
+        show_hint("trio_voice_msg_error")
+        return false
+    end
+    local ok, reason = trio_voice.play(category, voice)
+    if not ok then
+        show_hint(REASON_STR[reason] or "trio_voice_msg_error")
+        return false
+    end
+    return true
+end
+
+-- ---------------------------------------------------------------- классы круга (создаются при первом открытии)
+
+local function scaled(xml, kind, path, parent)
+    local el = xml["Init" .. kind](xml, path, parent)
+    local ratio = (device().height / device().width) / 0.75
+    local pos = el:GetWndPos()
+    el:SetWndSize(vector2():set(el:GetWidth() * ratio, el:GetHeight()))
+    el:SetWndPos(vector2():set(pos.x * ratio, pos.y))
+    return el
+end
+
+-- Haru returns the base window's false even after a selection. Own the
+-- complete mouse gesture in either delivery order (dialog or engine first).
+local function press_mouse(w)
+    if owns_click or w.closed or w ~= GUI then return end
+    owns_click = true
+    if w.hovered_idx and w.options[w.hovered_idx] then
+        w:OnButtonClick(w.hovered_idx)
+    end
+end
+
+local function before_press(key, bind, disabled, flags)
+    if key ~= DIK_keys.MOUSE_1 or not (GUI or owns_click) then return end
+    if GUI and not disabled and flags.ret_value ~= false then press_mouse(GUI) end
+    flags.ret_value = false
+end
+
+local function before_hold(key, bind, disabled, flags)
+    if key == DIK_keys.MOUSE_1 and owns_click then flags.ret_value = false end
+end
+
+local function before_release(key, bind, disabled, flags)
+    if key == DIK_keys.MOUSE_1 and owns_click then
+        flags.ret_value = false
+        owns_click = false
+    end
+end
+
+local function mouse_update()
+    -- A second dialog can swallow the release after our dialog closes.
+    if owns_click and key_state and key_state(DIK_keys.MOUSE_1) == 0 then
+        owns_click = false
+    end
+end
+
+local function ensure_classes()
+    if classes_ready then return true end
+    if not (haru_arm and haru_arm.WheelOption and haru_arm.UIAdvancedRadialMenu) then
+        return false
+    end
+
+    class "TrioVoiceWheel" (haru_arm.UIAdvancedRadialMenu)
+
+    function TrioVoiceWheel:__init(xml) super(xml)
+        self.closed = false
+        self.opened_frame = device().frame
+    end
+
+    function TrioVoiceWheel:UpdateCallback()
+        if not can_stay_open() then
+            self:Close()
+        end
+    end
+
+    function TrioVoiceWheel:OnKeyboard(dik, action)
+        if dik ~= DIK_keys.MOUSE_1 then
+            return haru_arm.UIAdvancedRadialMenu.OnKeyboard(self, dik, action)
+        end
+        if action == ui_events.WINDOW_KEY_PRESSED then
+            press_mouse(self)
+        elseif action == ui_events.WINDOW_KEY_RELEASED then
+            owns_click = false
+        end
+        return true
+    end
+
+    function TrioVoiceWheel:OnKeyboardCallback(dik, keyboard_action)
+        if keyboard_action ~= ui_events.WINDOW_KEY_PRESSED then
+            return false
+        end
+        -- X-Ray forwards the opening press to the new dialog in the same frame.
+        local comments = dik == get_comments_key()
+        if comments and device().frame == self.opened_frame then
+            return true
+        end
+        if dik == DIK_keys.MOUSE_2 or comments then
+            self:Close() -- отмена
+            return true
+        end
+        return false
+    end
+
+    function TrioVoiceWheel:Close()
+        if self.closed then return end
+        self.closed = true
+        self:HideDialog()
+        Unregister_UI(UI_NAME)
+        forget_wheel(self)
+    end
+
+    class "TrioVoiceWheelOption" (haru_arm.WheelOption)
+
+    function TrioVoiceWheelOption:__init(xml, parent, category, enabled) super(xml, parent)
+        self.category = category -- nil у сектора Отмена
+        if category and not enabled then
+            self.state = haru_arm.States.DISABLED
+        end
+    end
+
+    function TrioVoiceWheelOption:Draw(x, y)
+        haru_arm.WheelOption.Draw(self, x, y)
+
+        self.hover_bg = scaled(self.xml, "Static", "hover_bg", self.container)
+        self:CenterElement(self.hover_bg)
+        self.hover_bg:Show(false)
+
+        local text
+        if self.category then
+            text = tr(CATEGORY_STR[self.category] or self.category):gsub("\\n", "\n")
+            if self.state == haru_arm.States.DISABLED then
+                text = text .. "\n" .. tr("trio_voice_cat_empty")
+            end
+        else
+            text = tr("trio_voice_cat_cancel")
+        end
+        self.label = scaled(self.xml, "TextWnd", "label", self.container)
+        self.label:SetText(text)
+        self:CenterElement(self.label)
+        if self.state == haru_arm.States.DISABLED then
+            self.label:SetTextColor(GetARGB(110, 255, 255, 255))
+        end
+    end
+
+    function TrioVoiceWheelOption:OnState(prev_state, state)
+        if self.hover_bg then
+            self.hover_bg:Show(state == haru_arm.States.TOUCHED)
+        end
+    end
+
+    function TrioVoiceWheelOption:OnClick()
+        if self.category then
+            select_category(self.category)
+        else
+            close_wheel()
+        end
+    end
+
+    classes_ready = true
+    return true
+end
+
+-- ---------------------------------------------------------------- открытие
+
+function open_wheel()
+    if GUI then return false end
+    if not trio_voice then
+        show_hint("trio_voice_msg_error")
+        return false
+    end
+    if not ensure_classes() then
+        show_hint("trio_voice_msg_error")
+        return false
+    end
+
+    local w = TrioVoiceWheel(XML_NAME)
+    local voice = current_voice()
+    if (voice == "killer_1_original_ru" or voice == "killer_3_original_ru")
+        and trio_voice.category_status then
+        local _, reason = trio_voice.category_status(voice, "fight")
+        if reason == "missing_files" then show_hint("trio_voice_ru_install") end
+    end
+    for _, s in ipairs(build_sectors(voice)) do
+        w:AddOption(TrioVoiceWheelOption(w.xml, w, s.category, s.enabled))
+    end
+    w:DrawOptions()
+
+    GUI = w
+    w:ShowDialog(true)
+    Register_UI(UI_NAME, script_name())
+    return true
+end
+
+function on_key_press(key)
+    if key ~= get_comments_key() then return end
+    if GUI then return end
+    if not actor_ok() then return end
+    if db.actor:is_talking() or other_ui_open() then return end
+
+    local now = time_global()
+    if now < last_press + DEBOUNCE_MS then return end
+    last_press = now
+
+    if trio_voice and trio_voice.is_busy and trio_voice.is_busy() then
+        show_hint("trio_voice_msg_busy")
+        return
+    end
+    open_wheel()
+end
+
+-- ---------------------------------------------------------------- замена старого обработчика
+
+-- on_key_press хранит функции по ссылке (axr_main.callback_set, ключ - сама функция), поэтому снимаем
+-- именно ту ссылку, что регистрировал Voiced Actor. Повтор безопасен.
+function drop_old_handler()
+    local _, va = pcall(function() return agdd_voiced_actor end)
+    local old = type(va) == "table" and va.interactive_comments_on_button
+    if old then
+        UnregisterScriptCallback("on_key_press", old)
+        old_dropped = true
+    end
+    return old_dropped
+end
+
+-- The stock companion wheel is opened on kCUSTOM18 release. Move only
+-- that shortcut, leaving the other squad actions and user.ltx untouched.
+local squad_down = false
+local function squad_ready()
+    return actor_ok() and not db.actor:is_talking() and not GUI and not other_ui_open()
+end
+
+local function squad_press(key, bind, disabled, flags)
+    if key ~= DIK_keys.DIK_O or disabled or not squad_ready() then return end
+    if flags.ret_value ~= false then squad_down = true end
+    flags.ret_value = false  -- suppress show_detector, not a global unbind
+end
+
+local function squad_hold(key, bind, disabled, flags)
+    if key == DIK_keys.DIK_O and squad_down then flags.ret_value = false end
+end
+
+local function squad_release(key, bind, disabled, flags)
+    if key ~= DIK_keys.DIK_O or not squad_down then return end
+    squad_down = false
+    local open = not disabled and flags.ret_value ~= false and squad_ready()
+    flags.ret_value = false
+    if open and axr_companions and axr_companions.start_CW then
+        axr_companions.start_CW()
+    end
+end
+
+local function route_squad_keys()
+    local old = axr_companions and axr_companions.on_key_release
+    if not old or not axr_companions.start_CW or not dik_to_bind or not key_bindings then return end
+    UnregisterScriptCallback("on_key_release", old)
+end
+
+local function other_squad_keys(key)
+    if key == DIK_keys.DIK_O or not axr_companions or not axr_companions.start_CW
+        or not axr_companions.on_key_release or not dik_to_bind or not key_bindings then return end
+    if dik_to_bind(key) ~= key_bindings.kCUSTOM18 then axr_companions.on_key_release(key) end
+end
+
+-- ---------------------------------------------------------------- закрытие по событиям
+
+local function on_gui_show(name)
+    squad_down = false
+    if GUI and name ~= UI_NAME then
+        close_wheel()
+    end
+end
+
+local function on_close_event()
+    squad_down = false
+    owns_click = false
+    close_wheel()
+end
+
+function on_game_start()
+    RegisterScriptCallback("actor_on_first_update", route_squad_keys)
+    RegisterScriptCallback("on_key_release", other_squad_keys)
+    RegisterScriptCallback("on_before_key_press", squad_press)
+    RegisterScriptCallback("on_before_key_hold", squad_hold)
+    RegisterScriptCallback("on_before_key_release", squad_release)
+    RegisterScriptCallback("on_before_key_press", before_press)
+    RegisterScriptCallback("on_before_key_hold", before_hold)
+    RegisterScriptCallback("on_before_key_release", before_release)
+    RegisterScriptCallback("actor_on_update", mouse_update)
+    RegisterScriptCallback("on_key_press", on_key_press)
+    RegisterScriptCallback("actor_on_first_update", drop_old_handler)
+    RegisterScriptCallback("GUI_on_show", on_gui_show)
+    RegisterScriptCallback("actor_on_net_destroy", on_close_event)
+    RegisterScriptCallback("actor_on_before_death", on_close_event)
+    if type(_G.xrr_register_cleanup) == "function" then
+        _G.xrr_register_cleanup(on_close_event)
+    end
+    drop_old_handler()
+end

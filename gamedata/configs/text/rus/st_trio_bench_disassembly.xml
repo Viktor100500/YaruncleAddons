@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+ <string id="st_trio_disassembly_title"><text>Разборка предметов</text></string>
+ <string id="st_trio_disassembly_recipe"><text>Рецепт</text></string>
+ <string id="st_trio_disassembly_missing"><text>Не хватает</text></string>
+ <string id="st_trio_disassembly_items"><text>Предметы</text></string>
+ <string id="st_trio_disassembly_tool"><text>Инструмент</text></string>
+ <string id="st_trio_disassembly_all"><text>Всё</text></string>
+ <string id="st_trio_disassembly_ammo"><text>Боеприпасы</text></string>
+ <string id="st_trio_disassembly_sources"><text>Всё окружение</text></string>
+ <string id="st_trio_disassembly_change"><text>Сменить</text></string>
+ <string id="st_trio_disassembly_output"><text>Возможный выход</text></string>
+ <string id="st_trio_disassembly_breakdown"><text>Разобрать</text></string>
+ <string id="st_trio_disassembly_back"><text>К верстаку</text></string>
+ <string id="st_trio_disassembly_recipe_back"><text>К рецепту</text></string>
+ <string id="st_trio_disassembly_empty"><text>Нет подходящих предметов</text></string>
+ <string id="st_trio_disassembly_empty_filter"><text>В этом списке нет подходящих предметов</text></string>
+ <string id="st_trio_disassembly_no_tool"><text>Нет подходящего инструмента</text></string>
+ <string id="st_trio_disassembly_select"><text>Выберите предмет</text></string>
+ <string id="st_trio_disassembly_rounds"><text>патронов</text></string>
+ <string id="st_trio_disassembly_uses"><text>исп.</text></string>
+ <string id="st_trio_disassembly_actor"><text>Рюкзак</text></string>
+</string_table>

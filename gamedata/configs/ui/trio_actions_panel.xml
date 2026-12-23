@@ -1,0 +1,22 @@
+<w>
+    <!-- Stock GAMMA inventory buttons/font and minimap point; no bundled assets. -->
+    <panel x="0" y="0" width="1" height="1" stretch="1">
+        <texture a="215">ui_item_picker_background</texture>
+    </panel>
+    <hint x="0" y="0" width="1" height="24">
+        <text font="letterica16" align="c" vert_align="c" r="210" g="210" b="200"/>
+    </hint>
+    <heading x="0" y="0" width="1" height="26">
+        <text font="letterica16" align="c" vert_align="c" r="235" g="205" b="150"/>
+    </heading>
+    <button x="0" y="0" width="92" height="36" stretch="1">
+        <texture>ui_inGame2_big_inventory_button_e</texture>
+    </button>
+    <icon x="0" y="0" width="22" height="22" stretch="1"/>
+    <label x="28" y="0" width="62" height="36">
+        <text font="letterica16" align="c" vert_align="c" r="230" g="230" b="225"/>
+    </label>
+    <cursor x="0" y="0" width="8" height="8" stretch="1">
+        <texture>ui_minimap_point</texture>
+    </cursor>
+</w>
