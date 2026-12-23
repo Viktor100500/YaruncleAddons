@@ -252,6 +252,23 @@ local function on_mouse_move(dx, dy, disabled, flags)
     v.p = math.max(-1.48, math.min(0.20, v.p - dy * v.dy))
 end
 
+-- The match item fx brings the weapon back after about 2 s, but lighting a fire
+-- takes over 10 s. Hold one extra count on the fx's own hide counter so the
+-- weapon stays away until the body animation is over.
+local function hold_weapon(s)
+    if s.weapon_held or not (actor_effects and actor_effects.use_weapon) then return end
+    local ok, err = pcall(actor_effects.use_weapon, 0)
+    if ok then s.weapon_held = true else log_pose("weapon hide failed: " .. tostring(err)) end
+end
+
+local function release_weapon(s)
+    if not s.weapon_held then return end
+    s.weapon_held = nil
+    if not rawequal(db.actor, s.actor) then return end
+    local ok, err = pcall(actor_effects.use_weapon, 1)
+    if not ok then log_pose("weapon restore failed: " .. tostring(err)) end
+end
+
 -- Transitions: the only place that calls the network / phase API
 
 -- Peer side of the anim api: one non-phased set. duration 0 shortens a running clip to 0.2 s.
@@ -409,6 +426,7 @@ function stop(reason)
     end
     if s.phase == "exit" and not wounded and reason == "command" then return false end
     st = nil
+    release_weapon(s)
     release_orbit(s)
 
     -- A dead or gone actor has nothing to release (the avatar drops its pose on death);
@@ -536,6 +554,7 @@ local function advance_change(s, now)
         return true
     end
     s.change=nil
+    release_weapon(s)
     s.phase,s.stage,s.t0,s.stage_t0,s.next_hb="idle","idle",now,now,now+HEARTBEAT_MS
     if ok then
         s.clips=t.target
@@ -902,11 +921,12 @@ local function light_fire(heading)
         st.change={target=st.clips,began=time_global(),index=0,duration=10500,steps={
             {clip="uni_anim_in",seconds=73/30},{clip="uni_anim_b",seconds=161/30},
             {clip="uni_anim_out",seconds=81/30}}}
+        hold_weapon(st)
         return advance_change(st,st.change.began)
     end
     local clips={enter="uni_anim_in",enter_sec=73/30,idle="uni_anim_b",idle_sec=161/30,
                  exit="uni_anim_out",exit_sec=81/30,actions={},focus_height=.63,heading=heading}
-    if start_pose("ground",clips) then st.ignition=true
+    if start_pose("ground",clips) then st.ignition=true; hold_weapon(st)
     else log_pose("campfire motion unavailable: "..tostring(refusal())) end
 end
 

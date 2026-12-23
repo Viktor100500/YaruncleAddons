@@ -532,16 +532,37 @@ local function ground_checks()
         {object={},campfire=setmetatable({},engine)},
         {object={position=function()error("position unavailable")end},campfire=fire_object},
     }
+    -- Same counter as GAMMA's actor_effects.use_weapon; the match fx holds it for ~2 s.
+    local hidden=0
+    actor_effects={use_weapon=function(f) hidden=hidden+f*2-1 end}
     for _,rain in ipairs({true,false}) do
         wet,fire_lit=rain,false
         local before=fire_calls
         local first,second,third=bind_campfire.campfire_go_on(matches,rain and fire_object or nil)
         check(first=="unchanged" and second==nil and third==42 and fire_calls==before+1,"preserve match result")
         check(fire_lit~=rain and clips[#clips]=="uni_anim_in","match attempt even in rain")
+        actor_effects.use_weapon(0);actor_effects.use_weapon(1)
+        check(hidden==-1,"weapon stays hidden after the match fx ends")
         advance(2450);check(clips[#clips]=="uni_anim_b" and not pose.ground_idle() and #pose.action_ids()==0,"one-shot with no menu")
         advance(5400);check(clips[#clips]=="uni_anim_out","native ignition exit")
+        check(hidden==-1,"weapon hidden through the stand-up")
         advance(2701);check(not pose.is_posed(),"return to prior mode")
+        check(hidden==0,"weapon restored after ignition")
     end
+    fire_lit=false
+    bind_campfire.campfire_go_on(matches,fire_object)
+    check(hidden==-1,"weapon hidden on ignition")
+    pose.stop("move")
+    check(hidden==0,"interrupted ignition restores the weapon once")
+    enter("idle_0_idle_2")
+    fire_lit=false
+    bind_campfire.campfire_go_on(matches,fire_object)
+    check(hidden==-1,"weapon hidden when lighting from an upright pose")
+    advance(2450);advance(5400);advance(2750)
+    check(pose.is_posed() and hidden==0,"weapon restored when the upright pose resumes")
+    pose.stop("cancel")
+    check(hidden==0,"no double restore")
+    actor_effects=nil
     bind_campfire.campfire_go_on(matches,fire_object)
     check(not pose.is_posed(),"already lit does not replay")
     fire_lit=false
