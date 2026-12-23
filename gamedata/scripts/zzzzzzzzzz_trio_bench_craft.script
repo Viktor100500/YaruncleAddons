@@ -85,6 +85,27 @@ local function toolkit_snapshot(w)
     w.toolkits_state=trio_bench_craft_logic.toolkits(inv,w.toolkits_workshop)
     return inv
 end
+-- What the recipe's materials add up to right now, per section. Count the way
+-- the native page does: an item with a pending intent is still there for it.
+local function stock(id,recipe)
+    local total={}
+    for n=1,4 do if recipe[n] then total[recipe[n][1]]=0 end end
+    local function add(_,o)
+        local sec=o and o:section()
+        if not total[sec] then return end
+        total[sec]=total[sec]+(IsItem("ammo",sec) and o:ammo_get_count()
+            or IsItem("multiuse",nil,o) and o:get_remaining_uses() or 1)
+    end
+    db.actor:iterate_inventory(add,nil)
+    for _,o in ipairs(trio_nearby_storage.scan(id).items) do add(nil,o) end
+    return total
+end
+local function signature(total)
+    local rows={}
+    for sec,amount in pairs(total) do rows[#rows+1]=sec.."="..amount end
+    table.sort(rows)
+    return table.concat(rows,";")
+end
 local function build(w,inv)
     local recipe=w.recipes[w.last_type] and w.recipes[w.last_type][w.selected_index]
     if not recipe then return end
@@ -95,6 +116,7 @@ local function build(w,inv)
     end
     w._bench_recipe=recipe
     w._bench_inv=inv or toolkit_snapshot(w)
+    w._bench_stock=signature(stock(stash(w),recipe))
     local p,reason=trio_bench_craft_logic.plan(w._bench_inv,recipe,w._bench_pins)
     w._bench_plan=p
     w._bench_done=nil
@@ -102,6 +124,8 @@ local function build(w,inv)
     if not reason and not w.toolkits_state[recipe.tool] then reason="workshop_tool" end
     if w._bench_reselect then reason="spent_selection" end
     if not create then reason="handler" end
+    -- The last craft is not through yet: nothing may be spent a second time.
+    if w._bench_settle then reason="pending" end
     notice(w,reason)
     if w._bench_ui.open then w.btn_craft:Enable(false) end
 end
@@ -119,6 +143,26 @@ function refresh(w)
     end
     w.CC.list:Scroll_SetPos(pos or 0)
     build(w,inv)
+end
+-- A client's releases and the ammo remainder arrive from the host after the
+-- native delayed refresh has already counted, and other players use the same
+-- stashes. Recount when the accessible materials change.
+local function watch(w)
+    local now=time_continual()
+    if w._bench_tx or w._bench_recheck or w._bench_ui.open or w._bench_ui.dismiss_key
+        or now<(w._bench_watch or 0) then return end
+    local settle=w._bench_settle
+    if not settle and not w._bench_recipe then return end
+    w._bench_watch=now+(settle and 100 or 500)
+    if settle then
+        local arrived=signature(stock(stash(w),settle.recipe))==settle.expected
+        for _,id in ipairs(settle.released) do
+            if level.object_by_id(id) then arrived=false end
+        end
+        -- A refusal by the host, or another player, never matches the forecast:
+        -- after the deadline show whatever is really there.
+        if arrived or now>=settle.deadline then w._bench_settle=nil; refresh(w) end
+    elseif signature(stock(stash(w),w._bench_recipe))~=w._bench_stock then refresh(w) end
 end
 -- The old per-frame count is not copied: keep GAMMA UpdateItem's unlocks,
 -- inventory count and toolkit checks; our assignment may only veto creation.
@@ -166,6 +210,12 @@ local function commit_craft(w)
         end
     end
     local total,count,randomize,lead=0,0,0,0
+    local expected=stock(w._bench_tx.stash,p.recipe)
+    local released={}
+    for _,c in ipairs(p.cost) do
+        expected[c.item.sec]=expected[c.item.sec]-c.count
+        if c.count==c.stock or (peer and c.ammo) then released[#released+1]=c.item.id end
+    end
     local ok,err=pcall(function()
         for _,c in ipairs(p.cost) do
             if c.count<c.stock and not (peer and c.ammo) then
@@ -204,6 +254,8 @@ local function commit_craft(w)
     end
     -- No second click may reuse the old assignment before GAR's delayed refresh.
     w._bench_done=true
+    w._bench_settle={recipe=p.recipe,expected=signature(expected),released=released,
+        deadline=time_continual()+8000}
     w.craft_item,w.craft_item_remain={{},{},{},{}},{{},{},{},{}}
     w.complexCraft={}
     w._stash_arty_total_cond,w._stash_arty_counter,w._stash_arty_randomize=total,count,randomize
@@ -358,6 +410,9 @@ local function poll(w)
             w._bench_reselect_key=tostring(tx.recipe_type)..":"..tostring(tx.recipe_index)
             notice(w,"spent_selection")
         else notice(w,nil) end
+        -- GAR's own refresh may have come while the transaction was still open.
+        w._bench_watch=nil
+        refresh(w)
     end
 end
 -- The native result comes through a time event: wait for its message and a
@@ -537,10 +592,12 @@ function on_game_start()
         return true
     end
     function cls:Reset(...)
+        self._bench_settle=nil
         clear_tx(self); self._bench_key=nil; self._bench_reselect,self._bench_reselect_key=nil,nil; trio_bench_craft_ui.reset(self)
         return native.reset(self,...)
     end
     function cls:Close(...)
+        self._bench_settle=nil
         clear_tx(self); self._bench_reselect,self._bench_reselect_key=nil,nil; trio_bench_craft_ui.close(self)
         return native.close(self,...)
     end
@@ -554,6 +611,7 @@ function on_game_start()
                 refuse(self,"error")
             end
         end
+        watch(self)
         if self._bench_ui.open or self._bench_ui.dismiss_key then
             trio_bench_craft_ui.hide_background(self)
             return CUIScriptWnd.Update(self)
