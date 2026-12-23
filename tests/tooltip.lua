@@ -18,6 +18,7 @@ local function wnd(w,h,text)
 end
 local raw=('one two three four five six seven eight nine ten '):rep(60)
 local features='\\n%c[255,100,200,100]Features: complete technical values\\nPower 100%'
+local cut_features=features:sub(3)
 local descriptions={long=raw..features,short='A short sleeping bag.'}
 descriptions.st_craft_used_for='%c[d_orange] \149 %c[pda_white]Used for crafting:%c[ui_gray_2]'
 game={translate_string=function(k)return ({st_trio_tooltip_ellipsis='...',st_trio_tooltip_toggle='Expand / hide - PgDn'})[k] or descriptions[k] or k end}
@@ -34,11 +35,11 @@ check(#composition('quest')==0 and #composition('long')==0,'empty/quest sections
 check(#composition('scope')==3,'parent section uses same source as Details')
 local full='Condition 67%\\n'..descriptions.long..'\\nGenerated suffix'
 local short=shortened(full,descriptions.long)
-local hint='%c[yellow]Expand / hide - PgDn%c[default]'
-check(short=='Condition 67%\\none two three four five...\\n'..hint..features..'\\nGenerated suffix','only five lore words; header/features/generated footer byte intact')
+local hint='%c[yellow]Expand / hide - PgDn'
+check(short=='Condition 67%\\none two three four five...\\n'..hint..'\\n%c[default]'..cut_features..'\\nGenerated suffix','only five lore words; header/features/generated footer byte intact')
 local gun='Model-2 - compact 9-mm automatic weapon, built in 1999'
 check(shortened('%c[ui_gray_2]'..gun..'\\nNext',gun)==
- '%c[ui_gray_2]Model-2 - compact 9-mm automatic weapon...\\n%c[yellow]Expand / hide - PgDn%c[ui_gray_2]\\nNext',
+ '%c[ui_gray_2]Model-2 - compact 9-mm automatic weapon...\\n'..hint..'\\n%c[ui_gray_2]Next',
  'standalone dash is not a word and yellow ends at the end of the prompt')
 check(shortened(full,'missing')==full,'unknown formatter never truncates technical data')
 -- Synthetic prose with the game's single-byte quote/ellipsis encoding.
@@ -46,9 +47,34 @@ local punctuated='one two three four \171five\187. six seven'..features
 local translate=game.translate_string
 game.translate_string=function(k)return k=='st_trio_tooltip_ellipsis' and '\133' or translate(k)end
 check(shortened('Header\\n'..punctuated..'\\nFooter',punctuated)==
- 'Header\\none two three four \171five\187\133\\n'..hint..features..'\\nFooter',
+ 'Header\\none two three four \171five\187\133\\n'..hint..'\\n%c[default]'..cut_features..'\\nFooter',
  'sentence dot removed before one ellipsis; closing quote, header and technical suffix retained')
 game.translate_string=translate
+-- Shape of the installed Remington 700 text: literal \n between lore paragraphs,
+-- then a blank paragraph and tagged data lines with real line feeds and tabs.
+local lore='one two three four five six.\\nSecond lore paragraph.\\nThird lore paragraph.'
+local data='\\n \\n\n\t\t%c[0,255,255,255]PRODUCTION:\\n\n\t\t%c[d_cyan] \149 Country\\n\n\t\t%c[d_orange] \149 Penetration +5\\n'
+check(shortened('State\\n'..lore..data..'Footer',lore..data)==
+ 'State\\none two three four five...\\n'..hint..'\\n%c[default]'..data:sub(3)..'Footer',
+ 'every later lore paragraph is cut, the whole data block stays with its blank line')
+check(shortened('one two three\\nmore lore\\nstill lore','one two three\\nmore lore\\nstill lore')==
+ 'one two three...\\n'..hint..'%c[default]','lore-only description leaves start and hint')
+local lf='one two three four five six\nsecond paragraph\\n\149 Data'
+check(shortened(lf,lf)=='one two three four five...\\n'..hint..'\\n%c[default]\149 Data',
+ 'a real line feed also ends the first paragraph')
+local compat='%c[0,255,255,255]COMPATIBILITY:\\n%c[d_cyan] \149 %c[ui_gray_2] 5.45mm\\n Silencer modified for this round.'
+check(shortened(compat,compat)==compat,'a text that opens with data is never cut')
+local tagged='%c[ui_gray_2]one two three four five six.\\nMore lore: in prose.\\n%c[ui_gray_1]TRAILERS:\\nplain row'
+check(shortened(tagged,tagged)=='%c[ui_gray_2]one two three four five...\\n'..hint..
+ '\\n%c[ui_gray_2]%c[ui_gray_1]TRAILERS:\\nplain row','tagged prose collapses; a tagged heading starts the data')
+local typo='one two three.\\n \\n\n\t\t%%c[ui_gray_1]SPECS:\\nrow'
+check(shortened(typo,typo):find('SPECS:',1,true),'doubled percent heading is kept')
+local blankstart='\\n \\n%c[ui_gray_1]one two three four five six.\\n \\nMore lore.'
+check(shortened(blankstart,blankstart)=='\\n \\n%c[ui_gray_1]one two three four five...\\n'..hint..'%c[ui_gray_1]',
+ 'leading empty lines keep the start of the text')
+local bonus='one two three.\\nSecond.\n\t\t\\n\n\t\t%c[0,209,172,56]Damage reduction +5%\\n'
+check(shortened(bonus,bonus):find('reduction +5%',1,true) and not shortened(bonus,bonus):find('Second',1,true),
+ 'a tagged percent bonus is item data')
 local callback
 RegisterScriptCallback=function(_,fn)callback=fn end
 CScriptXmlInit=function()return {ParseFile=function()end,InitStatic=function()return wnd()end,InitTextWnd=function()return wnd()end}end
@@ -116,7 +142,7 @@ info:Update(nil,'short')
 check(info.frame.h==h and s.caption.y==cy and s.cc.calls==1,'same item early return does not accumulate geometry or recreate icons')
 info:Update(nil,'long')
 check(s.overflow and not s.expanded and info.desc.text:find('one two three four five...',1,true),'overflow automatically collapses lore')
-check(info.desc.text:find(features,1,true) and not s.parts:IsShown(),'features retained and empty composition removed')
+check(info.desc.text:find(cut_features,1,true) and not s.parts:IsShown(),'features retained and empty composition removed')
 local compact=info.frame.h
 local cell=wnd();cell.section='long'
 local cc={owner={item_info=info},hover={idx=1},cell={cell}}

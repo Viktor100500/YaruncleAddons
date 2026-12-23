@@ -114,10 +114,10 @@ def live_snapshot_and_lists():
 def open_close_debounce_refusals():
     lua, T = app()
     lua.execute("""
-    local function press() T.fire("on_key_press",DIK_keys.DIK_F8) end
+    local function press() T.fire("on_key_press",DIK_keys.DIK_H) end
     press();assert(trio_health.GUI,"opens")
     press();assert(trio_health.GUI,"same frame repeat is ignored")
-    assert(trio_health.GUI:OnKeyboard(DIK_keys.DIK_F8,1));assert(trio_health.GUI,"window path debounced too")
+    assert(trio_health.GUI:OnKeyboard(DIK_keys.DIK_H,1));assert(trio_health.GUI,"window path debounced too")
     T.now=T.now+300;press();assert(not trio_health.GUI,"closes")
     T.now=T.now+300;press();trio_health.GUI:OnKeyboard(DIK_keys.DIK_ESCAPE,1);assert(not trio_health.GUI,"escape")
     assert(not _GUIs.TrioHealth)
@@ -137,6 +137,24 @@ def click_to_queue_and_order():
     T.click(14+9+45,330+13+58+12);assert(drafted()=="medkit,medkit_army","x removes: "..drafted())
     accept();assert(not trio_health.GUI);T.run(5000)
     assert(eaten()=="medkit,medkit_army",eaten());assert(#trio_health.jobs==0)
+    """)
+
+
+@test
+def double_click_takes_one_dose():
+    lua, T = app(give=[("bandage", 4), ("tetanus", 4)])
+    lua.execute("""
+    open();local g=trio_health.GUI
+    T.click(zone_at(3))
+    local x,y=item_at(1,1)
+    local first,second=g.store[1].keys[1],g.store[1].keys[2]
+    local function press(px,py,dt) T.now=T.now+dt;T.move(px,py);g:OnKeyboard(DIK_keys.MOUSE_1,1);g:OnKeyboard(DIK_keys.MOUSE_1,0) end
+    press(x,y,1000);press(x,y,120);assert(#g.draft==1,"double click is one dose: "..drafted())
+    press(x,y,120);assert(#g.draft==2,"a third quick click starts the next dose")
+    press(x,y,400);press(x,y,400);assert(#g.draft==4,"two separate clicks are two doses")
+    g.draft={};g:Refresh(true)
+    local ax,ay=item_at(2,1)
+    press(x,y,1000);press(ax,ay,100);assert(#g.draft==2,"quick pick of another cell counts: "..drafted())
     """)
 
 
@@ -221,7 +239,7 @@ def zones_select_and_lists():
     T.click(zone_at(3));assert(g.zone==nil,"second click clears")
     T.click(zone_at(4));T.click(tab_at(2));assert(g.tab==2 and g.zone==nil)
     T.click(8+200,245+20);assert(g.tab==1,"health ruler leads to treatment")
-    T.click(zone_at(1));assert(g.zone==1 and #g.store[1].keys==0,"healthy zone lists nothing")
+    T.click(zone_at(1));assert(g.zone==1 and #g.store[1].keys>0,"a healthy zone still lists what treats it")
     -- silhouette itself is clickable
     g.zone=nil;local d=trio_health_atlas.figs[1][2];local h=d.hit[math.floor(#d.hit/2)]
     T.click(14+78+h[1]+h[3]/2,330+14+h[2]+h[4]/2);assert(g.zone==2,tostring(g.zone))
@@ -366,8 +384,8 @@ def input_waits_for_the_unfold_but_escape_does_not():
     esc();assert(not trio_health.GUI and not _GUIs.TrioHealth and fold(),"close mid-open")
     local f=fold();assert(f.from>0 and f.from<1 and f.bg.w<g.win.w)
     T.tick(60);assert(f.bg.w<g.k.x(600));T.run(200);assert(not fold())
-    T.now=T.now+1000;assert(trio_health.open());T.tick(40);T.now=T.now+300;T.fire("on_key_press",DIK_keys.DIK_F8)
-    assert(not trio_health.GUI,"F8 mid-open")
+    T.now=T.now+1000;assert(trio_health.open());T.tick(40);T.now=T.now+300;T.fire("on_key_press",DIK_keys.DIK_H)
+    assert(not trio_health.GUI,"H mid-open")
     """)
 
 

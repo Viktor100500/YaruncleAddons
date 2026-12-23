@@ -279,9 +279,17 @@ end
 reset(); motion.avail = false; command(); motion.avail = true
 check("refuse unavailable motion", #calls == 0 and tips[#tips] == "st_trio_pose_no_motion")
 
--- 6. hit stands up; death and level change drop quietly / cleanly
-reset(); command(); cb.actor_on_hit_callback(nil, 0.1)
-check("hit: EXIT + camera back", not is_posed() and joined():find("gesture:test_sit:2,cam:0", 1, true) ~= nil, joined())
+-- 6. outside events keep the pose, manual input ends it; death and level change drop quietly / cleanly
+check("damage is not watched", cb.actor_on_hit_callback == nil)
+for _, m in ipairs({ 0x100, 0x200, 0x400, 0x800, 0x40 }) do
+    reset(); command(); S.mstate = m; S.now = S.now + 600; cb.actor_on_update()
+    check("outside motion keeps the pose " .. m, is_posed())
+    S.mstate = 0; command()
+end
+for _, m in ipairs({ 1, 2, 4, 8, 0x80, 0x1000, 0x101 }) do
+    reset(); command(); S.mstate = m; cb.actor_on_update()
+    check("manual input ends the pose " .. m, not is_posed())
+end
 reset(); command(); S.alive = false; cb.actor_on_before_death()
 check("death: no EXIT, no camera", not is_posed() and joined() == "gesture:test_sit:0,cam:2", joined())
 reset(); command(); cb.on_before_level_changing()
@@ -557,10 +565,10 @@ reset(); check("quick start uses catalogue whitelist", start())
 S.now=S.now+600; cb.actor_on_update()
 check("quick start actions match selected main pose", table.concat(action_ids(),",")=="smoke")
 stop("cancel")
-for _, cancel in ipairs({"move","hit","wounded","gui","destroy"}) do
+for _, cancel in ipairs({"move","wounded","gui","destroy"}) do
     reset(); select_pose("first"); S.now=S.now+600; cb.actor_on_update(); select_pose("second")
     if cancel=="move" then S.mstate=1 elseif cancel=="wounded" then S.wounded=true elseif cancel=="gui" then S.ui=true end
-    if cancel=="destroy" then cb.actor_on_net_destroy() elseif cancel=="hit" then cb.actor_on_hit_callback(nil,.1) else cb.actor_on_update() end
+    if cancel=="destroy" then cb.actor_on_net_destroy() else cb.actor_on_update() end
     S.mstate,S.wounded,S.ui=0,false,false; S.now=S.now+600; cb.actor_on_update()
     if cancel=="gui" then
         check("a modal GUI cannot substitute another target",current_pose_id()=="second")

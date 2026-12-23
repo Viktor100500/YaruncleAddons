@@ -229,18 +229,27 @@ end
 end
 rotation=0;camera_mode(false)
 setup('placeable_fchair');check(#trio_pose.action_ids()==0,'unverified armchair hidden');trio_pose.stop('cancel')
-for _,why in ipairs({'wounded','vehicle','external','missing','reservation','death','other_actor','camera','air'})do
+for _,why in ipairs({'wounded','vehicle','external','missing','reservation','death','other_actor','camera'})do
  setup('placeable_chair');check(trio_pose.play_action('guitar'),'start interrupt '..why);settle()
  local action_root=V(pos)
  if why=='wounded' then wounded=true elseif why=='vehicle' then vehicle=true elseif why=='external' then pos=V(5,2,5)
- elseif why=='missing' then missing=true elseif why=='reservation' then held=false elseif why=='death' then dead=true elseif why=='other_actor' then db.actor=setmetatable({}, {__index=actor}) elseif why=='camera' then cam=1 elseif why=='air' then moving=0x100 end
+ elseif why=='missing' then missing=true elseif why=='reservation' then held=false elseif why=='death' then dead=true elseif why=='other_actor' then db.actor=setmetatable({}, {__index=actor}) elseif why=='camera' then cam=1 end
  tick();settle();tick(3000)
  check(not trio_pose.is_posed() and not held,'interrupt cleanup '..why)
  if why=='camera' then check(cam==1,'foreign camera retained') end
  if why=='external' then check(pos.x==5 and pos.y==2,'external relocation preserved')
- elseif why=='wounded' or why=='vehicle' or why=='death' or why=='missing' or why=='other_actor' or why=='air' then check(near(pos,action_root),'unsafe actor never relocated '..why) end
+ elseif why=='wounded' or why=='vehicle' or why=='death' or why=='missing' or why=='other_actor' then check(near(pos,action_root),'unsafe actor never relocated '..why) end
 end
-check(releases==28,'one release per seat lifecycle')
+check(releases==27,'one release per seat lifecycle')
+-- Fall and landing flags from a shake keep the seated action and the seat.
+for _,flag in ipairs({0x100,0x200,0x400})do
+ setup('placeable_chair');check(trio_pose.play_action('guitar'),'start shaken action');settle()
+ moving=flag;tick();settle();tick(500)
+ check(trio_pose.phase()=='action' and held,'shaken action continues '..flag)
+ moving=0;trio_pose.stop('command');settle();tick(3000)
+ check(not trio_pose.is_posed() and not held,'shaken action still ends on command '..flag)
+end
+releases=27
 -- Cancellation during preparation never starts a prop/clip/network action.
 for _,use_custom in ipairs({false,true})do
  camera_mode(use_custom);setup('placeable_chair');local normal=V(pos);local body=heading

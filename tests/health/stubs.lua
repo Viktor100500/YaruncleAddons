@@ -23,6 +23,7 @@ function Widget:SetTextureColor(c) assert(type(c)=="table");self.color=c end
 function Widget:SetText(s) assert(type(s)=="string","SetText needs a string");self.text=s end
 function Widget:SetTextColor(c) assert(type(c)=="table");self.textcolor=c end
 function Widget:SetAutoDelete() end
+function Widget:AllowMovement(v) self.movement=v end
 function Widget:ShowDialog() self.dialog=true;self.shown=true end
 function Widget:HideDialog() self.dialog=false end
 function Widget:AddWindow(c) assert(self.kind=="scroll");c.parent=self;self.children[#self.children+1]=c end
@@ -80,7 +81,7 @@ function GetARGB(a,r,g,b) return {a,r,g,b} end
 function GetCursorPosition() return {x=T.cursor.x,y=T.cursor.y} end
 function device() return T.screen end
 function time_global() return T.now end
-DIK_keys={DIK_F8=66,DIK_O=24,DIK_Z=44,DIK_END=207,DIK_ESCAPE=1,MOUSE_1=337}
+DIK_keys={DIK_F8=66,DIK_H=35,DIK_O=24,DIK_Z=44,DIK_END=207,DIK_ESCAPE=1,MOUSE_1=337}
 ui_events={WINDOW_KEY_PRESSED=1,WINDOW_KEY_RELEASED=2}
 local strings={}
 for k,v in read(ROOT.."/gamedata/configs/text/rus/ui_st_trio_health.xml"):gmatch('id="([^"]+)"><text>(.-)</text>') do strings[k]=v end
@@ -183,6 +184,7 @@ function T.run(ms,step) step=step or 50;for _=1,math.ceil(ms/step) do T.tick(ste
 function T.move(x,y) local k=trio_health.GUI.k;T.cursor={x=k.x(x),y=k.y(y)} end
 function T.click(x,y)
  local g=assert(trio_health.GUI,"window closed")
+ T.now=T.now+400 -- separate clicks, not a double click
  T.move(x,y)
  g:OnKeyboard(DIK_keys.MOUSE_1,ui_events.WINDOW_KEY_PRESSED)
  g:OnKeyboard(DIK_keys.MOUSE_1,ui_events.WINDOW_KEY_RELEASED)

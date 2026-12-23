@@ -4,6 +4,7 @@ from pathlib import Path
 
 # Seven-row condensed lettering. Only the six approved invariant labels are used.
 LETTERS = {
+     " ": (0,0,0,0,0,0,0), ".": (0,0,0,0,0,12,12),
     "H": (17,17,17,31,17,17,17), "R": (30,17,17,30,20,18,17),
     "T": (31,4,4,4,4,4,4), "L": (16,16,16,16,16,16,31),
     "a": (0,0,14,1,15,17,15), "d": (1,1,15,17,17,17,15),
@@ -117,7 +118,7 @@ def textures():
         panel.fill(x,y,w,1,(98,114,122,95))
         if 0 < y < 178:
             panel.fill(x+1,y,w-2,1,(21,24,23,128))
-    for y, labels in ((8,("Head","Torso")), (46,("RHand","LHand")), (84,("RLeg","LLeg"))):
+    for y, labels in ((8,("Head","Torso")), (46,("R. Hand","L. Hand")), (84,("R. Leg","L. Leg"))):
         for x, text in zip((44,162),labels):
             panel.label(x,y+6,text)
             panel.track(x-33,y+22,66,5,(39,52,108,255))
