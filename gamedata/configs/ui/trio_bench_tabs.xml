@@ -15,4 +15,7 @@
   <disassembly_icon x="572.3" y="16.9" width="42.7" height="39.9" stretch="1">
     <texture>ui_inGame2_btn_sort_misc_t</texture>
   </disassembly_icon>
+  <disassembly_multitool x="572.3" y="16.9" width="42.7" height="39.9" stretch="1">
+    <texture x="0" y="0" width="72" height="58">ui\trio_bench\trio_bench_multitool</texture>
+  </disassembly_multitool>
 </w>

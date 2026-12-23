@@ -4,6 +4,14 @@ local tabs={
     {key="service",button="trio_button",name="st_trio_service_title"},
     {key="disassembly",button="trio_disassembly_nav",name="st_trio_disassembly_nav"},
 }
+-- The multitool is cut from the game's item icons (tools/bench/multitool.py).
+-- Where that file was not made, the sorter's bolt stays.
+local function glyph(key)
+    if key=="disassembly" and getFS():exist("$game_textures$","ui\\trio_bench\\trio_bench_multitool.dds") then
+        return "disassembly_multitool"
+    end
+    return key.."_icon"
+end
 -- Call before either button is created: children are drawn in attach order.
 function attach(owner)
     if owner.trio_standalone or owner._trio_tabs then return end
@@ -12,7 +20,7 @@ function attach(owner)
     for _,tab in ipairs(tabs) do
         local body=xml:InitStatic(tab.key,owner.dialog)
         body:Enable(false);body:Show(false)
-        local icon=xml:InitStatic(tab.key.."_icon",owner.dialog)
+        local icon=xml:InitStatic(glyph(tab.key),owner.dialog)
         icon:Enable(false);icon:Show(false)
         s[tab.key]={body=body,icon=icon}
     end

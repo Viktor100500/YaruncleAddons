@@ -35,6 +35,12 @@ end
 local checks=0
 local function check(ok,why) assert(ok,why);checks=checks+1 end
 
+local multitool=true
+function getFS() return {exist=function(_,root,file)
+ assert(root=='$game_textures$' and file=='ui\\trio_bench\\trio_bench_multitool.dds')
+ return multitool or nil
+end} end
+
 local tabs=module('trio_bench_tabs')
 -- Real InitCallBacks wrapper and real attach_disassembly, in the game's order.
 ui_workshop={UIWorkshop={InitCallBacks=noop,Close=noop}}
@@ -56,7 +62,7 @@ for _,key in ipairs({'service','disassembly'}) do
  check(not owner.dialog.children[i].enabled,'picture takes no input: '..key)
 end
 for _,key in ipairs({'service','disassembly'}) do
- local i=at['trio_bench_tabs.xml:'..key..'_icon']
+ local i=at['trio_bench_tabs.xml:'..(key=='disassembly' and 'disassembly_multitool' or key..'_icon')]
  check(i and i>at['trio_bench_tabs.xml:'..key],'icon over its picture: '..key)
  check(i<first,'icon under both buttons: '..key)
  check(not owner.dialog.children[i].enabled,'icon takes no input: '..key)
@@ -126,13 +132,20 @@ local function rects(file)
  end
  return out
 end
+-- Without the cut picture the bolt takes the multitool's place.
+multitool=false
+local plain=window();plain.dialog=window();tabs.attach(plain)
+check(plain.dialog.children[4].key=='trio_bench_tabs.xml:disassembly_icon','bolt without the multitool file')
+
 local art=rects('trio_bench_tabs.xml')
 local nav={service=rects('trio_service.xml').nav,disassembly=rects('trio_bench_disassembly.xml').nav}
 local xml=io.open('gamedata/configs/ui/trio_bench_tabs.xml'):read('*a')
-for key,glyph in pairs({service='<texture x="432" y="1745" width="72" height="58">ui\\ui_actor_menu</texture>',
- disassembly='<texture>ui_inGame2_btn_sort_misc_t</texture>'}) do
- check(xml:find('<'..key..'_icon [^>]->%s*'..glyph),'white game glyph: '..key)
- local i,p=art[key..'_icon'],art[key]
+for name,glyph in pairs({service_icon='<texture x="432" y="1745" width="72" height="58">ui\\ui_actor_menu</texture>',
+ disassembly_icon='<texture>ui_inGame2_btn_sort_misc_t</texture>',
+ disassembly_multitool='<texture x="0" y="0" width="72" height="58">ui\\trio_bench\\trio_bench_multitool</texture>'}) do
+ local key=name:match('^[a-z]+')
+ check(xml:find('<'..name..' [^>]->%s*'..glyph,1,false),'glyph of '..name)
+ local i,p=art[name],art[key]
  check(i.w==42.7 and i.h==39.9 and math.abs(i.x+i.w/2-(p.x+p.w/2))<.1 and math.abs(i.y+i.h/2-(p.y+p.h/2))<.1,'icon centred: '..key)
 end
 check(not xml:find('x="256" y'),'one column sheet')
