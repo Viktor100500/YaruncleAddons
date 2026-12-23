@@ -209,6 +209,8 @@ function open_target(inv,id)
             local service_xml=CScriptXmlInit();service_xml:ParseFile("trio_service.xml")
             self.service_header=service_xml:InitStatic("standalone_header",self.dialog)
             self.cap_tab=xml:InitTextWnd("workshop:cap_tab",self.dialog)
+            -- The header filters take the stock caption place.
+            self.cap_tab:SetWndPos(vector2():set(18,26))
             self.item_info=utils_ui.UIInfoItem(self,500)
             self.upgr_info=utils_ui.UIInfoUpgr(self,500)
             if trio_nearby_equipped then trio_nearby_equipped.attach(self,self.dialog) end
@@ -284,6 +286,8 @@ function on_game_start()
         init(self)
         local xml = CScriptXmlInit()
         xml:ParseFile("trio_service.xml")
+        -- Tab pictures go under this button and the disassembly one.
+        if trio_bench_tabs then trio_bench_tabs.attach(self) end
         self.trio_button = xml:Init3tButton("nav", self.dialog)
         -- OnMouseAction is iterating dialog's child vector during BUTTON_CLICKED.
         -- Attaching a new sibling there can invalidate the dispatcher's iterator.
