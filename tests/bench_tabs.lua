@@ -35,10 +35,10 @@ end
 local checks=0
 local function check(ok,why) assert(ok,why);checks=checks+1 end
 
-local multitool=true
+local cut=true
 function getFS() return {exist=function(_,root,file)
- assert(root=='$game_textures$' and file=='ui\\trio_bench\\trio_bench_multitool.dds')
- return multitool or nil
+ assert(root=='$game_textures$' and file=='ui\\trio_bench\\trio_bench_glyphs.dds')
+ return cut or nil
 end} end
 
 local tabs=module('trio_bench_tabs')
@@ -62,7 +62,7 @@ for _,key in ipairs({'service','disassembly'}) do
  check(not owner.dialog.children[i].enabled,'picture takes no input: '..key)
 end
 for _,key in ipairs({'service','disassembly'}) do
- local i=at['trio_bench_tabs.xml:'..(key=='disassembly' and 'disassembly_multitool' or key..'_icon')]
+ local i=at['trio_bench_tabs.xml:'..key..'_glyph']
  check(i and i>at['trio_bench_tabs.xml:'..key],'icon over its picture: '..key)
  check(i<first,'icon under both buttons: '..key)
  check(not owner.dialog.children[i].enabled,'icon takes no input: '..key)
@@ -132,17 +132,19 @@ local function rects(file)
  end
  return out
 end
--- Without the cut picture the bolt takes the multitool's place.
-multitool=false
+-- Without the cut pictures the sorter glyphs take their place.
+cut=false
 local plain=window();plain.dialog=window();tabs.attach(plain)
-check(plain.dialog.children[4].key=='trio_bench_tabs.xml:disassembly_icon','bolt without the multitool file')
+check(plain.dialog.children[2].key=='trio_bench_tabs.xml:service_icon','drop without the cut file')
+check(plain.dialog.children[4].key=='trio_bench_tabs.xml:disassembly_icon','bolt without the cut file')
 
 local art=rects('trio_bench_tabs.xml')
 local nav={service=rects('trio_service.xml').nav,disassembly=rects('trio_bench_disassembly.xml').nav}
 local xml=io.open('gamedata/configs/ui/trio_bench_tabs.xml'):read('*a')
 for name,glyph in pairs({service_icon='<texture x="432" y="1745" width="72" height="58">ui\\ui_actor_menu</texture>',
  disassembly_icon='<texture>ui_inGame2_btn_sort_misc_t</texture>',
- disassembly_multitool='<texture x="0" y="0" width="72" height="58">ui\\trio_bench\\trio_bench_multitool</texture>'}) do
+ service_glyph='<texture x="0" y="0" width="72" height="58">ui\\trio_bench\\trio_bench_glyphs</texture>',
+ disassembly_glyph='<texture x="128" y="0" width="72" height="58">ui\\trio_bench\\trio_bench_glyphs</texture>'}) do
  local key=name:match('^[a-z]+')
  check(xml:find('<'..name..' [^>]->%s*'..glyph,1,false),'glyph of '..name)
  local i,p=art[name],art[key]

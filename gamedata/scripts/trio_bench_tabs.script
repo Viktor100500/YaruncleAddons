@@ -4,11 +4,11 @@ local tabs={
     {key="service",button="trio_button",name="st_trio_service_title"},
     {key="disassembly",button="trio_disassembly_nav",name="st_trio_disassembly_nav"},
 }
--- The multitool is cut from the game's item icons (tools/bench/multitool.py).
--- Where that file was not made, the sorter's bolt stays.
+-- The pictures are cut from the game's item icons (tools/bench/glyphs.py).
+-- Where that file was not made, the sorter's drop and bolt stay.
 local function glyph(key)
-    if key=="disassembly" and getFS():exist("$game_textures$","ui\\trio_bench\\trio_bench_multitool.dds") then
-        return "disassembly_multitool"
+    if getFS():exist("$game_textures$","ui\\trio_bench\\trio_bench_glyphs.dds") then
+        return key.."_glyph"
     end
     return key.."_icon"
 end
