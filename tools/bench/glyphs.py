@@ -2,7 +2,7 @@
 
 Run from the repository root:
     python3 tools/bench/glyphs.py <ui_icon_equipment.dds of GAMMA> [out.dds]
-The result is game art, so it is made from the player's copy and not stored here.
+The result is stored in the repository; run this again only to change the pictures.
 """
 import sys
 
