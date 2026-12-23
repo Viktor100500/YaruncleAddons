@@ -39,14 +39,62 @@ function composition(sec,env)
     return result
 end
 
--- Replace only the translated narrative paragraph inside the final description.
--- Object condition headers, Features and all generated footers remain byte exact.
+-- Paragraphs end with the engine's literal \n token or a real line feed.
+local function next_break(text,from)
+    local a,b=text:find('\\n',from,true)
+    local c,d=text:find('\n',from,true)
+    if c and (not a or c<a) then return c,d end
+    return a,b
+end
+
+-- A data line (production, compatibility, bonuses) is a bullet, or a tagged
+-- heading, "label: value" or +N% bonus. Tagged prose stays lore.
+local function data_line(raw,from)
+    from=raw:match('^[ \t\r\n]*()',from)
+    local first=next_break(raw,from)
+    local line=raw:sub(from,first and first-1)
+    local text,tags=line:gsub('%%*c%[[^%]]*%]','')
+    text=text:match('^%s*(.-)%s*$')
+    if text:find('^\149') then return true end
+    if tags==0 then return false end
+    if text:find('[%+%-]%d[%d%.,]*%s*%%') then return true end
+    local colon=text:find(':',1,true)
+    return colon~=nil and (colon==#text or colon<=40)
+end
+
+-- Some texts open with empty lines; the first paragraph is the first with text.
+local function text_start(raw)
+    local from=raw:match('^[ \t\r\n]*()')
+    while next_break(raw,from)==from do
+        local _,last=next_break(raw,from)
+        from=raw:match('^[ \t\r\n]*()',last+1)
+    end
+    return from
+end
+
+-- Data starts at the first such line; everything before it is lore.
+local function technical_start(raw,from)
+    local first,last=next_break(raw,from)
+    local blank -- Keep the empty lines that separate the data from the lore.
+    while first do
+        if data_line(raw,last+1) then return blank or first end
+        local rest=raw:match('^[ \t\r]*()',last+1)
+        if rest>#raw or next_break(raw,rest)==rest then blank=blank or first
+        else blank=nil end
+        first,last=next_break(raw,last+1)
+    end
+end
+
+-- Collapse only the lore inside the final description. Condition headers,
+-- technical paragraphs and all generated footers remain byte exact.
 function shortened(full,raw)
     if not raw or raw=='' then return full end
     local first,last=full:find(raw,1,true)
     if not first then return full end -- Unknown formatter: never cut technical text.
-    local stop=raw:find('\\n',1,true) or raw:find('\n',1,true) or (#raw+1)
-    local lore=raw:sub(1,stop-1)
+    local start=text_start(raw)
+    if data_line(raw,start) then return full end -- Opens with data: show it all.
+    local stop=next_break(raw,start) or (#raw+1)
+    local lore=raw:sub(start,stop-1)
     local plain=lore:gsub('%%c%[.-%]','')
     local words,count={},0
     for word in plain:gmatch('%S+') do
@@ -58,10 +106,19 @@ function shortened(full,raw)
     if count==0 then return full end
     -- A sentence may end at word five; keep its closing quotes, not its dots.
     words[#words]=words[#words]:gsub('[.,]+$','')
+    -- Restore the color that was active at the end of what was cut.
+    local tech=technical_start(raw,stop)
     local color='%c[default]'
-    for tag in full:sub(1,first+#lore-1):gmatch('%%c%[[^%]]*%]') do color=tag end
-    return full:sub(1,first-1)..table.concat(words,' ')..game.translate_string('st_trio_tooltip_ellipsis')..'\\n'..
-        '%c[yellow]'..game.translate_string('st_trio_tooltip_toggle')..color..raw:sub(stop)..full:sub(last+1)
+    for tag in full:sub(1,tech and first+tech-2 or last):gmatch('%%c%[[^%]]*%]') do color=tag end
+    local rest=(tech and raw:sub(tech) or '')..full:sub(last+1)
+    -- The hint supplies one line break itself. The engine loses a break that
+    -- directly follows a color tag, so the tag goes after it.
+    local head=full:sub(1,first-1)..raw:sub(1,start-1)..(lore:match('^%s*(%%c%[[^%]]*%])') or '')..table.concat(words,' ')..game.translate_string('st_trio_tooltip_ellipsis')..'\\n'..
+        '%c[yellow]'..game.translate_string('st_trio_tooltip_toggle')
+    if rest=='' then return head..color end
+    local a,b=next_break(rest,1)
+    if a==1 then rest=rest:sub(b+1) end
+    return head..'\\n'..color..rest
 end
 
 -- Only this localized heading, both in text-only hints and Details. The
