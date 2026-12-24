@@ -1,16 +1,23 @@
--- The player's head: a helmet when one is worn, otherwise a bare face of the
--- chosen faction or the face picked in MCM.
+-- The player's head: the helmet that is worn, on the outfit's own head or on the
+-- face picked in MCM. An outfit whose original model already looks like that is
+-- left alone.
 --
 -- Each supported outfit has a generated model (tools/build_heads.py) holding the
--- body and every head. All parts but the wanted ones get an invisible texture.
+-- body, its own head and every other one. All parts but the wanted ones get an
+-- invisible texture.
 --
 -- In co-op every player publishes a short head key through xrRazom's per-player
--- variables, and applies the others' keys to their avatars. The key is a face id,
--- a helmet id, "helmet:face" for an open helmet, or "-" for the outfit's own model.
+-- variables, and applies the others' keys to their avatars. The key is a face id or
+-- "own" for a bare head, a helmet id, "helmet:face" or "helmet:own" for a helmet
+-- that leaves the face in sight, or "-" for the outfit's original model.
 local POLL=300
 local VAR="trio_head"
 local HIDDEN_SHADER,HIDDEN_TEXTURE="models\\model_aref","trio\\invisible"
 local MCM_KEY="trio_pose/face"
+local OWN="own" -- the head the outfit's original model has
+local SHELL="ssp99" -- the scientists' helmet, with cloth down to the collar
+local BALACLAVA="bala"
+local CLOTH="clothmask" -- cut for every shape of face, so it has parts of its own per face
 local DEFAULT_FACE={stalker="f07",bandit="paint",csky="f01",dolg="dolg",freedom="camo",
     killer="isg",ecolog="f03",army="army3",monolith="mono2",renegade="rngd1",greh="greh1",isg="isg"}
 local next_poll,started=0,false
@@ -58,9 +65,15 @@ local function known_face(id)
     return false
 end
 
-function face()
+-- The face picked in MCM, or nil for "auto".
+local function chosen_face()
     local chosen=ui_mcm and ui_mcm.get and ui_mcm.get(MCM_KEY)
     if type(chosen)=="string" and known_face(chosen) then return chosen end
+end
+
+function face()
+    local chosen=chosen_face()
+    if chosen then return chosen end
     local community=get_actor_true_community and get_actor_true_community()
         or db.actor:character_community()
     return DEFAULT_FACE[tostring(community):gsub("^actor_","")] or DEFAULT_FACE.stalker
@@ -80,43 +93,126 @@ local function head_entry(id)
     end
 end
 
+local function has_own_head(suit)
+    for _,n in ipairs(suit.own) do
+        if n>0 then return true end
+    end
+    return false
+end
+
 -- The head key for what the local player wears.
 function key(actor)
     local helmet=actor:item_in_slot(12)
-    if not helmet then return face() end
-    local id=data().helmets[helmet:section()]
-    if not id then return "-" end
-    local entry=head_entry(id)
-    return entry and entry.face and (id..":"..face()) or id
+    local id=helmet and data().helmets[helmet:section()]
+    if helmet and not id then return "-" end
+    if id and not head_entry(id).open then return id end
+    local shown=chosen_face()
+    if not shown then
+        local outfit=actor:item_in_slot(7)
+        local visual,supported=original_visual(outfit and outfit:section())
+        local suit=supported and visual and data().suits[visual]
+        -- Without a choice the outfit's own head stays, or its original model whole.
+        local original=suit and (id and suit.worn==id or not id and suit.native)
+        shown=suit and (original or has_own_head(suit)) and OWN or face()
+    end
+    return id and (id..":"..shown) or shown
 end
 
--- Indices (from 0, in file order) of the parts that stay visible.
-local function visible_parts(suit,value)
-    if type(value)~="string" then return nil end
+-- (helmet entry or nil, face id, "own" or nil for a closed helmet), or nothing for a bad key.
+local function parse(value)
+    if type(value)~="string" then return end
     local first,second=value:match("^([%w]+):([%w]+)$")
     first=first or value
+    if not is_helmet(first) then
+        if second or not (first==OWN or known_face(first)) then return end
+        return true,nil,first
+    end
     local entry=head_entry(first)
-    if not entry then return nil end
-    if second then
-        if not is_helmet(first) or not entry.face or not known_face(second) then return nil end
-    elseif is_helmet(first) and entry.face then
-        return nil -- An open helmet must have exactly one valid face.
-    end
-    -- A face or generated collar replaces the body's original skin neck.
-    local face_id=second or (not is_helmet(first) and first) or nil
-    local shown={}
-    for i=0,suit.body-1 do shown[i]=true end
-    if face_id or suit.collar then
-        for _,i in ipairs(suit.neck) do shown[i]=nil end
-    end
-    local at=suit.body
-    for _,head in ipairs(data().heads) do
-        if head.id==first or head.id==face_id then
-            for i=at,at+head.parts-1 do shown[i]=true end
+    if not entry or entry.open~=(second~=nil) then return end
+    if second and not (second==OWN or known_face(second)) then return end
+    return true,entry,second
+end
+
+-- Whether the outfit's original model shows just this.
+local function is_original(suit,helmet,shown)
+    if helmet then return suit.worn==helmet.id and (not helmet.open or shown==OWN) end
+    return suit.native==true and shown==OWN
+end
+
+-- Indices (from 0, in file order) of the parts that stay visible. The order is
+-- that of build() in tools/build_heads.py.
+local function visible_parts(suit,helmet,face_id)
+    local catalog,shown,at=data(),{},0
+    local function add(count,visible)
+        if visible then
+            for i=at,at+count-1 do shown[i]=true end
         end
-        at=at+head.parts
+        at=at+count
     end
-    return shown
+    local id=helmet and helmet.id
+    local has_own=has_own_head(suit)
+    if face_id==OWN and not has_own then face_id=DEFAULT_FACE.stalker end
+    -- No cloth mask over a balaclava.
+    if id==CLOTH and face_id==OWN and suit.plain~="" then face_id=suit.plain end
+    -- A mask leaves the hood up, which covers the back of the head.
+    local up=not id or catalog.masks[id]==true
+    local bare=not (up and suit.hood)
+    -- A head made for its hood has no nape to show without it: a whole one takes its place.
+    if face_id==OWN and bare and suit.twin and suit.twin~="" then face_id=suit.twin end
+    local own=face_id==OWN
+    -- A knitted neck under helmets that hide the face, and where no other fits.
+    local knitted
+    if id==SHELL then knitted=false
+    elseif face_id then knitted=own and bare and not suit.full or face_id==BALACLAVA
+    else knitted=not (up and has_own and suit.bare) or id==BALACLAVA end
+    local neck=id~=SHELL and not knitted and (own or not face_id)
+    local lining=face_id~=nil and not own and not knitted
+    add(suit.core,true)
+    add(suit.up,up)
+    add(suit.down,not up)
+    add(suit.neck[1],lining)
+    add(suit.neck[2],lining and bare)
+    add(suit.neck[3],knitted)
+    add(suit.neck[4],knitted and bare)
+    add(suit.own[1],own)
+    add(suit.own[2],neck)
+    add(suit.own[3],own and bare)
+    add(suit.own[4],neck and bare)
+    local shape=own and catalog.shapes+1 or 0
+    for _,head in ipairs(catalog.heads) do
+        local visible=head.id==id or head.id==face_id
+        if head.id==face_id then shape=head.shape end
+        local first=at
+        add(head.front,visible)
+        -- An air hose is screwed in where the filter was.
+        if visible and suit.hoses>0 and head.filter>=0 then shown[first+head.filter]=nil end
+        add(head.back,visible and bare)
+    end
+    -- Straps, laid around every shape of head and around the outfit's own one.
+    for _,kind in ipairs(catalog.straps) do
+        for i=1,catalog.shapes+(has_own and 1 or 0) do
+            local visible=helmet~=nil and helmet.strap==kind and i==shape
+            add(1,visible)
+            add(1,visible and bare)
+        end
+    end
+    -- The cloth mask for every mesh of a face, then the one for the outfit's own head.
+    local cloth=id==CLOTH and (own and suit.cloth or face_id and head_entry(face_id).cloth) or 0
+    for i=1,catalog.cloths do
+        add(1,i==cloth)
+        add(suit.hood and 0 or 1,i==cloth)
+    end
+    add(suit.sewn[1],cloth==catalog.cloths+1)
+    add(suit.sewn[2],cloth==catalog.cloths+1 and bare)
+    add(1,id==SHELL)
+    -- The outfit's air hoses: first led into the raised hood, then one set for every
+    -- inlet, at last tucked under the collar.
+    if suit.hoses>0 then
+        local sets=2
+        for _ in pairs(catalog.inlets) do sets=sets+1 end
+        for i=0,sets-1 do add(suit.hoses,i==(id and catalog.inlets[id] or bare and sets-1 or 0)) end
+    end
+    if at==suit.parts then return shown end
 end
 
 local function paint(shaders,shown,set,reset)
@@ -149,8 +245,9 @@ function apply(obj,section,value)
             original=path(ini:r_string(s,"visual"))
         end
     end
-    local native=suit and suit.native==true and known_face(value)
-    local shown=suit and not native and visible_parts(suit,value)
+    local valid,helmet,shown_face=parse(value)
+    local native=suit and valid and is_original(suit,helmet,shown_face)
+    local shown=suit and valid and not native and visible_parts(suit,helmet,shown_face)
     if not shown then
         if previous and current==previous.model then
             local target=original or previous.original
@@ -175,11 +272,9 @@ function apply(obj,section,value)
     end
     applied[obj]={model=suit.model,original=original}
     local shaders=obj:get_shaders()
-    local expected=suit.body
-    for _,h in ipairs(data().heads) do expected=expected+h.parts end
     local n=0
     for _ in pairs(shaders or {}) do n=n+1 end
-    if n~=expected then
+    if n~=suit.parts then
         obj:set_visual_name(original)
         applied[obj]=nil
         return

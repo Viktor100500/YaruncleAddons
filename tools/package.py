@@ -1,4 +1,5 @@
 """Build a deterministic MO2 archive of committed addon files."""
+import argparse
 import hashlib
 import re
 import subprocess
@@ -13,7 +14,7 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=root)
 
 
-def package(version, base=None):
+def package(version, base=None, overlays=()):
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-rc\.\d+)?", version):
         sys.exit("Expected X.Y.Z or X.Y.Z-rc.N")
     if git("status", "--porcelain", "--", "gamedata"):
@@ -44,13 +45,22 @@ def package(version, base=None):
                        if i.filename.startswith("gamedata/meshes/")
                        and i.filename not in tracked and not i.is_dir())
         entries.sort(key=lambda e: e[0])
+    # Overlays are MO2 ZIPs with generated models or assets that are not kept
+    # in git. Their gamedata/ files replace or extend the list; later ones win.
+    sources = {name: (previous if oid is None else oid) for name, oid in entries}
+    for overlay in overlays:
+        z_in = ZipFile(overlay)
+        for i in z_in.infolist():
+            if i.filename.startswith("gamedata/") and not i.is_dir():
+                sources[i.filename] = z_in
+    entries = sorted(sources.items())
     out = root / "dist" / version
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"YaruncleAddons-{version}.zip"
     manifest = []
     with ZipFile(archive, "w") as z:
         for name, oid in entries:
-            data = previous.read(name) if oid is None else git("cat-file", "blob", oid)
+            data = oid.read(name) if isinstance(oid, ZipFile) else git("cat-file", "blob", oid)
             info = ZipInfo(name)
             info.create_system = 3
             info.external_attr = 0o100644 << 16
@@ -66,6 +76,9 @@ def package(version, base=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 4) or (len(sys.argv) == 4 and sys.argv[2] != "--base"):
-        sys.exit("Usage: python3 tools/package.py VERSION [--base PREVIOUS_RELEASE.zip]")
-    package(sys.argv[1], sys.argv[3] if len(sys.argv) == 4 else None)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("version")
+    parser.add_argument("--base", type=Path, help="previous release ZIP that provides the models")
+    parser.add_argument("--overlay", type=Path, action="append", default=[], help="extra MO2 ZIP, repeatable")
+    args = parser.parse_args()
+    package(args.version, args.base, args.overlay)
