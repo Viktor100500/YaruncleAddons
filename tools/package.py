@@ -9,6 +9,11 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 root = Path(__file__).resolve().parents[1]
 
+# Helmet work stays in git but is not released until its fixes are in (0.2.3).
+# Remove these prefixes to ship it again.
+NOT_RELEASED = ("gamedata/scripts/trio_head", "gamedata/textures/trio/",
+                "gamedata/meshes/trio_head/")
+
 
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=root)
@@ -53,7 +58,8 @@ def package(version, base=None, overlays=()):
         for i in z_in.infolist():
             if i.filename.startswith("gamedata/") and not i.is_dir():
                 sources[i.filename] = z_in
-    entries = sorted(sources.items())
+    entries = sorted((name, source) for name, source in sources.items()
+                     if not name.startswith(NOT_RELEASED))
     out = root / "dist" / version
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"YaruncleAddons-{version}.zip"
