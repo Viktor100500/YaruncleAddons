@@ -360,7 +360,7 @@ function next_phase(actor, spec)
     local index = spec.phase_index + 1
     local phase = spec.phases[index]
     if not phase then return nil end
-    if not active or active.actor ~= actor or active.spec ~= spec then
+    if not active or not rawequal(active.actor, actor) or active.spec ~= spec then
         return false, "inactive_sequence"
     end
     local ok, err = pcall(function()

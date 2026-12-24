@@ -124,6 +124,11 @@ function clear_queue()
  jobs,running={},nil
  hide_run()
 end
+-- The engine has no __eq for game_object: comparing two wrappers with == is fatal.
+local function is_object(item,id)
+ local ok,found=pcall(function() return item:id() end)
+ return ok and found==id
+end
 -- start the next job through the game's own eat path; exactly one attempt per job
 local function start()
  local sec=jobs[1]
@@ -146,7 +151,7 @@ local function start()
  -- FDDA restores hands when its action list empties. Append a one-frame
  -- continuation only to our own newly queued use, never to an unrelated clip.
  local clip=not before and lam2 and lam2.get_next_action and lam2.get_next_action()
- if ok and allowed==false and #jobs>1 and clip and clip.item==obj and clip.name=="fdda_anim_"..sec then
+ if ok and allowed==false and #jobs>1 and clip and clip.item and is_object(clip.item,id) and clip.name=="fdda_anim_"..sec then
   local job=running
   lam2.add_action({
    tag="trio_next_dose",can_skip=true,
