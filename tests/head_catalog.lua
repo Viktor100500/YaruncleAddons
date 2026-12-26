@@ -58,6 +58,10 @@ local function layout(suit)
  group('cowl',1)
  local sets=0;if suit.hoses>0 then sets=2;for _ in pairs(trio_head_data.inlets) do sets=sets+1 end end
  group('hoses',suit.hoses*sets)
+ for _,alt in ipairs(suit.bandanafaces or {}) do
+  group('alt/'..alt.id,alt.front);group('alt/back/'..alt.id,alt.back)
+ end
+ group('empty',suit.empty_parts or 0)
  check(at==suit.parts,'part count '..suit.model)
  return groups
 end
@@ -68,7 +72,7 @@ local function verify(a,o,value)
  local first,face=value:match('^([%w]+):([%w]+)$');first=first or value
  if not helmetids[first] then face=first;first=nil end
  local closed=first and not entries[first].open
- if first and suit.worn==first and (closed or face=='own') or not first and suit.native and face=='own' then
+ if first and (suit.worn==first or (suit.originals or {})[first]) or not first and suit.native and face=='own' then
   check(a.visual==norm(o.actor_visual),'the original already looks like this'..label)
   check(next(a.hidden)==nil,'original without hidden parts'..label)
   return
@@ -88,16 +92,24 @@ local function verify(a,o,value)
  if face=='own' and not has_own then face='f07' end
  if face=='own' and first=='clothmask' and suit.plain~='' then face=suit.plain end
  if face=='own' and not (soft and suit.hood) and suit.twin~='' then check(entries[suit.twin]~=nil and suit.own[1]>0,'twin'..label);face=suit.twin end
+ local altface=false
+ for _,alt in ipairs(suit.bandanafaces or {}) do
+  if first=='bandana' and face==alt.id then
+   altface=true;all('alt/'..alt.id);all('alt/back/'..alt.id)
+  else none('alt/'..alt.id);none('alt/back/'..alt.id) end
+ end
+ local empty=not first and face=='own' and (suit.empty_parts or 0)>0
+ if empty then all('empty') else none('empty') end
  for _,h in ipairs(trio_head_data.heads) do
-  if h.id==first or h.id==face then
+  if h.id==first or (h.id==face and not altface) then
    local n,of=seen(h.id)
    check(n==of-((suit.hoses>0 and h.filter>=0) and 1 or 0),h.id..' shown'..label)
    if soft and suit.hood then none(h.id..'/back') else all(h.id..'/back') end
   else none(h.id);none(h.id..'/back') end
  end
- if face=='own' then all('own1') else none('own1');none('own3') end
+ if face=='own' and not altface and not (empty and suit.empty_replace_own) then all('own1') else none('own1');none('own3') end
  -- Something always fills the collar.
- local neck=seen('neck1')+seen('neck2')+seen('neck3')+seen('neck4')+seen('own1')+seen('own2')+seen('own3')+seen('own4')
+ local neck=seen('empty')+seen('neck1')+seen('neck2')+seen('neck3')+seen('neck4')+seen('own1')+seen('own2')+seen('own3')+seen('own4')
  if first~='ssp99' then check(neck>0,'neck'..label) end
  check(not (seen('neck1')>0 and seen('neck3')>0),'one neck only'..label)
  check(seen('cowl')==(first=='ssp99' and 1 or 0),'cloth of the scientists helmet'..label)
@@ -108,6 +120,7 @@ local function verify(a,o,value)
  end
  -- One cloth mask, made for just the face that wears it.
  local cloth=first=='clothmask' and (face=='own' and suit.cloth or entries[face].cloth) or 0
+ if not first and face=='own' and suit.empty_cloth then cloth=suit.cloth end
  check(first~='clothmask' or cloth>0 and seen('cloth'..cloth)>0,'cloth mask'..label)
  for i=1,trio_head_data.cloths+1 do
   if i==cloth then all('cloth'..i);all('cloth'..i..'/back') else none('cloth'..i);none('cloth'..i..'/back') end
@@ -189,7 +202,7 @@ for _,pair in ipairs(inventory.pairs) do
   end
   pairs_count=pairs_count+1
   a.slots[12]=nil;local key=M.key(a);M.apply(a,o.section,key);verify(a,o,key);removed=removed+1
-  M.apply(a,nil,'-');check(a.visual=='actors\\default','removed outfit default');removed=removed+1
+  a:set_visual_name('actors\\default');M.apply(a,nil,'-');check(a.visual=='actors\\default','removed outfit default');removed=removed+1
  elseif pair.allowed then
   local a=character(o,pair.helmet);db={actor=a};check(M.key(a)=='-','unavailable key fails closed');M.apply(a,o.section,M.key(a));check(a.visual==norm(o.actor_visual),'unavailable retains original');unavailable=unavailable+1
  elseif not pair.allowed then
@@ -201,8 +214,11 @@ for _,o in ipairs(inventory.outfits) do
  local a=character(o,nil);db={actor=a}
  for _,f in ipairs({'auto',unpack(faces)}) do chosen=f;local key=M.key(a);M.apply(a,o.section,key);verify(a,o,key) end
  local suit=trio_head_data.suits[norm(o.actor_visual)]
- if o.section:find("trenchcoat",1,true) then check(suit.native==true,"native trenchcoat "..o.section) end
- M.apply(a,nil,'-');check(a.visual=='actors\\default','native/login outfit removal '..o.section)
+ if o.section:find("trenchcoat",1,true) then
+  local native={greh_trenchcoat_outfit=true,trenchcoat_outfit=true,trenchcoat_brown_outfit=true}
+  check(suit.native==(native[o.section]==true),"v8.1.2 trenchcoat policy "..o.section)
+ end
+ a:set_visual_name('actors\\default');M.apply(a,nil,'-');check(a.visual=='actors\\default','native/login outfit removal '..o.section)
 end
 -- Every generated body remains covered even if no playable section uses it.
 local expected_pairs,expected_open,expected_unavailable,expected_blocked=0,0,0,0

@@ -82,9 +82,11 @@ db.actor = actor
 local generated = trio_head_data
 trio_head_data = {}
 setfenv(assert(loadfile("gamedata/scripts/trio_head_data.script")), trio_head_data)()
-check(not M.available(), "source package has no generated meshes")
+check(M.available() and M.faces_available() and #M.get_option().content==22, "release catalog with auto and 21 faces")
+trio_head_data = {}
+check(not M.available(), "empty catalog")
 M.update()
-check(actor.swaps == 0, "source package leaves the actor intact")
+check(actor.swaps == 0, "empty catalog leaves the actor intact")
 trio_head_data = generated
 check(M.available(), "generated mesh catalog detected")
 M.update()
@@ -165,7 +167,8 @@ check(actor.visual=="actors\\a\\suit","the original model already wears this mas
 hooded.worn="steel"
 M.apply(actor,"novice_outfit","steel:own")
 check(actor.visual=="actors\\a\\suit","the original model already wears this open mask")
-shows("steel:f07","0,2,3,4,11,12,16,17,18,19","a picked face is shown all the same")
+M.apply(actor,"novice_outfit","steel:f07")
+check(actor.visual=="actors\\a\\suit","matching equipment retains original face")
 hooded.worn=""
 -- An air hose goes into the raised hood, to the mask in place of its filter, or without
 -- a hood to the collar.
@@ -213,6 +216,8 @@ ltx.cloak={actor_visual="actors\\cloak"}
 trio_head_data.suits["actors\\cloak"]=suit("trio_head\\cloak",{native=true})
 ui_mcm=nil
 local cloak=character("cloak")
+cloak.visual="actors\\default"
+M.apply(cloak,nil,"-")
 cloak.visual="actors\\cloak"
 db.actor=cloak
 M.update()
@@ -262,6 +267,7 @@ XrrIsHosted = function() return true end
 XrrIsHost = function() return true end
 XrrPlayers = function()
     return {
+        GetPeerLocalIdAt = function(_,i) return peers[i].local_id end,
         GetPeerCount = function() return #peers end,
         GetPeerNicknameAt = function(_, i) return peers[i].nick end,
         GetPeerNetidAt = function(_, i) return peers[i].netid end,
@@ -322,6 +328,12 @@ for _,failure in ipairs({"reverse","npc","duplicate","api"}) do
     M.update()
     check(avatar_b.visual=="actors\\a\\suit","reject and restore "..failure)
 end
+peers[1].local_id=2
+M.update()
+check(avatar_b.visual=="trio_head\\a__suit","roster works without dummy API")
+peers[2].local_id=2;M.update()
+check(avatar_b.visual=="actors\\a\\suit","reject duplicate roster ID")
+peers[1].local_id=nil;peers[2].local_id=nil
 missing=false;owners[2]="2";forward={};avatar_b.kind=101
 M.update()
 local old=avatar_b
