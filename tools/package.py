@@ -9,7 +9,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 root = Path(__file__).resolve().parents[1]
 
-# The base 0.2.3 package omits the optional catalog. The private co-op
+# The base 0.2.3 package omits the optional catalog. The full co-op
 # build below explicitly allows only the nine unarmored actor visuals.
 NOT_RELEASED = ("gamedata/scripts/trio_head", "gamedata/textures/trio/",
                 "gamedata/meshes/trio_head/")
@@ -43,9 +43,11 @@ def coop_files(folder):
 
 
 def package(version, base=None, overlays=(), coop_assets=None):
+    if version == "0.2.4" and not coop_assets:
+        sys.exit("0.2.4 requires --coop-assets with the unarmored models and crawl bank")
     if coop_assets:
-        if not re.fullmatch(r"\d+\.\d+\.\d+-coop\.\d+", version) or base or overlays:
-            sys.exit("Use X.Y.Z-coop.N with --coop-assets only")
+        if not re.fullmatch(r"\d+\.\d+\.\d+(?:-coop\.\d+)?", version) or base or overlays:
+            sys.exit("Use X.Y.Z or X.Y.Z-coop.N with --coop-assets only")
     elif not re.fullmatch(r"\d+\.\d+\.\d+(?:-rc\.\d+)?", version):
         sys.exit("Expected X.Y.Z or X.Y.Z-rc.N")
     if git("status", "--porcelain", "--", "gamedata"):
@@ -121,6 +123,6 @@ if __name__ == "__main__":
     parser.add_argument("version")
     parser.add_argument("--base", type=Path, help="previous release ZIP that provides the models")
     parser.add_argument("--overlay", type=Path, action="append", default=[], help="extra MO2 ZIP, repeatable")
-    parser.add_argument("--coop-assets", type=Path, help="private generated gamedata, unarmored models and crawl")
+    parser.add_argument("--coop-assets", type=Path, help="generated gamedata, unarmored models and crawl")
     args = parser.parse_args()
     package(args.version, args.base, args.overlay, args.coop_assets)
