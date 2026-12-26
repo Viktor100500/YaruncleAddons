@@ -1,4 +1,4 @@
-"""Author four looping, rifle-ready crawl cycles using the local actor rig.
+"""Author prone rifle, pistol and empty-hand cycles on the local actor rig.
 
 Input is the winning GAMMA smart-cover OMF. Only the 47-bone partition
 and a single prone reference posture are needed. The output is a separate
@@ -15,7 +15,7 @@ from splice_ogf import chunks, pack
 FRAMES = 42
 REFERENCE = b'loophole_9_attack_idle_0'
 BANK = 'meshes/actors/modded_stalker_animations/trio_crawl.omf'
-# Order from the stalker rig. The hand, finger, jaw and eye locals stay put.
+# Order from the stalker rig. Only animated chains need entries here.
 PARENT = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 2, 8: 7, 9: 8, 10: 9,
           11: 2, 12: 11, 13: 12, 14: 13, 15: 14,
           20: 14, 21: 20, 22: 21, 23: 22, 33: 14, 34: 33, 35: 34, 36: 35}
@@ -93,30 +93,81 @@ def roll(t):
     return np.array([[cos(t),-sin(t),0], [sin(t),cos(t),0], [0,0,1]])
 
 
-def frames(rot, pos, direction):
+DIRECTIONS = ('fwd', 'back', 'left', 'right')
+CYCLES = list(DIRECTIONS) + [grip+'_'+d for grip in ('free', 'pistol')
+                            for d in (*DIRECTIONS, 'idle')] + ['pistol_shoot']
+
+
+def basis(axis, lateral):
+    normal = np.cross(axis, lateral)
+    normal /= np.linalg.norm(normal)
+    return np.column_stack((axis, np.cross(normal, axis), normal))
+
+
+def reach(origin, length, azimuth, height):
+    """Segment direction towards a ground height, with fixed bone length."""
+    y = max(-.96, min(.96, (height-origin[1])/length))
+    flat = (1-y*y)**.5
+    return np.array([flat*sin(azimuth), y, flat*cos(azimuth)])
+
+
+def support_arm(world, at, qs, ts, side, swing, lift, pistol, recoil):
+    # Use the two actual segment lengths. The loaded elbow stays low and the
+    # other hand advances. A pistol has no fore-end for the free hand to grasp.
+    upper = 21 if side < 0 else 34
+    lower, hand = upper+1, upper+2
+    phase = side*swing
+    aimed = pistol and side > 0
+    elbow_y = .071 if aimed else .063 + .055*lift
+    a = reach(at[upper], ts[lower][0], .33 if aimed else side*(.67+.42*phase), elbow_y)
+    elbow = at[upper] + a*ts[lower][0]
+    wrist_y = .205+.032*recoil if aimed else .045+.075*lift
+    b = reach(elbow, ts[hand][0], -.52 if aimed else -side*(.69+.42*phase), wrist_y)
+    hinge = np.cross(a,b)
+    world[upper] = basis(a, hinge)
+    world[lower] = basis(b, hinge)
+    if aimed:
+        kick = .14*recoil
+        world[hand] = np.array([[1,0,0],[0,cos(kick),sin(kick)],
+                                [0,-sin(kick),cos(kick)]]) @ world[hand]
+    else:
+        # Palm down, fingers slightly apart. Keep the thumb's opposition.
+        forward = reach(elbow, 1, -side*(.4+.23*phase), elbow[1]-.055)
+        world[hand] = basis(forward, [-1,0,0])
+        for j in range(hand+4, hand+10):
+            qs[j] = quat(roll(side*(.085 if j==hand+4 else -.05) if j in (hand+4,hand+7) else 0))
+    for j in (upper,lower,hand):
+        qs[j] = quat(world[PARENT[j]].T @ world[j])
+
+
+def frames(rot, pos, cycle):
+    grip, _, direction = cycle.rpartition('_')
+    moving = direction in DIRECTIONS
     rest = {0: matrix(rot[0])}
     for i, parent in PARENT.items():
         rest[i] = rest[parent] @ matrix(rot[i])
     side = {'left': -1, 'right': 1}.get(direction, 0)
     for j in range(FRAMES):
         t = 2*pi*j/FRAMES * (-1 if direction == 'back' else 1)
-        swing = sin(t)
+        stride = cos(t) if moving else 0
+        swing = sin(t) if moving else .035*sin(t)
+        recoil = max(0.,sin(4*t))**2 if direction == 'shoot' and j < FRAMES/8 else 0.
         # Alternating outward knee recovery, with opposite shin rotation
         # to tuck the boot back towards the hip. Weight follows the braced
         # elbow. Counter-rotate the shoulders to keep the rifle on target.
-        angles = {2: yaw(.16*swing) @ roll(.045*cos(t)),
-                  11: yaw(-.074*swing) @ roll(-.04*cos(t)),
-                  14: yaw(-.105*swing) @ roll(.054*cos(t)),
+        angles = {2: yaw(.16*swing) @ roll(.045*stride),
+                  11: yaw(-.074*swing) @ roll(-.04*stride),
+                  14: yaw(-.105*swing) @ roll(.054*stride),
                   15: yaw(-.038*swing)}
         for sign, thigh in [(-1, 3), (1, 7)]:
-            tuck = (.5+.5*sign*swing)**1.45
+            tuck = (.5+.5*sign*swing)**1.45 if moving else 0
             angles[thigh] = yaw(-sign*(.07+.85*tuck) - side*.19*cos(t)) @ roll(sign*.045*tuck)
             angles[thigh+1] = yaw(sign*(.07+.65*tuck) - side*.33*cos(t))
             angles[thigh+2] = yaw(sign*.25*tuck)
         # Advance one shoulder while the opposite knee pushes.
         for sign, arm in [(-1, 21), (1, 34)]:
-            angles[arm] = yaw(-.14*swing+side*.11*cos(t)) @ roll(-.07*cos(t))
-            angles[arm+1] = yaw(-.06*swing) @ roll(-.09*cos(t))
+            angles[arm] = yaw(-.14*swing+side*.11*cos(t)) @ roll(-.07*stride)
+            angles[arm+1] = yaw(-.06*swing) @ roll(-.09*stride)
             angles[arm+2] = angles[14]
         qs, ts = rot.copy(), pos.copy()
         world = {0: rest[0]}
@@ -126,7 +177,17 @@ def frames(rot, pos, direction):
                 qs[i] = quat(world[parent].T @ world[i])
             else:
                 world[i] = world[parent] @ matrix(rot[i])
-        ts[2] += rest[1].T @ np.array([.044*cos(t)+side*.038*sin(2*t), .015+.012*cos(2*t), .035*sin(2*t)])
+        if moving:
+            ts[2] += rest[1].T @ np.array([.044*stride+side*.038*sin(2*t), .015+.012*cos(2*t), .035*sin(2*t)])
+        else:
+            ts[2] += rest[1].T @ np.array([0, .004*cos(t), -.017*recoil])
+        if grip:
+            at = {0: ts[0]}
+            for i,parent in PARENT.items():
+                at[i] = at[parent] + world[parent] @ ts[i]
+            for sign in (-1,1):
+                lift = max(0., -sign*stride)**2
+                support_arm(world, at, qs, ts, sign, swing, lift, grip=='pistol', recoil)
         yield qs, ts
 
 
@@ -163,7 +224,7 @@ def build(bank):
     ref, = [b for i,b in chunks(source[14]) if i and b.startswith(REFERENCE+b'\0')]
     rotation, position = decode(ref)
     rot, pos = (np.array([k[0] for k in values], dtype=float) for values in (rotation, position))
-    directions = ['fwd','back','left','right']
+    directions = CYCLES
     metadata = read_partition(source[15]) + struct.pack('<H', len(directions))
     motions = [(0, struct.pack('<I', len(directions)))]
     for i,direction in enumerate(directions):

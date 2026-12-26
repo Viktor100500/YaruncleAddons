@@ -22,10 +22,16 @@ local function entity(id,x,kind)
     function a:get_attached_vehicle() return self.vehicle end
     function a:active_item() return self.weapon end
     function a:object(k) return self[k] end
+    function a:bone_visible(k,hud)
+        assert(hud==false)
+        return self.visible and self.visible[k] or false
+    end
     function a:get_attachment(k) return self[k] end
     function a:remove_attachment(k) self[k]=nil end
     function a:add_attachment(k,path)
-        self[k]={path=path,set_parent_bone=function(self,b) self.bone=b end,
+        self[k]={path=path,hidden={},
+           set_bone_visible=function(self,b,on,recursive) assert(recursive);self.hidden[b]=not on end,
+           set_parent_bone=function(self,b) self.bone=b end,
            set_rotation=function(self,h) self.h=h end,
            set_position=function(self,x,y,z) self.z=z end}
         return self[k]
@@ -115,10 +121,13 @@ local function machine(host)
     w.save_var=function(o,k,v) o.vars[k]=v end
     w.IsItem=function(t,sec)return t=="ammo" and sec=="ammo" end
     w.ini_sys={
-        section_exist=function(_,s)return s=="bandage" or s=="ammo" or s=="wpn_ak74" end,
+        section_exist=function(_,s)return s=="bandage" or s=="ammo" or s=="wpn_ak74" or s=="wpn_pm" end,
         line_exist=function()return true end,
         r_string=function()return "ak.ogf" end,
-        r_string_ex=function(_,s,k)return k=="position" and "-0.03, -0.1, 0" or "inv_"..s end}
+        r_string_ex=function(_,s,k)
+            if k=="kind" then return s=="wpn_pm" and "w_pistol" or "w_rifle" end
+            return k=="position" and "-0.03, -0.1, 0" or "inv_"..s
+        end}
     w.xrr_net_client={}
     w.OnPeerGiftReceived=function(nick)w.tips[#w.tips+1]="generic "..nick end
     w.ui_inventory={UIInventory={InitProperties=function()return 33 end,
@@ -126,7 +135,7 @@ local function machine(host)
             w.sent=id;return not w.gift_denied
         end}}
     w.trio_pose={is_posed=function()return w.seated end}
-    w.IsWeapon=function(o)return o.kind=="wpn_ak74" end
+    w.IsWeapon=function(o)return o.kind=="wpn_ak74" or o.kind=="wpn_pm" end
     w.weapon_state={fire=1,fire2=2,reload=3}
     w.dialogs={who_is_npc=function(a,b)return a==w.me and b or a end}
     w.xr_effects={setup_task_target_anomaly=function()w.me.vars.task_target_anomaly="field" end,
@@ -322,14 +331,33 @@ do
     end
     tick(16);tick(32);tick(0x30+128)
     ok(#a.clips==0,"ordinary crouch, walk and air unaffected")
-    ok(tick(48)[1]=="loophole_9_idle_0","prone rest")
+    ok(tick(48)[1]=="trio_crawl_free_idle","prone rest")
     tick(48);ok(#a.clips==1,"no per-frame sends")
+    ok(tick(49)[1]=="trio_crawl_free_fwd" and not a.me.trio_prone_weapon,"free hands")
+    local pm=entity(42,0,"wpn_pm")
+    function pm:get_state()return self.state or 0 end
+    a.me.weapon=pm
+    ok(tick(48)[1]=="trio_crawl_pistol_idle","one-handed aim")
+    ok(tick(52)[1]=="trio_crawl_pistol_left","crawl with sidearm")
+    pm.state=1
+    ok(tick(48)[1]=="trio_crawl_pistol_shoot","sidearm recoil")
     local rifle=entity(41,0,"wpn_ak74")
     function rifle:get_state()return self.state or 0 end
     a.me.weapon=rifle
     ok(tick(48)[1]=="loophole_9_attack_idle_0","rifle prone")
     local prop=a.me.trio_prone_weapon
     ok(prop and prop.bone=="bip01_r_finger1" and prop.h==-90 and prop.z==.03,"weapon world visual")
+    ok(prop.hidden.wpn_scope and prop.hidden.wpn_silencer and prop.hidden.wpn_launcher,"no phantom addons")
+    rifle.visible={wpn_silencer=true,wpn_scope=true}
+    tick(48,360)
+    prop=a.me.trio_prone_weapon
+    ok(not prop.hidden.wpn_scope and not prop.hidden.wpn_silencer and prop.hidden.wpn_launcher,"reflect actual world attachments")
+    rifle.visible={wpn_launcher=true}
+    tick(48,360)
+    prop=a.me.trio_prone_weapon
+    ok(prop.hidden.wpn_scope and prop.hidden.wpn_silencer and not prop.hidden.wpn_launcher,"only launcher")
+    b.events["trio:prone"]("wpn_ak74|9","host")
+    ok(a.me.trio_prone_weapon==prop,"ignore unknown mask")
     for mask,name in pairs({[1]="fwd",[2]="back",[4]="left",[8]="right"}) do
         ok(tick(48+mask)[1]=="trio_crawl_"..name,"crawl "..name)
     end

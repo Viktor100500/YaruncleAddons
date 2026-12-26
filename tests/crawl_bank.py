@@ -35,7 +35,7 @@ def validate_keys(data):
     assert off == len(data)
 
 
-def pose(data):
+def pose(data, cycle):
     qs, ts = decode(data)
     pos, rot = {}, {}
     for bone in [0] + list(PARENT):
@@ -52,6 +52,23 @@ def pose(data):
         # Last to first matters as much as ordinary frames.
         assert np.linalg.norm(np.roll(xyz, -1, axis=0) - xyz, axis=1).max() < .060
     assert pos[2][:, 1].max() < .18 and pos[15][:, 1].max() < .4
+    if cycle.startswith(("free_", "pistol_")):
+        assert pos[23][:,1].min() < .05  # open palm takes the load
+        if cycle.startswith("free_"):
+            assert pos[36][:,1].min() < .05
+        else:
+            assert pos[36][:,1].min() > .19
+    for keys in qs:
+        cos_half_angle = np.abs((keys * np.roll(keys, -1, axis=0)).sum(axis=1))
+        assert cos_half_angle.min() > .995
+    if cycle.endswith(("idle", "shoot")):
+        assert np.ptp(pos[2][:, 2]) < .02
+        if cycle.endswith("shoot"):
+            assert np.ptp(pos[36][:,1]) > .025
+        return pos
+    if cycle.startswith("free_"):
+        assert np.ptp(pos[23][:,2]) > .2 and np.ptp(pos[36][:,2]) > .2
+        assert np.corrcoef(pos[23][:,1],pos[36][:,1])[0,1] < -.45
     assert np.ptp(pos[4][:, 2]) > .1 and np.ptp(pos[8][:, 2]) > .1
     # Remove the forward displacement of the pelvis before measuring
     # opposing leg movement. Peaks should be half a cycle apart.
@@ -65,12 +82,16 @@ def validate(path):
     data = dict(chunks(path.read_bytes()))
     meta = data[15]
     off = len(read_partition(meta))
-    assert struct.unpack_from("<H", meta)[0] == 3 and struct.unpack_from("<H", meta, off)[0] == 4
+    dirs = ("fwd", "back", "left", "right")
+    cycles = (*dirs, *("free_" + d for d in dirs), "free_idle",
+              *("pistol_" + d for d in dirs), "pistol_idle", "pistol_shoot")
+    assert struct.unpack_from("<H", meta)[0] == 3
+    assert struct.unpack_from("<H", meta, off)[0] == len(cycles)
     off += 2
     motions = dict(chunks(data[14]))
-    assert len(motions) == 5 and motions[0] == struct.pack("<I", 4)
+    assert len(motions) == len(cycles)+1 and motions[0] == struct.pack("<I", len(cycles))
     poses = {}
-    for index, direction in enumerate(("fwd", "back", "left", "right")):
+    for index, direction in enumerate(cycles):
         motion = motions[index + 1]
         name = ("trio_crawl_" + direction).encode() + b"\0"
         assert meta[off:].startswith(name) and motion.startswith(name)
@@ -80,7 +101,7 @@ def validate(path):
         assert flags == 0 and part == 0xffff and number == index
         assert speed == power == 1 and rise > 0 and fall > 0
         validate_keys(motion)
-        poses[direction] = pose(motion)
+        poses[direction] = pose(motion, direction)
     assert off == len(meta)
     assert np.allclose(poses["fwd"][4][1:], poses["back"][4][:0:-1], atol=.001)
     assert np.abs(poses["left"][5] - poses["right"][5]).max() > .20
@@ -88,4 +109,4 @@ def validate(path):
 
 if __name__ == "__main__":
     validate(Path(sys.argv[1]) / BANK)
-    print("PASS four prone loops, 47-bone partition, CRC, 168 frames and joint trajectories")
+    print("PASS 15 prone clips, 47-bone partition, CRC, 630 frames, joint trajectories and hand support")
