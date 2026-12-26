@@ -98,16 +98,39 @@ end})
 module("trio_pose_motion")
 local motion = module("trio_actions_motion")
 module("trio_actions_sync").on_game_start()
-local fire_lit, fire_calls, wet = false,0,false
+local fire_lit, fire_calls, wet, strike_clip = false,0,false,nil
 local fire_object={is_on=function()return fire_lit end,turn_on=function() fire_lit=true end}
 bind_campfire={campfires_all={},get_nearby_campfire=function()return fire_object end,
     campfire_go_on=function(obj,cf)
+        if cf and cf:is_on() then return end
+        strike_clip=clips[#clips]
         fire_calls=fire_calls+1
         if not wet then (cf or fire_object):turn_on() end
         return "unchanged",nil,42
     end}
 local pose = module("trio_pose")
 pose.on_game_start()
+-- Match production load order. The installed xrRazom relay wraps GAMMA
+-- after trio_pose.on_game_start, before the actor's first update.
+local xrr=os.getenv("XRR_SCRIPTS")
+local relays,pass_through=0,false
+if xrr and arg and arg[1]=="--ground" then
+    local env=setmetatable({itms_manager={},ph_button={ph_button={}},ph_door={action_door={}}},{__index=_G})
+    setfenv(assert(loadfile(xrr.."/xrr_patch_activatables.script")),env)()
+    env.apply()
+    function XrrIsConnected() return true end
+    function XrrIsHosted() return false end
+    function XrrWorld()
+        return {SendInteract=function(_,id,kind,on)
+            assert(id==2 and kind==0 and on and (pass_through or clips[#clips]=="uni_anim_b"))
+            relays=relays+1
+        end}
+    end
+else
+    xrr=nil
+end
+fire("actor_on_first_update")
+fire("actor_on_first_update")
 local checks=0
 local function check(condition,name)
     assert(condition,name)
@@ -525,7 +548,9 @@ local function ground_checks()
     local a,b=perform("harmonica"),perform("harmonica")
     check(a~=b,"alternate harmonica rests")
     pose.stop("cancel")
-    local matches={section=function()return "matches" end}
+    local matches={section=function()return "matches" end,id=function()return 21 end,
+        name=function()return "matches21" end,parent=function()return actor end}
+    objects[21]=matches
     moving=1
     bind_campfire.campfires_all={{object={position=function()return position(0) end},campfire=fire_object}}
     local before=fire_calls
@@ -535,23 +560,28 @@ local function ground_checks()
     local engine={__eq=function()error("campfire equality not bound")end}
     setmetatable(fire_object,engine)
     bind_campfire.campfires_all={
-        {object={},campfire=setmetatable({},engine)},
+        {object={},campfire=setmetatable({is_on=function()return false end},engine)},
         {object={position=function()return position(0) end},campfire=fire_object},
     }
     -- Same counter as GAMMA's actor_effects.use_weapon; the match fx holds it for ~2 s.
     local hidden=0
     actor_effects={use_weapon=function(f) hidden=hidden+f*2-1 end}
     for _,rain in ipairs({true,false}) do
-        wet,fire_lit=rain,false
+        wet,fire_lit=not rain,false
         local before=fire_calls
-        local first,second,third=bind_campfire.campfire_go_on(matches,rain and fire_object or nil)
-        check(first=="unchanged" and second==nil and third==42 and fire_calls==before+1,"preserve match result")
+        bind_campfire.campfire_go_on(matches,rain and fire_object or nil)
+        check(fire_calls==before,"no weather roll or discharge on entry")
         check(not fire_lit and clips[#clips]=="uni_anim_in","match attempt even in rain")
+        advance(2450);check(clips[#clips]=="uni_anim_b" and not pose.ground_idle() and #pose.action_ids()==0,"one-shot with no menu")
+        advance(5366)
+        check(fire_calls==before and not fire_lit,"no result before strike finishes")
+        wet=rain
+        advance(1)
+        check(strike_clip=="uni_anim_b" and clips[#clips]=="uni_anim_out","roll before stand-up")
+        check(hidden==-1 and fire_lit~=rain and fire_calls==before+1,"current weather at end of strike")
+        if xrr then check(relays==(rain and 0 or 1),"one client relay only on success") end
         actor_effects.use_weapon(0);actor_effects.use_weapon(1)
         check(hidden==-1,"weapon stays hidden after the match fx ends")
-        advance(2450);check(clips[#clips]=="uni_anim_b" and not pose.ground_idle() and #pose.action_ids()==0,"one-shot with no menu")
-        advance(5400);check(clips[#clips]=="uni_anim_out","native ignition exit")
-        check(hidden==-1 and not fire_lit,"weapon and flame stay hidden through the stand-up")
         bind_campfire.campfire_go_on(matches,fire_object)
         check(fire_calls==before+1,"repeat use spends no second charge")
         advance(2701);check(not pose.is_posed(),"return to prior mode")
@@ -562,19 +592,40 @@ local function ground_checks()
     check(hidden==-1,"weapon hidden on ignition")
     pose.stop("move")
     check(hidden==0 and not fire_lit,"interrupted ignition restores the weapon once")
-    enter("idle_0_idle_2")
-    fire_lit=false
+    local count=fire_calls
     bind_campfire.campfire_go_on(matches,fire_object)
-    check(hidden==-1,"weapon hidden when lighting from an upright pose")
-    advance(2450);advance(5400);advance(2750)
-    check(fire_lit and pose.is_posed() and hidden==0,"ignite when the upright pose resumes")
-    pose.stop("cancel")
+    advance(2450);advance(5300);pose.stop("move");advance(3000)
+    check(not fire_lit and fire_calls==count and hidden==0,"cancelled just before the strike")
+    bind_campfire.campfire_go_on(matches,fire_object)
+    advance(2450);actor_x=10;advance(5400);advance(2750);actor_x=0
+    check(not fire_lit and fire_calls==count and hidden==0,"out of range at strike")
+    bind_campfire.campfire_go_on(matches,fire_object)
+    advance(2450);objects[21]=nil;advance(5400);advance(2750);objects[21]=matches
+    check(not fire_lit and fire_calls==count and hidden==0,"missing match does not ignite")
+    for _,rain in ipairs({true,false}) do
+        enter("idle_0_idle_2")
+        fire_lit,wet,strike_clip=false,not rain,nil
+        bind_campfire.campfire_go_on(matches,fire_object)
+        check(hidden==-1,"weapon hidden when lighting from an upright pose")
+        advance(2450);advance(5366)
+        check(fire_calls==count and not fire_lit,"upright still striking")
+        wet=rain
+        advance(1);count=count+1
+        check(strike_clip=="uni_anim_b" and clips[#clips]=="uni_anim_out","upright resolves before stand-up")
+        check(fire_lit~=rain and hidden==-1 and fire_calls==count,"upright weather and charge")
+        advance(2750)
+        check(fire_lit~=rain and pose.is_posed() and hidden==0 and fire_calls==count,"upright resumes without reroll")
+        pose.stop("cancel")
+    end
+    if xrr then check(relays==2,"relay both successes and no failed attempts") end
     check(hidden==0,"no double restore")
     actor_effects=nil
     bind_campfire.campfire_go_on(matches,fire_object)
     check(not pose.is_posed(),"already lit does not replay")
     fire_lit=false
+    pass_through=true
     bind_campfire.campfire_go_on({section=function()return "other" end},fire_object)
+    if xrr then check(relays==3,"unrelated direct call still uses the original relay") end
     check(not pose.is_posed(),"unrelated item cannot start motion")
 end
 

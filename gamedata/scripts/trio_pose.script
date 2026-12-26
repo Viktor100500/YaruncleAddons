@@ -448,10 +448,7 @@ function stop(reason)
        and s.view_owned and level.get_active_cam() == s.cam_mode then
         restore_view(s.view)
     end
-    if reason == "complete" then
-        if s.ignition and s.finished_strike then s.ignition() end
-        reason = s.exit_reason
-    end
+    if reason == "complete" then reason = s.exit_reason end
     if s.on_end then
         local ok, err = pcall(s.on_end, reason)
         if not ok then log_pose("on_end failed: " .. tostring(err)) end
@@ -541,10 +538,19 @@ function start(pose_kind, clips, on_end)
     return start_pose(pose_kind, clips, on_end)
 end
 
+-- Resolve the match at the end of uni_anim_b, before sending or playing
+-- the first stand-up frame. A failed item callback must still release the pose.
+local function finish_strike(commit)
+    local ok,err=pcall(commit)
+    if not ok then log_pose("campfire attempt failed: "..tostring(err)) end
+end
+
 -- Keep the original orbit, view snapshot and input ownership while playing
 -- an exact directed path. A late update starts just one full clip.
 local function advance_change(s, now)
     local t=s.change
+    local previous=t.steps[t.index]
+    if previous and previous.strike and not t.leave then finish_strike(t.ignite) end
     t.index=t.index+1
     local step=t.steps[t.index]
     local clip=step and step.clip or t.target.idle
@@ -561,7 +567,6 @@ local function advance_change(s, now)
     s.phase,s.stage,s.t0,s.stage_t0,s.next_hb="idle","idle",now,now,now+HEARTBEAT_MS
     if ok then
         s.clips=t.target
-        if t.ignite and not t.leave then t.ignite() end
     else
         log_pose("transition failed at "..clip)
         if not motion_call("play_local",s.clips,"idle") then stop("cancel"); return false end
@@ -892,7 +897,7 @@ local function on_update()
             else
                 s.stage, s.stage_t0 = "idle", now
                 s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
-                motion_call("play_local", c, "idle")
+                if not motion_call("play_local", c, "idle") and s.ignition then return stop("cancel") end
                 pcall(peer_clip, c.idle, ANIM_LIFE_S)
             end
         elseif s.phase == "idle" then
@@ -904,7 +909,7 @@ local function on_update()
                 end
             elseif s.ignition then
                 if age>=c.idle_sec*1000 then
-                    s.finished_strike=true
+                    finish_strike(s.ignition)
                     return stop("command")
                 end
             else
@@ -926,7 +931,7 @@ local function light_fire(heading, commit)
     if st then
         if not ground_idle() or not st.clips.upright or refusal() then return end
         st.change={target=st.clips,began=time_global(),index=0,duration=10500,ignite=commit,steps={
-            {clip="uni_anim_in",seconds=73/30},{clip="uni_anim_b",seconds=161/30},
+            {clip="uni_anim_in",seconds=73/30},{clip="uni_anim_b",seconds=161/30,strike=true},
             {clip="uni_anim_out",seconds=81/30}}}
         hold_weapon(st)
         return advance_change(st,st.change.began)
@@ -972,20 +977,20 @@ local function install_fire_hook()
         end
         if not binder then return original(obj,cf,...) end
 
-        -- GAMMA still rolls rain, starts the match FX and consumes exactly
-        -- one charge now. Defer ONLY a successful turn_on. Never retain
-        -- the consumable game_object (the last match may already be gone).
-        local passed=false
+        -- Resolve the original box again after the animation. Do not keep a
+        -- consumable userdata alive or spend a different box if it moved.
+        local item_id,item_name=obj:id(),obj:name()
         local function commit()
             local live=m.campfires_all[id]
-            if not passed or not rawequal(live,binder) or not rawequal(live.campfire,target)
+            if not live or not rawequal(live,binder) or not rawequal(live.campfire,target)
                or not db.actor or db.actor:position():distance_to_sqr(live.object:position())>6
                or target:is_on() then return end
-            passed=false
-            target:turn_on()
-            -- The synchronous xrRazom relay saw no change at match time.
-            -- Host toggles replicate in the engine, clients send this edge.
-            if XrrIsConnected and XrrIsConnected() then XrrWorld():SendInteract(id,0,true) end
+            local item=level.object_by_id(item_id)
+            local owner=item and item:parent()
+            if not owner or owner:id()~=db.actor:id() or item:name()~=item_name then return end
+            -- GAMMA rolls the current weather, displays failure or lights
+            -- the fire and spends one charge. xrRazom relays only success.
+            original(item,target)
         end
         local aimed,heading=pcall(campfire_heading,m,target)
         local played,started=pcall(light_fire,aimed and heading or nil,commit)
@@ -996,9 +1001,6 @@ local function install_fire_hook()
             tip(refusal() or "st_trio_pose_busy")
             return
         end
-        local delayed={is_on=function() return target:is_on() end,
-                       turn_on=function() passed=true end}
-        return original(obj,delayed,...)
     end
 end
 
@@ -1019,12 +1021,14 @@ end
 
 -- A fresh actor (load, new level) never inherits a pose.
 local function on_first_update()
+    -- xrRazom wraps campfire_go_on during on_game_start. Hook outside
+    -- that relay so it observes the actual change at strike completion.
+    install_fire_hook()
     key_hold = nil
     stop("load")
 end
 
 function on_game_start()
-    install_fire_hook()
     RegisterScriptCallback("on_before_mouse_move",      on_mouse_move)
     RegisterScriptCallback("on_key_press",              on_key_press)
     RegisterScriptCallback("on_key_release",            on_key_release)
