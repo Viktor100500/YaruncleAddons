@@ -377,3 +377,145 @@ do
     ok(not a.me.trio_prone_weapon,"teardown removes prop")
 end
 print("PASS "..checks.." co-op assertions (two Lua environments, no engine)")
+
+-- Optional integration with the installed scripts. The engine and transport
+-- are simulated, while requests, inventory rows and dispatchers run unchanged.
+local xrr=os.getenv("XRR_SCRIPTS")
+if not xrr or xrr=="" then return end
+assert(#queue==0)
+checks=0
+local h,x,y=machine(true),machine(false),machine(false)
+local all={h,x,y}
+h.number="101"
+x.number="202"
+y.number="303";y.net="303"
+y.me=entity(30,2,"avatar");y.me.nick="Echo";y.db.actor=y.me
+local actors={["101"]=h,["202"]=x,["303"]=y,host=h}
+local function add(w,k)
+    local m=setmetatable({}, {__index=w})
+    w[k]=m
+    setfenv(assert(loadfile(xrr.."/"..k..".script")),m)()
+    if m.on_game_start then m.on_game_start() end
+end
+for wi,world in ipairs(all) do
+    local w=world;w.XrrPeerCount=2
+    w.objects={[w.me:id()]=w.me}
+    w.mirrors={}
+    local roster={}
+    w.peer=nil
+    -- Every observer has a different local instance and id for that peer.
+    for vi,v in ipairs(all) do
+        if v~=w then
+            local avatar=entity(400+wi*10+vi,v.me.x,"avatar")
+            avatar.nick=v.me.nick
+            w.mirrors[v]=avatar
+            w.objects[avatar:id()]=avatar
+            table.insert(roster,v)
+        end
+    end
+    local function unicast(v,name,args)
+        assert(v~=w,"self event")
+        queue[#queue+1]={fn=v.OnScriptEvent,args={name,args,w.net}}
+    end
+    local r=w.players
+    r.GetPeerCount=function() return #roster end
+    r.GetPeerLocalIdAt=function(_,i)return w.mirrors[roster[i]]:id()end
+    r.GetPeerNetidAt=function(_,i)return roster[i].number end
+    r.GetPeerNicknameAt=function(_,i)return roster[i].me.nick end
+    r.IsPeerHostAt=function(_,i)return roster[i]==h end
+    r.IsPeerWoundedAt=function(_,i)return roster[i].down or false end
+    r.PeerAvatarId=function(_,n)local a=w.mirrors[actors[n]];return a and a:id() or -1 end
+    r.SendScriptEvent=function(_,to,name,args)
+        if to=="" then
+            for _,v in ipairs(roster)do unicast(v,name,args) end
+        else unicast(assert(actors[to]),name,args) end
+        return true
+    end
+    r.SendGiveItem=function(_,netid,id)
+        local v=assert(actors[netid])
+        w.last_recipient=v
+        local item=assert(w.objects[id])
+        queue[#queue+1]={fn=v.OnPeerGiftReceived,args={w.me.nick,w.legacy and "" or item:section()}}
+    end
+    w.XrrWorld=function()return{SendUseIntent=function(_,verb,id,state,args)
+        assert(w~=h)
+        queue[#queue+1]={fn=h.OnWorldUseIntent,args={verb,id,state,args,w.number}}
+    end}end
+    w.printe=function(message) error(message) end;w.printf=w.printe
+    w.ui_inventory.UIInventory.properties={}
+    add(w,"xrr_script_event")
+    add(w,"xrr_use_intent")
+    add(w,"xrr_patch_inventory")
+    for _,k in ipairs({"trio_bandage","trio_health","trio_crawl","zzzz_trio_gift","zzzz_trio_escort"}) do module(w,k) end
+    w:emit("actor_on_first_update")
+end
+
+-- Race two rescuers to the same downed player. Then treat peer to peer.
+x.down=true;x.me.bleeding=.13
+for _,v in ipairs({h,y}) do
+    v:supply();v.target=v.mirrors[x];v.shift=42
+    v:emit("on_key_press",35)
+end
+drain()
+ok(h.stock==0 and y.stock==1 and x.down and x.me.bleeding==1,"only winning rescuer pays")
+ok(y:last()=="st_trio_aid_cancelled" and h:last()=="st_trio_aid_done","separate responses")
+x.me.bleeding=.001;now=now+550
+y:emit("on_key_press",35);drain()
+ok(y.stock==0 and x.down and x.me.bleeding==1,"peer to peer critical treatment")
+x.down=false
+h.me.bleeding=.002;x:supply();x.target=x.mirrors[h];x.shift=54
+x:emit("on_key_press",35);drain()
+ok(x.stock==0 and h.me.bleeding==1,"client heals host")
+-- Real inventory properties and send handler with two eligible players.
+for _,world in ipairs(all) do
+    local w=world;local ui=w.ui_inventory.UIInventory
+    local ammo=entity(53,0,"ammo")
+    function ammo:ammo_get_count()return 26 end
+    w.objects[53]=ammo
+    ui:InitProperties(ammo,"actor_bag")
+    for i=1,2 do
+        w.legacy=i==2
+        local action=ui.properties["xrr_send_to_"..i].action
+        local name=ui:xrr_Name_SendTo(53,"actor_bag",nil,i)
+        ui[action[1]](ui,53,"actor_bag",nil,action[2])
+        local dest=w.last_recipient
+        ok(dest and dest~=w and name:find(dest.me.nick,1,true),"same recipient as real inventory")
+        drain()
+        ok(dest:last()==w.me.nick.." sent you FMJ x26","inventory gift, old/new callback")
+    end
+end
+local sci=entity(99,1,"stalker");sci.squad=900
+h.objects[99]=sci;h.xr_effects.setup_task_target_anomaly()
+for _,w in ipairs({x,y}) do w.dialogs_marsh.ecolog_companion_task_1_complete_task(w.me,sci) end
+drain()
+ok(not h.completed and not x.completed and not y.completed,"neither client can skip the escort")
+h.xr_effects.reset_task_target_anomaly(h.me,sci);h:emit("actor_on_update");drain()
+for _,w in ipairs({x,y}) do w.dialogs_marsh.ecolog_companion_task_1_complete_task(w.me,sci) end
+drain()
+ok(h.completed==1 and not x.completed and not y.completed,"race ends in one host completion")
+-- A low crouch sends the held visual and clears on exit on both observers.
+local gun=entity(87,1,"wpn_ak74")
+function gun:get_state()return 0 end
+x.me.weapon=gun;x.move=49
+x:emit("actor_on_update")
+ok(#queue==2 and x.clips[#x.clips][1]=="trio_crawl_fwd","both observers receive prone weapon")
+drain()
+ok(not x.me.trio_prone_weapon,"first-person weapon unchanged")
+for _,v in ipairs({h,y}) do
+    local prop=v.mirrors[x].trio_prone_weapon
+    ok(prop and prop.bone=="bip01_r_finger1" and prop.hidden.wpn_silencer,"independent prone weapon")
+end
+-- Refresh an attachment without any local section or stance change.
+gun.visible={wpn_silencer=true}
+now=now+380;x:emit("actor_on_update");drain()
+for _,v in ipairs({h,y}) do
+    local prop=v.mirrors[x].trio_prone_weapon
+    ok(not prop.hidden.wpn_silencer and prop.hidden.wpn_launcher,"observers agree on fitted parts")
+end
+x.move=16;x:emit("actor_on_update")
+ok(#queue==2,"standing clears both observers")
+drain()
+ok(not h.mirrors[x].trio_prone_weapon and not y.mirrors[x].trio_prone_weapon,"no stale hand prop")
+x.target=entity(71,1,"stalker");x.target.wounded=true;x.shift=42
+ok(not x.trio_bandage.interact(),"no bandage command on an enemy")
+print("PASS "..checks.." three-player assertions using xrRazom inventory, script events and use intents")
