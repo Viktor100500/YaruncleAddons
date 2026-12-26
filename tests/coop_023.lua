@@ -123,7 +123,7 @@ local function machine(host)
     w.ini_sys={
         section_exist=function(_,s)return s=="bandage" or s=="ammo" or s=="wpn_ak74" or s=="wpn_pm" end,
         line_exist=function()return true end,
-        r_string=function()return "ak.ogf" end,
+        r_string=function(_,s)return s=="wpn_pm" and "pm.ogf" or "ak.ogf" end,
         r_string_ex=function(_,s,k)
             if k=="kind" then return s=="wpn_pm" and "w_pistol" or "w_rifle" end
             return k=="position" and "-0.03, -0.1, 0" or "inv_"..s
@@ -512,6 +512,38 @@ for _,v in ipairs({h,y}) do
     local prop=v.mirrors[x].trio_prone_weapon
     ok(not prop.hidden.wpn_silencer and prop.hidden.wpn_launcher,"observers agree on fitted parts")
 end
+-- Hold low crouch while holstering the PM, drawing the AK and returning
+-- to the PM. The empty slot is a prone pose too. No short cancel may
+-- break the full-body override while the actual weapon changes.
+local pistol=entity(88,1,"wpn_pm")
+function pistol:get_state() return 0 end
+local function switch(item,expected,asset,elapsed)
+    local before=#x.clips
+    now=now+elapsed
+    x.me.weapon=item
+    x.move=48
+    x:emit("actor_on_update")
+    drain()
+    local edge=x.clips[#x.clips]
+    ok(#x.clips==before+1 and edge[1]==expected and edge[2]>.35,"one sustained clip "..expected)
+    for _,v in ipairs({h,y}) do
+        v:emit("actor_on_update")
+        local prop=v.mirrors[x].trio_prone_weapon
+        ok((not asset and not prop) or (prop and prop.path==asset),"current observer prop "..expected)
+    end
+end
+switch(pistol,"trio_crawl_pistol_idle","pm.ogf",20)
+switch(pistol,"trio_crawl_pistol_idle","pm.ogf",360)
+switch(nil,"trio_crawl_free_idle",nil,17)
+switch(gun,"loophole_9_attack_idle_0","ak.ogf",15)
+switch(pistol,"trio_crawl_pistol_idle","pm.ogf",12)
+-- Missing an end packet still releases both attachments after the timeout.
+now=now+751
+for _,v in ipairs({h,y}) do
+    v:emit("actor_on_update")
+    ok(not v.mirrors[x].trio_prone_weapon,"silent sender cleaned up")
+end
+switch(pistol,"trio_crawl_pistol_idle","pm.ogf",17)
 x.move=16;x:emit("actor_on_update")
 ok(#queue==2,"standing clears both observers")
 drain()
