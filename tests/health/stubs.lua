@@ -182,11 +182,12 @@ function T.tick(ms) T.now=T.now+(ms or 16);T.fire("actor_on_update");local g=tri
 function T.run(ms,step) step=step or 50;for _=1,math.ceil(ms/step) do T.tick(step) end end
 -- cursor in layer px (the prototype's coordinates)
 function T.move(x,y) local k=trio_health.GUI.k;T.cursor={x=k.x(x),y=k.y(y)} end
-function T.click(x,y)
+function T.click(x,y,delay)
  local g=assert(trio_health.GUI,"window closed")
- T.now=T.now+400 -- separate clicks, not a double click
+ T.now=T.now+(delay or 400)
  T.move(x,y)
  g:OnKeyboard(DIK_keys.MOUSE_1,ui_events.WINDOW_KEY_PRESSED)
  g:OnKeyboard(DIK_keys.MOUSE_1,ui_events.WINDOW_KEY_RELEASED)
 end
+function T.double_click(x,y) T.click(x,y);T.click(x,y,120) end
 return T

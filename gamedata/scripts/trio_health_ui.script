@@ -778,6 +778,8 @@ function TrioHealthWindow:Step(row,dir)
 end
 
 function TrioHealthWindow:Click()
+ local last=self.picked
+ self.picked=nil -- every intervening click breaks the pair
  if self.opening then return end
  local h=self:Hit(self:Cursor())
  if not h then return end
@@ -786,14 +788,16 @@ function TrioHealthWindow:Click()
  elseif h.kind=="health" then self.tab,self.zone=1,nil
  elseif h.kind=="remove" then table.remove(self.draft,h.index)
  elseif h.kind=="item" then
-  local c,now,last=GetCursorPosition(),time_global(),self.picked
-  -- judged by the spot, not the section: the list may re-sort between the two presses
-  if last and now-last.at<DOUBLE_MS and math.abs(c.x-last.x)<=DOUBLE_PX and math.abs(c.y-last.y)<=DOUBLE_PX then
-   self.picked=nil
+  if self:Left(h.sec)<1 then return end
+  local c,now=GetCursorPosition(),time_global()
+  -- A refresh can move another item under the cursor between presses.
+  local row=h.row and h.row.key
+  if not (last and last.sec==h.sec and last.store==h.store and last.row==row
+    and now>=last.at and now-last.at<DOUBLE_MS
+    and math.abs(c.x-last.x)<=DOUBLE_PX and math.abs(c.y-last.y)<=DOUBLE_PX) then
+   self.picked={sec=h.sec,store=h.store,row=row,at=now,x=c.x,y=c.y}
    return
   end
-  if self:Left(h.sec)<1 then return end
-  self.picked={at=now,x=c.x,y=c.y}
   self.draft[#self.draft+1]=h.sec
   -- the forecast of the next dose waits until the mouse really moves
   self.mute={c.x,c.y}

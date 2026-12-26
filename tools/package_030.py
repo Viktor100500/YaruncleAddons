@@ -7,7 +7,10 @@ import os
 import sys
 
 os.chdir(Path(__file__).resolve().parents[1])
-out = Path("dist/0.3.0")
+version = Path("gamedata/yaruncle-version.txt").read_text().strip()
+if version not in ("0.3.0", "0.3.1"):
+    sys.exit("Unexpected build version")
+out = Path("dist") / version
 out.mkdir(parents=True, exist_ok=True)
 
 
@@ -36,7 +39,16 @@ def build(name, entries, expected):
     return "".join(f"{v}  {k}\n" for k, v in hashes.items())
 
 
-if sys.argv[1:] == ["--plugin"]:
+if sys.argv[1:] == ["--patch"] and version == "0.3.1":
+    base = Path("dist/0.3.0/files.sha256")
+    def manifest(path):
+        return {k: v for v, k in (line.split("  ", 1) for line in path.read_text().splitlines())}
+    before, after = manifest(base), manifest(out / "files.sha256")
+    delta = {k for k in after if before.get(k) != after[k]}
+    if before.keys() != after.keys() or delta != {"gamedata/scripts/trio_health_ui.script", "gamedata/yaruncle-version.txt"}:
+        sys.exit("Unexpected changes for 0.3.0 patch")
+    build("YaruncleAddons-Patch-0.3.0-to-0.3.1.zip", {k: Path(k) for k in delta}, after)
+elif sys.argv[1:] == ["--plugin"]:
     build("YaruncleUpdater-MO2.zip", {"plugins/YaruncleUpdater.py": Path("mo2/YaruncleUpdater.py")}, {})
 else:
     entries = sources("gamedata", "docs/fieldkit")
@@ -53,5 +65,5 @@ else:
         missing = expected.keys() - entries.keys()
         if missing:
             sys.exit(f"Missing or changed assets: {len(missing)}, including {min(missing)}")
-        manifest = build("YaruncleAddons-0.3.0.zip", entries, expected)
+        manifest = build(f"YaruncleAddons-{version}.zip", entries, expected)
         (out / "files.sha256").write_text(manifest, encoding="utf8")

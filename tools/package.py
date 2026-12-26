@@ -125,6 +125,6 @@ if __name__ == "__main__":
     parser.add_argument("--overlay", type=Path, action="append", default=[], help="extra MO2 ZIP, repeatable")
     parser.add_argument("--coop-assets", type=Path, help="generated gamedata, unarmored models and crawl")
     args = parser.parse_args()
-    if args.version == "0.3.0":
-        parser.error("Use tools/package_030.py for 0.3.0")
+    if args.version in ("0.3.0", "0.3.1"):
+        parser.error("Use tools/package_030.py for 0.3.x")
     package(args.version, args.base, args.overlay, args.coop_assets)

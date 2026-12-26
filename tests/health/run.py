@@ -33,7 +33,7 @@ function item_at(list,n) local col,row=(n-1)%3,math.floor((n-1)/3);return 14+384
 function tab_at(t) return 8+6+(t-1)*147.5+70,245+68 end
 function zone_at(z) local L={{4,44},{220,44},{4,130},{220,130},{4,244},{220,244}};return 14+78+L[z][1]+30,330+14+L[z][2]-8 end
 function click_item(list,sec) local g=trio_health.GUI
- for n,s in ipairs(g.store[list].keys) do if s==sec then T.click(item_at(list,n));return true end end error("not listed "..sec) end
+ for n,s in ipairs(g.store[list].keys) do if s==sec then T.double_click(item_at(list,n));return true end end error("not listed "..sec) end
 function accept() T.click(8+450+70,245+463+18) end
 function open() T.now=T.now+1000;assert(trio_health.open());T.run(320,16) end -- past the unfold
 function eaten() return table.concat(T.eaten,",") end
@@ -147,14 +147,30 @@ def double_click_takes_one_dose():
     open();local g=trio_health.GUI
     T.click(zone_at(3))
     local x,y=item_at(1,1)
-    local first,second=g.store[1].keys[1],g.store[1].keys[2]
-    local function press(px,py,dt) T.now=T.now+dt;T.move(px,py);g:OnKeyboard(DIK_keys.MOUSE_1,1);g:OnKeyboard(DIK_keys.MOUSE_1,0) end
-    press(x,y,1000);press(x,y,120);assert(#g.draft==1,"double click is one dose: "..drafted())
-    press(x,y,120);assert(#g.draft==2,"a third quick click starts the next dose")
-    press(x,y,400);press(x,y,400);assert(#g.draft==4,"two separate clicks are two doses")
-    g.draft={};g:Refresh(true)
+    local first=g.store[1].keys[1]
+    T.click(x,y);T.tick()
+    assert(#g.draft==0,"first click must only preview")
+    T.click(x+1,y,120);assert(drafted()==first,"second click queues one dose")
+    T.click(x,y,120);assert(#g.draft==1,"third click starts another pair")
+    T.click(x,y,120);assert(#g.draft==2,"fourth click completes the pair")
+    T.click(x,y);T.click(x,y);assert(#g.draft==2,"separated singles")
+    T.click(0,0,30);T.click(x,y,30);assert(#g.draft==2,"empty click cancels pending pair")
     local ax,ay=item_at(2,1)
-    press(x,y,1000);press(ax,ay,100);assert(#g.draft==2,"quick pick of another cell counts: "..drafted())
+    T.click(ax,ay,100);assert(#g.draft==2,"another cell starts a new pair")
+    T.click(ax,ay,100);assert(g.draft[3]==g.store[2].keys[1],"second cell confirmed")
+    T.click(x,y)
+    T.give("medkit",1);g:Refresh(true)
+    g.store[1].keys[1]="medkit";assert(g:Left("medkit")>0)
+    T.click(x,y,80);assert(#g.draft==3,"a replacement item cannot inherit a click")
+    """)
+
+
+@test
+def single_click_never_uses_medicine():
+    lua, T = app([("medkit", 1)])
+    lua.execute("""
+    open();T.click(item_at(1,1));accept();T.run(3000)
+    assert(#T.eaten==0,"closing after one click consumed a dose")
     """)
 
 
@@ -163,7 +179,7 @@ def count_and_no_over_queue():
     lua, T = app([("bandage", 2)])
     lua.execute("""
     open();local x,y=item_at(2,1)
-    T.click(x,y);T.tick();T.click(x,y);T.tick();T.click(x,y)
+    T.double_click(x,y);T.tick();T.double_click(x,y);T.tick();T.double_click(x,y)
     assert(drafted()=="bandage,bandage",drafted())
     assert(#trio_health.GUI.store[2].keys==0,"used up in the draft, gone from the list")
     """)
@@ -317,7 +333,7 @@ def queue_column_and_hud():
     lua, T = app([("bandage", 9)])
     lua.execute("""
     open();local g=trio_health.GUI
-    for i=1,8 do T.click(item_at(2,1));T.tick() end
+    for i=1,8 do T.double_click(item_at(2,1));T.tick() end
     assert(#g.draft==8 and g.queue_scroll:GetCurrentScrollPos()>0)
     g.queue_scroll:SetScrollPos(0);accept();T.run(250) -- past the fold
     local hud=next(T.hud);assert(hud.more.text=="+5" and hud.progress.shown)
