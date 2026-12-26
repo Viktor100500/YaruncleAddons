@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="ui_mcm_menu_lsz_ai_tweaks"><text>LSZ AI Tweaks</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_surrender"><text>Interrogate wounded enemies</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_surrender_desc"><text>Approach a wounded enemy with a weapon drawn. If they surrender, talk to them and ask about stashes. Both surrender and stash information depend on chance.</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_finish"><text>NPCs finish off wounded enemies</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_finish_desc"><text>Allow NPCs to approach and execute wounded enemies. They may get there before you.</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_note"><text>In co-op the host controls these settings. Enable only the first option to interrogate enemies without NPC executions.</text></string>
+</string_table>

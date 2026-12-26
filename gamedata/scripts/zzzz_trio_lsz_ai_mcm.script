@@ -1,0 +1,80 @@
+-- Let the original scheme keep its rolls, exclusions and conversation.
+-- LSZ's file supplies both defaults until the user saves MCM settings.
+local root = "lsz_ai_tweaks"
+local default = ini_file("ai_tweaks\\xrs_kill_wounded.ltx"):r_bool_ex("settings", "enable", false)
+local finish, registered, installed
+
+function on_mcm_load()
+    return { id = root, sh = true, gr = {
+        { id = "title", type = "slide", link = "ui_options_slider_player",
+          text = "ui_mcm_menu_lsz_ai_tweaks", size = {512, 50}, spacing = 20 },
+        { id = "surrender", type = "check", val = 1, def = default },
+        { id = "finish", type = "check", val = 1, def = default },
+        { id = "note", type = "desc", text = "ui_mcm_lsz_ai_tweaks_note" },
+    }}
+end
+
+local function option(key)
+    -- Avoid writing defaults on startup or triggering MCM discovery recursively.
+    local v = axr_main.config:r_value("mcm", root .. "/" .. key, 1)
+    if v == nil then return default end
+    return v
+end
+
+-- The engine also has a separate kill-wounded combat planner. Reject
+-- incapacitated targets before selection, without altering hit/damage logic.
+-- Use the same stored state as xr_wounded. Calling best_enemy here can
+-- re-enter enemy selection, and IsStalker also includes the local actor.
+local function human_npc(obj)
+    local class_id = obj:clsid()
+    return class_id == clsid.script_stalker or class_id == clsid.stalker
+end
+
+local function on_enemy_eval(npc, enemy, flags)
+    if finish or flags.override or not enemy or not npc then return end
+    local st = db.storage[enemy:id()]
+    local state = st and st.pstor
+    if not state or state.wounded_fight ~= "false" or not state.wounded_state
+        or state.wounded_state == "nil" then return end
+    if not human_npc(enemy) or not human_npc(npc) then return end
+    if enemy:critically_wounded() or enemy:in_smart_cover() then return end
+    flags.override, flags.result = true, false
+end
+
+function refresh()
+    finish = option("finish")
+    local surrender = option("surrender")
+    if registered == surrender then return end
+    local change = surrender and RegisterScriptCallback or UnregisterScriptCallback
+    change("npc_on_update", xrs_kill_wounded.npc_on_update)
+    registered = surrender
+end
+
+function on_game_start()
+    local scheme = xrs_kill_wounded
+    if not scheme or not scheme.npc_on_update or scheme.Enable == nil then
+        printf("! LSZ AI Tweaks: missing unlocalizer, using original settings")
+        return
+    end
+    -- This module loads after tactical_behavior and xrs_kill_wounded.
+    -- Bind the evaluator even when disabled so existing NPCs can switch live.
+    registered = scheme.Enable
+    scheme.Enable = true
+    if not installed then
+        local evaluate = scheme.eva_kill_wounded.evaluate
+        local execute = scheme.act_kill_wounded.execute
+        scheme.eva_kill_wounded.evaluate = function(self)
+            return finish and evaluate(self) or false
+        end
+        scheme.act_kill_wounded.execute = function(self)
+            if finish then return execute(self) end
+            -- An action already scheduled before Apply must not fire.
+            self:reset()
+            self.st.selected_id = nil
+        end
+        installed = true
+    end
+    refresh()
+    RegisterScriptCallback("on_option_change", refresh)
+    RegisterScriptCallback("on_enemy_eval", on_enemy_eval)
+end
