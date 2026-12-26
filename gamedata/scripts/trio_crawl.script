@@ -1,0 +1,120 @@
+-- Low crouch (mcCrouch + mcAccel) is the control used by GAMMA's first
+-- person crawl. Play only on observers. No camera, input or hitbox changes.
+local BANK=[[actors\modded_stalker_animations\trio_crawl.omf]]
+local PROP,EVENT="trio_prone_weapon","trio:prone"
+local current,gun,next_refresh,fired_until=nil,"",0,0
+local hands={}
+local fallback={fwd="fwd",back="back",left="l",right="r"}
+local custom
+
+local function motion(move,item,t)
+    local state=item and item:get_state()
+    if state and state==weapon_state.reload then return "loophole_9_reload_0" end
+    if state and (t<fired_until or state==weapon_state.fire or state==weapon_state.fire2) then
+        return "loophole_9_attack_shoot_0"
+    end
+    local dir=bit.band(move,1)~=0 and "fwd" or bit.band(move,2)~=0 and "back"
+           or bit.band(move,4)~=0 and "left" or bit.band(move,8)~=0 and "right"
+    if dir then
+        if custom then return "trio_crawl_"..dir end
+        return "xrr_wounded_walk_"..fallback[dir]
+    end
+    return item and "loophole_9_attack_idle_0" or "loophole_9_idle_0"
+end
+
+-- Full-body gestures hide the normal world weapon in xrRazom. Attach its
+-- world visual at the right trigger finger, the actor's weapon_bone0. The
+-- finger's X axis points down the barrel in the prone smart-cover motions.
+local function remove(sender)
+    local h=hands[sender]
+    if not h then return end
+    hands[sender]=nil
+    local avatar=level.object_by_id(h.id)
+    if avatar and avatar:get_attachment(PROP) then avatar:remove_attachment(PROP) end
+end
+
+local function receive(sec,sender)
+    if sec=="" then return remove(sender) end
+    if not sec:match("^wpn_[%w_%.%-]+$") or not ini_sys:section_exist(sec)
+        or not ini_sys:line_exist(sec,"visual") or not ini_sys:line_exist(sec,"slot") then return end
+    local p=XrrPlayers()
+    local id
+    for i=1,p:GetPeerCount() do
+        if p:GetPeerNetidAt(i)==sender or (sender=="host" and p:IsPeerHostAt(i)) then
+            if not p:IsPeerWoundedAt(i) then id=p:GetPeerLocalIdAt(i) end
+            break
+        end
+    end
+    local a=id and id>0 and id<65535 and level.object_by_id(id)
+    if not a or not a:alive() then return remove(sender) end
+    local h=hands[sender]
+    if h and h.id==id and h.sec==sec and a:get_attachment(PROP) then
+        h.expires=time_global()+750
+        return
+    end
+    remove(sender)
+    local att=a:add_attachment(PROP,ini_sys:r_string(sec,"visual"))
+    if not att then return end
+    hands[sender]={id=id,sec=sec,expires=time_global()+750}
+    att:set_parent_bone("bip01_r_finger1")
+    att:set_rotation(-90,0,0)
+    local pos=ini_sys:r_string_ex(sec,"position") or ""
+    local x,y,z=pos:match("^%s*([^,]+),%s*([^,]+),%s*([^,]+)")
+    if tonumber(x) and tonumber(y) and tonumber(z) then
+        att:set_position(tonumber(z),tonumber(y),-tonumber(x))
+    end
+end
+
+local function stop(shorten)
+    if current and XrrSessionActive then
+        -- A new pose or a critical wound already owns the animation.
+        if shorten then XrrPlayers():SendPeerAnim(current,0,"") end
+        if gun~="" then xrr_script_event.send(EVENT,nil,"") end
+    end
+    current,gun,next_refresh,fired_until=nil,"",0,0
+end
+
+local function update()
+    if not XrrSessionActive or XrrPeerCount==0 then
+        if current then stop(false) end
+        for sender in pairs(hands) do remove(sender) end
+        return
+    end
+    local t=time_global()
+    for sender,h in pairs(hands) do if t>=h.expires then remove(sender) end end
+    local move=level.actor_moving_state()
+    local a=db.actor
+    if bit.band(move,0x30)~=0x30 or bit.band(move,0x1F80)~=0 then
+        if current then stop(not trio_pose.is_posed() and not XrrPlayers():IsLocalWounded()) end
+        return
+    end
+    if not a or not a:alive() or XrrPlayers():IsLocalWounded() or trio_pose.is_posed()
+       or a:get_attached_vehicle() or a:is_talking() or (check_anim and check_anim.anim_playing) then
+        if current then stop(false) end
+        return
+    end
+    local item=a:active_item()
+    if not (item and IsWeapon(item) and item:section():sub(1,4)=="wpn_") then item=nil end
+    local sec=item and item:section() or ""
+    local clip=motion(move,item,t)
+    if clip~=current or sec~=gun or t>=next_refresh then
+        XrrPlayers():SendPeerAnim(clip,.55,"")
+        if sec~=gun or sec~="" then xrr_script_event.send(EVENT,nil,sec) end
+        current,gun,next_refresh=clip,sec,t+350
+    end
+end
+
+local function reset()
+    current,gun,next_refresh,fired_until=nil,"",0,0
+    for sender in pairs(hands) do remove(sender) end
+end
+
+function on_game_start()
+    if not xrr_script_event or not XrrPlayers then return end
+    custom=getFS():exist("$game_meshes$",BANK)
+    xrr_script_event.register(EVENT,receive)
+    RegisterScriptCallback("actor_on_weapon_fired",function() fired_until=time_global()+220 end)
+    RegisterScriptCallback("actor_on_update",update)
+    RegisterScriptCallback("actor_on_first_update",reset)
+    RegisterScriptCallback("actor_on_net_destroy",reset)
+end

@@ -176,3 +176,18 @@ for _,blocked_before in ipairs({true,false}) do
  assert(leave(plan) and same(actor_position,original_origin))
 end
 print("PASS bed entry before and after grant ignores clutter, normal exit remains")
+
+-- No binder, floor rays, proximity gate or return corridor on Lie down.
+floor_ok, obstacle=true,true
+local v,h=vertical,across
+actor_position={x=7,y=10,z=8}
+bed.angle=function()return {x=0,y=.75,z=.5} end
+bind_hf_base={get_wrapper=function() error("bed binding") end}
+local plan=assert(prepare(bed,"bed"))
+actor_position={x=1,y=1,z=1}
+level.object_by_id=function()error("bed lookup")end
+floor_ok=false
+assert(place(plan) and leave(plan))
+assert(same(actor_position,{x=7,y=10,z=8}) and actor_yaw==plan.heading and actor_pitch==plan.pitch)
+assert(vertical==v and across==h)
+print("PASS bed returns to click position with blocked exit and no floor, binder or prop")

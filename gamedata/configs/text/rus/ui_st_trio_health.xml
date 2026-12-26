@@ -18,7 +18,7 @@
  <string id="trio_health_fix"><text>Закрепить</text></string>
  <string id="trio_health_seconds"><text>с</text></string>
  <string id="ui_mcm_trio_pose_health_key"><text>Лечение</text></string>
- <string id="ui_mcm_trio_pose_health_key_hint"><text>Открыть или закрыть лечение. По умолчанию H. F8 переключает HUD здоровья и питание экзоскелета.</text></string>
+ <string id="ui_mcm_trio_pose_health_key_hint"><text>Открыть или закрыть лечение. По умолчанию H. F8 переключает HUD здоровья и питание экзоскелета. Зажмите Shift и нажмите клавишу лечения, наведя прицел на напарника для перевязки.</text></string>
  <string id="trio_health_close"><text>Закрыть</text></string>
  <string id="trio_health_accept"><text>Принять</text></string>
  <string id="trio_health_kg"><text>кг</text></string>

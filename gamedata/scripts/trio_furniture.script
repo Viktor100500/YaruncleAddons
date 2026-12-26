@@ -9,6 +9,11 @@ models = {
   kind = "bed", offset = {x=-0.09, y=0.12, z=-0.10}, yaw = 0,
   icon = "ui_efp_prop_bed1"
  },
+ -- prop_couch_1 faces +X. Cushion top .34 m, centre x=.16.
+ placeable_couch1 = {
+  kind = "chair", offset = {x=.729, y=-.10, z=0}, yaw = math.pi/2,
+  icon = "ui_efp_prop_sofa1"
+ },
  placeable_fchair = {
   kind = "chair", offset = {x=0.001, y=-0.02, z=-0.57}, yaw = math.pi,
   icon = "ui_decor_fchair"
@@ -73,7 +78,6 @@ function supported(position, furniture)
    local ray = ray_pick()
    ray:set_flags(15)
    ray:set_ignore_object(db.actor)
-   -- The mattress may itself support a raised resting point.
    ray:set_position(vec({x=position.x+x, y=position.y+0.15, z=position.z+z}))
    ray:set_direction(vec({x=0,y=-1,z=0}))
    ray:set_range(0.40)
@@ -110,20 +114,16 @@ end
 function prepare(obj,kind)
  local m=obj and models[obj:section()]
  if not m or m.kind~=kind or not db or not db.actor then return nil,"model" end
- local wrapper = binding(obj)
- if not wrapper then return nil,"missing" end
  local p,r = obj:position(),obj:angle()
  local target=transform(p,r.x,m.offset)
  local origin=db.actor:position()
- -- Sit uses the selected model's anchor, from any side of the prop.
- -- The sleep/lie and packing paths still have their original constraints.
- if kind~="chair" then
-  if wrapper.is_frozen == false then return nil,"unfrozen" end
-  if math.abs(r.y)>0.05 or math.abs(r.z)>0.05 then return nil,"tilted" end
-  if math.abs(origin.y-target.y)>0.85 then return nil,"height" end
-  if distance(origin,target)>2 or distance(origin,p)>2 then return nil,"distance" end
-  if not supported(target,obj) or not supported(origin,obj) then return nil,"support" end
+ if kind=="bed" then
+  -- The bed supplies a transform only. Never retain or re-query the prop.
+  return {bed=true,actor=db.actor,origin=vec(origin),target=vec(target),yaw=m.yaw-r.x,
+   heading=-device().cam_dir:getH(),pitch=-device().cam_dir:getP()}
  end
+ local wrapper=binding(obj)
+ if not wrapper then return nil,"missing" end
  return {
   id = obj:id(), section = obj:section(), object = obj, wrapper = wrapper, chair = kind=="chair",
   position = vec(p), angle = vec(r), target = vec(target),
@@ -138,7 +138,7 @@ function valid(p)
  if not object or object:section() ~= p.section or not rawequal(binding(object), p.wrapper) then
   return false
  end
- if (not p.chair and p.wrapper.is_frozen == false) or distance(object:position(), p.position) >= 0.02
+ if distance(object:position(), p.position) >= 0.02
   or distance(object:angle(), p.angle) >= 0.02 then
   return false
  end
@@ -150,28 +150,22 @@ function valid(p)
  return true
 end
 function place(p)
- if not valid(p) or not db or not db.actor then return false end
- if p.chair then
+ if not p.bed then
+  if not valid(p) or not db or not db.actor then return false end
   p.origin=vec(db.actor:position())
-  db.actor:set_actor_position(p.target,true,false)
-  db.actor:set_actor_direction(p.yaw)
-  p.placed=true
-  return true
  end
- local origin = db.actor:position()
- if distance(origin,p.origin) > 0.08 then return false end
- if not supported(p.target,p.object) or not supported(p.origin,p.object) then return false end
- db.actor:set_actor_position(p.target)
- p.placed = true
- -- ForceTransform may resolve an overlap by moving the actor elsewhere.
- if not valid(p) then
-  leave(p)
-  return false
- end
+ db.actor:set_actor_position(p.target,true,false)
  db.actor:set_actor_direction(p.yaw)
+ p.placed=true
  return true
 end
 function leave(p)
+ if p and p.bed then
+  p.actor:set_actor_position(p.origin,true,false)
+  p.actor:set_actor_direction(p.heading,p.pitch)
+  p.placed=false
+  return true
+ end
  if not p or not db or not db.actor or not level or not rawequal(db.actor,p.actor)
   or not db.actor:alive() or XrrPlayers():IsLocalWounded() or db.actor:get_attached_vehicle()
   or bit.band(level.actor_moving_state(),0x1F80)~=0 then return false end
@@ -194,7 +188,7 @@ end
 -- The smart-cover idle has root Z=-.500. The paired NPC chair actions
 -- have root Z=0. Compensate along the seat's forward axis, keeping both
 -- feet, the pelvis and the camera at the same height throughout.
-local action_seats = {placeable_chair=true, placeable_stool=true, child_bench=true}
+local action_seats = {placeable_chair=true, placeable_stool=true, placeable_couch1=true, child_bench=true}
 local function anchor(m,back)
  return {x=m.offset.x-back*math.sin(m.yaw), y=m.offset.y,
          z=m.offset.z-back*math.cos(m.yaw)}
@@ -265,9 +259,14 @@ local function native_wrapper(obj)
  end
  return wrapper
 end
-local function snapshot(obj)
- return obj and {id=obj:id(), section=obj:section(), wrapper=binding(obj),
-  position=vec(obj:position()), angle=vec(obj:angle())}
+local function snapshot(obj,for_menu)
+ if not obj then return end
+ local p={id=obj:id(),section=obj:section(),position=vec(obj:position()),angle=vec(obj:angle())}
+ if for_menu and models[p.section].kind=="bed" then
+  p.bed={section=function()return p.section end,position=function()return p.position end,
+   angle=function()return p.angle end}
+ else p.wrapper=binding(obj) end
+ return p
 end
 local function menu_target(menu)
  local p = menu.trio_furniture_target
@@ -275,7 +274,7 @@ local function menu_target(menu)
  local current = placeable_furniture.get_wrapper_at_crosshair()
  local obj = current and current.object
  if not obj or obj:id()~=p.id or obj:section()~=p.section
-  or not rawequal(binding(obj),p.wrapper) or not level.object_by_id(p.id)
+  or (not p.bed and not rawequal(binding(obj),p.wrapper)) or not level.object_by_id(p.id)
   or distance(obj:position(),p.position)>=.02 or distance(obj:angle(),p.angle)>=.02 then return end
  return obj
 end
@@ -307,8 +306,24 @@ end
 local function add_pose(menu,model)
  if not menu.trio_furniture_option then
   menu.trio_furniture_option=arm.OptionData("trio_furniture_pose",model.icon)
+  -- arm closes on mouse-down and returns false. Consume that press
+  -- before it can reach the weapon, before the pose starts on the next update.
+  local keyboard=menu.OnKeyboard
+  if keyboard then
+   menu.OnKeyboard=function(self,key,event,...)
+    local option=self.option_data[self.hovered_option_i]
+    local pose_click=key==DIK_keys.MOUSE_1 and event==ui_events.WINDOW_KEY_PRESSED
+     and option and option.callback_id=="trio_furniture_pose"
+    local result=keyboard(self,key,event,...)
+    return pose_click or result
+   end
+  end
   menu:RegisterCallback("trio_furniture_pose",function()
-   local obj=menu_target(menu)
+   if trio_actions_hud and trio_actions_hud.claim_pose_click then trio_actions_hud.claim_pose_click() end
+   local clicked=menu.trio_furniture_target
+   -- For Lie use the displayed transform. No route, reservation, object
+   -- lookup or additional crosshair check between the click and the pose.
+   local obj=clicked and clicked.bed or menu_target(menu)
    if obj then request(obj) end
   end)
  end
@@ -316,8 +331,7 @@ local function add_pose(menu,model)
  option:SetTexture(model.icon)
  -- Recheck a chair at click time. A menu opened while a peer was seated
  -- must remain usable as soon as that player gets up.
- option:SetState(model.kind~="chair" and occupied(level.object_by_id(menu.trio_furniture_target.id))
-  and arm.States.DISABLED or arm.States.ENABLED)
+ option:SetState(arm.States.ENABLED)
  option:SetText({title=game.translate_string(model.kind=="chair"
   and "st_trio_furniture_sit" or "st_trio_furniture_lie")})
  if not menu:GetOption(option.callback_id) then
@@ -543,7 +557,7 @@ function on_game_start()
   if not (model and model.native) then result=update(wrapper,...) end
   local menu=placeable_furniture.RadialGUI
   if not menu then return result end
-  menu.trio_furniture_target=model and snapshot(obj) or nil
+  menu.trio_furniture_target=model and snapshot(obj,true) or nil
   if model then
    if model.native then
     local sleep_option=menu.trio_sleep_option

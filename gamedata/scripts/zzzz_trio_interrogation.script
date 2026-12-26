@@ -1,0 +1,177 @@
+-- AI Tweaks disables xrs_kill_wounded. Enable only the surrender dialogue
+-- for a nearby wounded enemy, without enabling AI execution behaviour.
+-- xrRazom rejects a peer's enemy NPC lock in C++ before consulting Lua.
+-- Such a peer asks the same stash question directly, resolved by the host.
+local ASK,OFFER,RESULT="trio:interrogate","trio:prisoner","trio:answer"
+local previous,offers,poll=nil,{},{}
+local focus,pressed,handled,handled_until
+
+local function enemy(npc,who)
+    if not (npc and who and (npc:clsid()==clsid.stalker or npc:clsid()==clsid.script_stalker)
+        and who:alive() and npc:alive()
+        and npc:position():distance_to_sqr(who:position())<=9
+        and npc:relation(who)>=game_object.enemy and IsWounded(npc)) then return false end
+    local faction=character_community(npc)
+    return faction~="monolith" and faction~="zombied"
+end
+
+local function available(npc)
+    return not load_var(npc,"victim_surrender",false) and not load_var(npc,"trio_questioned",false)
+end
+
+local function prepare(npc)
+    if not (enemy(npc,db.actor) and available(npc)) then return end
+    if not previous or previous.id~=npc:id() then
+        previous={id=npc:id(),name=npc:name(),talk=npc:is_talk_enabled()}
+    end
+    npc:set_start_dialog("dm_surrender_dialog")
+    npc:enable_talk()
+end
+
+local function restore()
+    if not previous then return end
+    local npc=level.object_by_id(previous.id)
+    if npc and npc:name()==previous.name then
+        npc:restore_default_start_dialog()
+        if not previous.talk and IsWounded(npc) then npc:disable_talk() end
+    end
+    previous=nil
+end
+
+-- A client does not always have wounded_state until the NPC grants a
+-- conversation. Mirror the offer only to the player who may use it.
+local function publish(npc)
+    if not XrrHosting or XrrPeerCount==0 or not npc or not npc:alive() then return end
+    local id,now=npc:id(),time_global()
+    if poll[id] and now<poll[id] then return end
+    poll[id]=now+650
+    if not IsWounded(npc) or not available(npc) then return end
+    local p=XrrPlayers()
+    for i=1,p:GetPeerCount() do
+        local cid=p:GetPeerLocalIdAt(i)
+        if cid and cid>0 and cid<65535 and not p:IsPeerWoundedAt(i)
+            and enemy(npc,level.object_by_id(cid)) then
+            xrr_script_event.send(OFFER,p:GetPeerNetidAt(i),id.."|"..npc:section())
+        end
+    end
+end
+
+local function offer(args,sender)
+    if sender~="host" or not XrrIsConnected() then return end
+    local id,section=args:match("^(%d+)|([%w_%-]+)$")
+    if id and tonumber(id)<65535 then offers[tonumber(id)]={section=section,expires=time_global()+1400} end
+end
+
+local function target(npc)
+    local d=npc and offers[npc:id()]
+    if not d or not db.actor or not db.actor:alive() or db.actor:is_talking()
+            or XrrPlayers():IsLocalWounded() then return end
+    if time_global()<d.expires and d.section==npc:section() and IsStalker(npc) and npc:alive()
+        and db.actor:position():distance_to_sqr(npc:position())<=9 then return npc:id() end
+end
+
+local function update()
+    if not db.actor or db.actor:is_talking() then return end
+    local npc=level.get_target_obj()
+    if XrrIsConnected() then
+        local id=target(npc)
+        if id and focus~=id then
+            actor_menu.set_msg(1,game.translate_string("st_trio_interrogate"),2)
+        end
+        focus=id
+        return
+    end
+    if previous and (not npc or npc:id()~=previous.id or not enemy(npc,db.actor) or not available(npc)) then restore() end
+    if not previous and npc and level.get_target_dist()<=3 then prepare(npc) end
+end
+
+local function ask(key,bind,disabled,flags)
+    if disabled or bind~=key_bindings.kUSE or not XrrIsConnected() or pressed
+       or (level.is_input_captured and level.is_input_captured()) or (_GUIs and next(_GUIs)) then return end
+    local id=target(level.get_target_obj())
+    if not id then return end
+    flags.ret_value=false
+    pressed,handled,handled_until=key,id,time_global()+1200
+    offers[id]=nil
+    xrr_use_intent.request{verb=ASK,obj_id=id,state=1}
+end
+
+-- get_random_stash sets last_secret before choosing a valid cache.
+-- Require the actual assignment, which also places the shared PDA marker.
+local function stash(title)
+    local id,name,desc,hint=treasure_manager.get_random_stash(nil,title,true)
+    if not id then return false end
+    local label=desc and hint and (name.."\\n"..desc.."\\n"..hint) or name or title
+    return treasure_manager.set_random_stash(nil,label,nil,id)~=nil
+end
+
+local function reply(to,result)
+    xrr_script_event.send(RESULT,to,result)
+end
+
+local function reward(id,state,args,sender)
+    if not XrrIsHosted() or state~=1 then return end
+    local npc=level.object_by_id(id)
+    local actor=xrr_use_intent.requester_avatar(sender)
+    if not enemy(npc,actor) then return reply(sender,"invalid") end
+    if not available(npc) or (previous and previous.id==id and db.actor:is_talking()) then
+        return reply(sender,"already_asked")
+    end
+    save_var(npc,"trio_questioned",true)
+    save_var(npc,"victim_surrender",true)
+    -- Same odds as dialogs.surrender_victim_answers_1. Never let a
+    -- requester choose the roll, the cache, its loot or the map marker.
+    if math.random(1,5)>2 then return reply(sender,"silent") end
+    local title=game.translate_string("st_stash_of").." "..npc:character_name()
+    local found=stash(title)
+    if game_achievements.has_achievement("silver_or_lead") and math.random(1,100)<=33 then
+        found=stash(title) or found
+    end
+    reply(sender,found and "coords" or "silent")
+end
+
+local function reset()
+    previous,focus,pressed,offers,poll,handled,handled_until=nil,nil,nil,{},{},nil,nil
+end
+
+function on_game_start()
+    if not (xrr_script_event and xrr_use_intent and dialogs and dialogs.surrender_victim_answers_1) then return end
+    RegisterScriptCallback("actor_on_update",update)
+    RegisterScriptCallback("actor_on_net_destroy",reset)
+    RegisterScriptCallback("actor_on_first_update",reset)
+    RegisterScriptCallback("npc_on_update",publish)
+    RegisterScriptCallback("on_before_key_press",ask)
+    RegisterScriptCallback("on_before_key_release",function(key,bind,disabled,flags)
+        if key==pressed then pressed=nil;flags.ret_value=false end
+    end)
+    local surrendered=dialogs.npc_is_surrendered
+    dialogs.npc_is_surrendered=function(a,b)
+        local npc=dialogs.who_is_npc(a,b)
+        return (not XrrIsConnected() and enemy(npc,db.actor) and available(npc)) or surrendered(a,b)
+    end
+    -- Interaction Dot Marks reaches force_talk on button release even
+    -- when it consumed the key. Suppress only our already handled use.
+    local talk=xr_effects.force_talk
+    xr_effects.force_talk=function(actor,npc,...)
+        if actor and db.actor and actor:id()==db.actor:id() and npc then
+            if XrrIsConnected() then
+                if (handled==npc:id() and time_global()<handled_until) or target(npc) then return end
+            else prepare(npc) end
+        end
+        return talk(actor,npc,...)
+    end
+    local usable=xr_meet.process_npc_usability
+    xr_meet.process_npc_usability=function(npc)
+        usable(npc)
+        if previous and npc and npc:id()==previous.id and enemy(npc,db.actor) and available(npc) then
+            npc:enable_talk()
+        end
+    end
+    xrr_use_intent.register(ASK,reward)
+    xrr_script_event.register(OFFER,offer)
+    xrr_script_event.register(RESULT,function(args,sender)
+        if sender=="host" and (args=="silent" or args=="coords" or args=="invalid" or args=="already_asked") and db.actor then
+            news_manager.send_tip(db.actor,game.translate_string("st_trio_"..args),nil,"nano",3800)
+        end
+    end)
+end

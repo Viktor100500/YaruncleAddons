@@ -18,7 +18,7 @@
  <string id="trio_health_fix"><text>Make permanent</text></string>
  <string id="trio_health_seconds"><text>s</text></string>
  <string id="ui_mcm_trio_pose_health_key"><text>Treatment</text></string>
- <string id="ui_mcm_trio_pose_health_key_hint"><text>Open or close treatment. Default H. F8 toggles the health HUD and exoskeleton power.</text></string>
+ <string id="ui_mcm_trio_pose_health_key_hint"><text>Open or close treatment. Default H. F8 toggles the health HUD and exoskeleton power. Hold Shift and press the treatment key while aiming at a nearby teammate to bandage them.</text></string>
  <string id="trio_health_close"><text>Close</text></string>
  <string id="trio_health_accept"><text>Accept</text></string>
  <string id="trio_health_kg"><text>kg</text></string>

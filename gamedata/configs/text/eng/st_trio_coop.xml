@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+ <string id="st_trio_gift"><text>%s sent you %s</text></string>
+ <string id="st_trio_bandaged"><text>A teammate bandaged you.</text></string>
+ <string id="st_trio_aid_done"><text>You bandaged your teammate.</text></string>
+ <string id="st_trio_need_bandage"><text>You need a bandage.</text></string>
+ <string id="st_trio_aid_cancelled"><text>Bandaging cancelled.</text></string>
+ <string id="st_trio_no_bleed"><text>Your teammate is not bleeding.</text></string>
+ <string id="st_trio_already_asked"><text>Already questioned.</text></string>
+ <string id="st_trio_invalid"><text>Get closer to a wounded enemy.</text></string>
+ <string id="st_trio_silent"><text>He gave you no coordinates.</text></string>
+ <string id="st_trio_coords"><text>Stash coordinates added to your PDA.</text></string>
+ <string id="st_trio_interrogate"><text>Press Use to interrogate the wounded enemy</text></string>
+</string_table>

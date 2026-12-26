@@ -130,7 +130,7 @@ valid, displacement = true, 0
 begin()
 wounded = true
 trio_pose.stop("wounded")
-check("wounded player is released without relocation", not held and exits == 3 and not request({}, "bed"))
+check("wounded player is released without relocation", not held and exits == 3 and not request({}, "chair"))
 wounded = false
 begin()
 granted = false
@@ -190,3 +190,23 @@ local original_actor = db.actor
 exit_without_return("replacement actor never inherits old return point",
     function() local replacement={}; for k,v in pairs(original_actor) do replacement[k]=v end; db.actor=replacement end,
     function() db.actor=original_actor end)
+
+-- Neither side of a lying pose uses the seat/packing reservation.
+local initial_releases=releases
+local old_exits=exits
+trio_furniture.prepare=function(o,k)
+    assert(k=='bed')
+    active={bed=true, actor=db.actor, target={x=0}, yaw=.4}
+    return active
+end
+trio_furniture_motion.acquire=function()error("bed acquired a lease")end
+trio_furniture_motion.is_held=function()error("bed queried a lease")end
+trio_furniture_motion.occupied=function()error("bed tested occupancy")end
+trio_furniture.valid=function()error("bed rechecked its prop")end
+route,accept,granted,valid=true,true,false,false
+assert(request({},'bed'));update()
+check('bed plays on the next frame without host or prop checks',pose=='furniture' and not held)
+displacement=2
+trio_pose.stop('command')
+last_end('command')
+check('bed returns once despite displacement, with no lease operations',exits==old_exits+1 and releases==initial_releases)

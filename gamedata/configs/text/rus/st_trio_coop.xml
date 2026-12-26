@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+ <string id="st_trio_gift"><text>%s передаёт вам %s</text></string>
+ <string id="st_trio_bandaged"><text>Напарник перевязал вас.</text></string>
+ <string id="st_trio_aid_done"><text>Вы перевязали напарника.</text></string>
+ <string id="st_trio_need_bandage"><text>Нужен бинт.</text></string>
+ <string id="st_trio_aid_cancelled"><text>Перевязка отменена.</text></string>
+ <string id="st_trio_no_bleed"><text>У напарника нет кровотечения.</text></string>
+ <string id="st_trio_already_asked"><text>Его уже допросили.</text></string>
+ <string id="st_trio_invalid"><text>Подойдите ближе к раненому врагу.</text></string>
+ <string id="st_trio_silent"><text>Координаты он так и не назвал.</text></string>
+ <string id="st_trio_coords"><text>Координаты тайника добавлены в КПК.</text></string>
+ <string id="st_trio_interrogate"><text>Допросить раненого — нажмите клавишу действия</text></string>
+</string_table>

@@ -14,7 +14,7 @@ function on_mcm_load()
             { id = "health_key", type = "key_bind", val = 2, def = DIK_keys.DIK_H },
         }
     }
-    if trio_head and trio_head.available() then
+    if trio_head and trio_head.available() and (not trio_head.faces_available or trio_head.faces_available()) then
         table.insert(page.gr, 4, { id = "face_desc", type = "desc", text = "ui_mcm_trio_pose_face_desc" })
         table.insert(page.gr, 5, trio_head.get_option())
     end

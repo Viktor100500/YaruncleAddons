@@ -1,7 +1,8 @@
 -- Real private catalog/inventory; Lua API stubs exercise key/apply, not the engine.
 trio_head_data={}
 setfenv(assert(loadfile(assert(os.getenv('HEAD_CATALOG')))),trio_head_data)()
-local inventory=assert(loadfile(assert(os.getenv('HEAD_INVENTORY'))))()
+local bare=trio_head_data.bare_only
+local inventory=bare and {outfits={},pairs={}} or assert(loadfile(assert(os.getenv('HEAD_INVENTORY'))))()
 local ltx={actor={visual='actors\\default'}}
 for _,o in ipairs(inventory.outfits) do ltx[o.section]={actor_visual=o.actor_visual,helmet_avaliable=o.helmet_avaliable} end
 function system_ini() return {
@@ -38,7 +39,7 @@ for _,h in ipairs(trio_head_data.heads) do entries[h.id]=h end
 local helmetids={};for _,id in pairs(trio_head_data.helmets) do helmetids[id]=true end
 for _,h in ipairs(trio_head_data.heads) do if not helmetids[h.id] then faces[#faces+1]=h.id end end
 check(#faces>0,'real catalog contains faces')
-check(#inventory.outfits>0 and #inventory.pairs>0,'nonempty inventory')
+if not bare then check(#inventory.outfits>0 and #inventory.pairs>0,'nonempty inventory') end
 for section,id in pairs(trio_head_data.helmets) do check(entries[id]~=nil,'mapped catalog head '..section) end
 local chosen=faces[1];ui_mcm={get=function() return chosen end}
 local outfits={};for _,o in ipairs(inventory.outfits) do outfits[o.section]=o end
@@ -113,6 +114,66 @@ local function verify(a,o,value)
  end
  check(seen('hoses')==suit.hoses,'one set of hoses'..label)
  check(a.armor==0.73,'armor untouched')
+end
+if bare then
+ local skins,sections=0,0
+ for _ in pairs(trio_head_data.helmets) do sections=sections+1 end
+ for original,suit in pairs(trio_head_data.suits) do
+  skins=skins+1
+  local o={actor_visual=original,section=original}
+  local a=character(o)
+  a.slots[7]=nil
+  db={actor=a}
+  function a:alive() return true end
+  check(M.key(a)=='-' and not M.faces_available(),'unchanged without a helmet')
+  for sec,id in pairs(trio_head_data.helmets) do
+   a.slots[12]=item(sec)
+   local key=M.key(a)
+   check(key==id or key:match('^'..id..':'),'correct helmet key '..sec)
+   M.update()
+   verify(a,o,key)
+   M.update()
+   check(M.key(a)==key,'stable key after applying generated visual')
+   local peer=character(o)
+   peer.slots[7]=nil
+   peer.visual=suit.model -- a late join starts with the equipped wire visual
+   M.apply(peer,'',key)
+   verify(peer,o,key)
+   M.apply(peer,'','-')
+   check(peer.visual==original,'restored peer skin '..original)
+   a.slots[12]=nil
+   M.update()
+   check(a.visual==original and next(a.hidden)==nil,'restored local skin '..original)
+   pairs_count=pairs_count+1
+  end
+  a.slots[12]=item('helm_battle');M.update()
+  ltx.test_armor={actor_visual='actors\\armor'}
+  a.slots[7]=item('test_armor');M.update()
+  check(a.visual=='actors\\armor' and M.key(a)=='-','outfit supersedes helmet model')
+ end
+ check(skins==9 and sections>=21 and pairs_count==skins*sections,'complete unarmored set')
+ -- Full roster path with no server-side dummy helpers on a client.
+ local original,suit=next(trio_head_data.suits)
+ local o={actor_visual=original,section=original}
+ local a,b=character(o),character(o)
+ a.slots[7],b.slots[7]=nil,nil
+ function a:alive() return true end
+ b.alive=a.alive
+ function b:id() return 23 end
+ function b:clsid() return 11 end
+ clsid={xrr_avatar=11};db={actor=a};level={object_by_id=function(id)if id==23 then return b end end}
+ XrrIsConnected=function()return true end;XrrIsHost=function()return false end
+ time_global=function()return 1 end
+ local received='sphere'
+ XrrPlayers=function()return {GetPeerCount=function()return 1 end,
+  GetPeerNetidAt=function()return '77' end,GetPeerLocalIdAt=function()return 23 end,
+  GetPeerNicknameAt=function()return 'Host' end,IsPeerHostAt=function()return true end,
+  GetPeerOutfitAt=function()return '' end,SetPeerVar=function()end,
+  GetPeerVar=function(_,k)assert(k=='trio_head_host');return received end} end
+ M.update();verify(b,o,'sphere')
+ received='-';M.update();check(b.visual==original,'roster removal')
+ print('PASS '..pairs_count..' unarmored combinations on owner and observer, '..checks..' checks')
+ return
 end
 for _,pair in ipairs(inventory.pairs) do
  local o=assert(outfits[pair.outfit]);local id=trio_head_data.helmets[pair.helmet]

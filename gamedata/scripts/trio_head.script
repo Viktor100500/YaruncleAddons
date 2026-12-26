@@ -32,6 +32,7 @@ local function data()
 end
 
 function available() return data()~=nil end
+function faces_available() return available() and not data().bare_only end
 
 local function path(value)
     return (tostring(value or ""):lower():gsub("/","\\"):gsub("%.ogf$",""))
@@ -100,16 +101,29 @@ local function has_own_head(suit)
     return false
 end
 
+-- Slot 7 empty: the actor skin comes from its character profile. A
+-- joining avatar can already carry the generated visual from the wire.
+local function unarmored(obj)
+    local current=path(obj:get_visual_name())
+    local suits=data().suits
+    if suits[current] then return current end
+    for original,suit in pairs(suits) do
+        if current==suit.model then return original end
+    end
+end
+
 -- The head key for what the local player wears.
 function key(actor)
+    local outfit=actor:item_in_slot(7)
     local helmet=actor:item_in_slot(12)
+    if (data().bare_only and outfit) or (not outfit and not helmet) then return "-" end
     local id=helmet and data().helmets[helmet:section()]
     if helmet and not id then return "-" end
     if id and not head_entry(id).open then return id end
-    local shown=chosen_face()
+    local shown=not data().bare_only and chosen_face()
     if not shown then
-        local outfit=actor:item_in_slot(7)
         local visual,supported=original_visual(outfit and outfit:section())
+        if not outfit then visual,supported=unarmored(actor),true end
         local suit=supported and visual and data().suits[visual]
         -- Without a choice the outfit's own head stays, or its original model whole.
         local original=suit and (id and suit.worn==id or not id and suit.native)
@@ -236,6 +250,12 @@ function apply(obj,section,value)
     local original,supported=original_visual(section)
     local current=path(obj:get_visual_name())
     local previous=applied[obj]
+    local bare=not section or section==""
+    if bare and data().bare_only then
+        original,supported=unarmored(obj),true
+    elseif data().bare_only then
+        supported=false
+    end
     local suit=supported and original and data().suits[original]
     -- A removed outfit uses the object's configured default visual.
     if not original and previous and obj.section then
@@ -246,6 +266,7 @@ function apply(obj,section,value)
         end
     end
     local valid,helmet,shown_face=parse(value)
+    if data().bare_only and not helmet then valid=false end
     local native=suit and valid and is_original(suit,helmet,shown_face)
     local shown=suit and valid and not native and visible_parts(suit,helmet,shown_face)
     if not shown then
@@ -313,12 +334,13 @@ local function sync(own)
         local nick,netid=players:GetPeerNicknameAt(i),players:GetPeerNetidAt(i)
         if type(nick)=="string" and nick~="" and type(netid)=="string"
             and netid:match("^%d+$") and not netid:match("^0+$") then
-            peers[#peers+1]={nick=nick,netid=netid,host=players:IsPeerHostAt(i),outfit=players:GetPeerOutfitAt(i)}
+            peers[#peers+1]={nick=nick,netid=netid,host=players:IsPeerHostAt(i),outfit=players:GetPeerOutfitAt(i),
+                roster_id=data().bare_only and players:GetPeerLocalIdAt(i) or nil}
         end
     end
     -- Resolve all forward mappings first; duplicate IDs cannot identify a peer.
     for _,peer in ipairs(peers) do
-        local ok,id=pcall(function() return players:PeerAvatarId(peer.netid) end)
+        local ok,id=pcall(function() return peer.roster_id or players:PeerAvatarId(peer.netid) end)
         if ok and type(id)=="number" and id>0 and id<65535 and id%1==0 then
             peer.avatar_id=id
             counts[id]=(counts[id] or 0)+1
@@ -347,9 +369,10 @@ local function sync(own)
             -- Missing/throwing APIs disable remote replacement, never local rendering.
             local ok,owned=pcall(function()
                 return avatar and not rawequal(avatar,db.actor) and avatar:alive()
-                    and avatar:id()==avatar_id and clsid and clsid.xrr_avatar
-                    and avatar:clsid()==clsid.xrr_avatar and players:IsPlayerDummy(avatar_id)
-                    and players:PlayerDummyPeerNetid(avatar_id)==peer.netid
+                    and avatar:id()==avatar_id and (
+                        (peer.roster_id==avatar_id and (not clsid or not clsid.xrr_avatar or avatar:clsid()==clsid.xrr_avatar))
+                        or (not peer.roster_id and clsid and clsid.xrr_avatar and avatar:clsid()==clsid.xrr_avatar
+                            and players:IsPlayerDummy(avatar_id) and players:PlayerDummyPeerNetid(avatar_id)==peer.netid))
             end)
             if ok and owned then
                 apply(avatar,peer.outfit,value)
@@ -364,7 +387,7 @@ function update()
     local actor=db and db.actor
     if not actor or not actor:alive() or not data() then return end
     local outfit=actor:item_in_slot(7)
-    local own=outfit and key(actor) or "-"
+    local own=key(actor)
     apply(actor,outfit and outfit:section(),own)
     if in_session() then sync(own) else release_remote({}) end
 end
@@ -382,6 +405,10 @@ end
 function on_game_start()
     if started or not available() then return end
     started=true
+    RegisterScriptCallback("actor_on_first_update",function()
+        sent,remote_bound,next_poll={},{},0
+        applied=setmetatable({}, {__mode="k"})
+    end)
     RegisterScriptCallback("actor_on_update",function()
         if time_global()<next_poll then return end
         next_poll=time_global()+POLL

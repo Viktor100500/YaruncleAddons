@@ -1,4 +1,4 @@
-DIK_keys={DIK_C=46,DIK_END=207,DIK_F8=66}
+DIK_keys={DIK_C=46,DIK_END=207,DIK_H=35,DIK_F8=66}
 local function load(name)
  local env=setmetatable({}, {__index=_G})
  local f=assert(loadfile('gamedata/scripts/'..name..'.script'))
@@ -6,14 +6,15 @@ local function load(name)
 end
 trio_voice_mcm={get_option=function() return {id='voice'} end}
 trio_head=load('trio_head')
-for _,catalog in ipairs({false,{heads={{id='f00',front=1}},helmets={},suits={a={}}}}) do
+for _,catalog in ipairs({false,{bare_only=true,suits={a={}}},{heads={{id='f00',front=1}},helmets={},suits={a={}}}}) do
  trio_head_data=catalog or nil
  local page=load('trio_pose_mcm').on_mcm_load()
  local found={}
  for _,option in ipairs(page.gr) do assert(not found[option.id]);found[option.id]=option end
- for _,id in ipairs({'voice','face','voice_key','keybind','health_key'}) do assert(found[id],id) end
- assert(found.voice_key.def==46 and found.keybind.def==207 and found.health_key.def==66)
- assert(found.face.content[1][1]=='auto')
+ for _,id in ipairs({'voice','voice_key','keybind','health_key'}) do assert(found[id],id) end
+ assert(found.voice_key.def==46 and found.keybind.def==207 and found.health_key.def==35)
+ if catalog and not catalog.bare_only then assert(found.face.content[1][1]=='auto')
+ else assert(not found.face and not found.face_desc) end
 end
 local values={}
 ui_mcm={get=function(key) return values[key] end}
@@ -23,7 +24,7 @@ assert(wheel.get_comments_key()==46)
 values['trio_pose/voice_key']=47
 assert(wheel.get_comments_key()==47)
 local health=load('trio_health')
-assert(health.key()==66)
+assert(health.key()==35)
 values['trio_pose/health_key']=47
 assert(health.key_conflict(47))
-print('PASS 5 MCM controls with/without catalog; C/F8 defaults, rebind and shared conflict')
+print('PASS MCM controls for full, bare and absent catalogs; C/H defaults, rebind and shared conflict')

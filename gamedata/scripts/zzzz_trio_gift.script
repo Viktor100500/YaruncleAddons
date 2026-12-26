@@ -1,0 +1,112 @@
+-- The native gift callback has (nick, section) on newer builds and
+-- only nick on older ones. Prefer the engine's section. The extra event
+-- supplies an ammo count and supports older builds in either arrival order.
+-- A descriptor alone (e.g. a rejected give) can never generate a tip.
+local EVENT="trio:gift"
+local details,receipts={},{}
+local installed=false
+local original_tip
+
+local function show(nick,detail)
+    local sec=detail.sec
+    local label=game.translate_string(ini_sys:r_string_ex(sec,"inv_name") or sec)
+    if detail.count>1 then label=label.." x"..detail.count end
+    local text=string.format(game.translate_string("st_trio_gift"),nick,label)
+    news_manager.send_tip(db.actor,text,nil,"nano",8000)
+end
+
+local function flush()
+    if not db.actor then return end
+    local now=time_global()
+    for i=#details,1,-1 do
+        if details[i].expires<now then table.remove(details,i) end
+    end
+    local i=1
+    while i<=#receipts do
+        local r=receipts[i]
+        local match
+        for j,d in ipairs(details) do
+            if d.nick==r.nick and (not r.sec or r.sec==d.sec) then match=j; break end
+        end
+        if match then
+            table.remove(receipts,i)
+            show(r.nick,table.remove(details,match))
+        elseif r.expires<=now then
+            table.remove(receipts,i)
+            if r.sec then show(r.nick,r) else original_tip(r.nick) end
+        else i=i+1 end
+    end
+end
+
+local function describe(args,sender)
+    local sec,n=args:match("^([%w_%-%.]+)|(%d+)$")
+    if not sec or not ini_sys:section_exist(sec) or not tonumber(n) or tonumber(n)<1 or tonumber(n)>65535 then return end
+    local p=XrrPlayers()
+    for i=1,p:GetPeerCount() do
+        if sender==p:GetPeerNetidAt(i) or (sender=="host" and p:IsPeerHostAt(i)) then
+            details[#details+1]={nick=p:GetPeerNicknameAt(i),sec=sec,count=tonumber(n),expires=time_global()+3500}
+            flush()
+            return
+        end
+    end
+end
+
+local function confirmed(nick,sec)
+    if not nick or nick=="" or not db.actor then return end -- generated grants
+    if type(sec)~="string" or sec=="" or not ini_sys:section_exist(sec) then sec=nil end
+    local wait=sec and (IsItem("ammo",sec) and 650 or 0) or 1800
+    receipts[#receipts+1]={nick=nick,sec=sec,count=1,expires=time_global()+wait}
+    flush()
+end
+
+-- Resolve the same numbered nearby row as xrRazom at InitProperties
+-- time, before anyone has moved away from the context menu.
+local function nearby()
+    local p=XrrPlayers()
+    local out={}
+    if not db.actor then return out end
+    for i=1,p:GetPeerCount() do
+        local id,net=p:GetPeerLocalIdAt(i),p:GetPeerNetidAt(i)
+        local obj=id and id>0 and id<65535 and level.object_by_id(id)
+        if obj and net and net~="" and net~="0" and db.actor:position():distance_to_sqr(obj:position())<=25 then
+            out[#out+1]=p:IsPeerHostAt(i) and "host" or net
+        end
+    end
+    return out
+end
+
+local function install()
+    local ui=ui_inventory and ui_inventory.UIInventory
+    if installed or not (ui and ui.xrr_Action_SendTo and _G.OnPeerGiftReceived) then return end
+    installed=true
+    original_tip=_G.OnPeerGiftReceived
+    _G.OnPeerGiftReceived=confirmed
+    xrr_net_client.OnPeerGiftReceived=confirmed
+    local init,send=ui.InitProperties,ui.xrr_Action_SendTo
+    function ui:InitProperties(...)
+        self.trio_recipients=nearby()
+        return init(self,...)
+    end
+    function ui:xrr_Action_SendTo(id,bag,fn,i)
+        local target=self.trio_recipients and self.trio_recipients[i]
+        local obj=target and id and id>0 and id<65535 and level.object_by_id(id)
+        local payload
+        if obj then
+            local count=IsItem("ammo",obj:section()) and obj:ammo_get_count() or 1
+            payload=obj:section().."|"..tostring(count)
+        end
+        local result=send(self,id,bag,fn,i)
+        if payload and result~=false then xrr_script_event.send(EVENT,target,payload) end
+        return result
+    end
+end
+
+function on_game_start()
+    if not xrr_script_event then return end
+    xrr_script_event.register(EVENT,describe)
+    RegisterScriptCallback("actor_on_first_update",install)
+    RegisterScriptCallback("actor_on_update",function()
+        if #details>0 or #receipts>0 then flush() end
+    end)
+    RegisterScriptCallback("actor_on_net_destroy",function() details,receipts={},{} end)
+end

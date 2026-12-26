@@ -1,0 +1,118 @@
+-- Context action on Shift + treatment. Normal use/rescue remains owned by
+-- xrRazom. Each player knows their own bleeding; a remote avatar's health
+-- (including IsPeerWoundedAt) is not a substitute for that value.
+local EVENT="trio:bandage"
+local pending, grant, serial=nil,nil,0
+local radius2=3*3
+
+local function tip(s)
+    news_manager.send_tip(db.actor,game.translate_string("st_trio_"..s),nil,"nano",3800)
+end
+
+local function near(a,b)
+    return a and b and a:alive() and b:alive() and a:position():distance_to_sqr(b:position())<=radius2
+end
+
+-- SCRIPT_EVENT addresses the host by the literal "host". Use local ids
+-- only to look up avatars on this machine, never as recipient addresses.
+local function peer(id,sender)
+    local p=XrrPlayers()
+    for i=1,p:GetPeerCount() do
+        local cid=p:GetPeerLocalIdAt(i)
+        local net=p:GetPeerNetidAt(i)
+        local target=p:IsPeerHostAt(i) and "host" or net
+        if cid and cid>0 and cid<65535 and (id==cid or (sender and (sender==net or sender==target))) then
+            return target,level.object_by_id(cid),p:IsPeerWoundedAt(i)
+        end
+    end
+end
+
+local function send(to,kind,token)
+    return xrr_script_event.send(EVENT,to,kind.."|"..token)
+end
+
+local function bandage(to)
+    if pending and pending.until_ms>time_global() then return end
+    local item=db.actor:object("bandage")
+    if not item then return tip("need_bandage") end
+    serial=serial+1
+    local token=tostring(time_global()).."-"..serial
+    pending={to=to,token=token,id=item:id(),name=item:name(),until_ms=time_global()+3500}
+    if not send(to,"ask",token) then pending=nil; tip("aid_cancelled") end
+end
+
+local function response(args,sender)
+    local kind,token=args:match("^(%a+)|(%d+%-%d+)$")
+    if not token or not db.actor then return end
+    local to,other,down=peer(nil,sender)
+    if not to or not near(db.actor,other) then return end
+    local now=time_global()
+    if kind=="ask" then
+        if down then return end
+        if db.actor.bleeding<=0 then return send(to,"dry",token) end
+        if grant and now<grant.until_ms then return send(to,"busy",token) end
+        grant={to=to,token=token,until_ms=now+4500}
+        send(to,"ready",token)
+    elseif kind=="apply" or kind=="cancel" then
+        if not grant or grant.to~=to or grant.token~=token or now>=grant.until_ms then return end
+        grant=nil
+        if kind=="cancel" or down or db.actor.bleeding<=0 then return end
+        -- X-Ray's bleeding setter heals wound fractions (1 = full closure),
+        -- as in dialogs.medic_magic_potion. Do not revive or change HP.
+        db.actor.bleeding=1
+        tip("bandaged")
+        send(to,"done",token)
+    elseif pending and pending.to==to and pending.token==token and now<pending.until_ms then
+        local p=pending
+        if p.paid then
+            if kind=="done" then pending=nil; tip("aid_done") end
+            return
+        end
+        pending=nil
+        if kind=="dry" then return tip("no_bleed") end
+        if kind~="ready" then return tip("aid_cancelled") end
+        local item=level.object_by_id(p.id)
+        local owner=item and item:parent()
+        if XrrPlayers():IsLocalWounded() or not owner or owner:id()~=db.actor:id()
+           or item:name()~=p.name or item:section()~="bandage" then
+            send(to,"cancel",token)
+            return tip("aid_cancelled")
+        end
+        if not send(to,"apply",token) then return tip("aid_cancelled") end
+        p.paid=true
+        pending=p
+        utils_item.discharge(item,1)
+    end
+end
+
+function interact()
+    if not XrrSessionActive or not (key_state(DIK_keys.DIK_LSHIFT)~=0 or key_state(DIK_keys.DIK_RSHIFT)~=0) then return false end
+    local obj=level.get_target_obj()
+    if not obj or db.actor:position():distance_to_sqr(obj:position())>radius2 then return false end
+    local to=peer(obj:id())
+    if not to then return false end
+    bandage(to)
+    return true
+end
+
+local function reset()
+    pending,grant=nil,nil
+end
+
+local function update()
+    if pending and time_global()>=pending.until_ms then
+        local paid=pending.paid
+        pending=nil
+        if not paid and db.actor then tip("aid_cancelled") end
+    end
+    if grant and time_global()>=grant.until_ms then grant=nil end
+end
+
+function on_game_start()
+    if not xrr_script_event then return end
+    RegisterScriptCallback("actor_on_first_update",reset)
+    RegisterScriptCallback("actor_on_update",update)
+    RegisterScriptCallback("actor_on_net_destroy",reset)
+    RegisterScriptCallback("actor_on_before_death",reset)
+    xrr_script_event.register(EVENT,response)
+end

@@ -1,4 +1,4 @@
--- Chair occupancy follows live avatars. Beds and packing use host reservations.
+-- Chair occupancy follows live avatars. Only packing uses host reservations.
 local held, leases, cancelled, observed = {}, {}, {}, {}
 local serial = 0
 local KEY = "trio_furniture_owner"

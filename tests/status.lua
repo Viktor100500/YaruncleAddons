@@ -69,7 +69,7 @@ local function load(name)
     local original = dom:simple_xml(xml.xml_table)
     text = true
     callback("ui\\"..file, xml)
-    assert(dom:simple_xml(xml.xml_table)==original)
+    if not name:match("^zone_map") then assert(dom:simple_xml(xml.xml_table)==original) end
     text = false
     callback("ui\\"..file, xml)
     local data = dom:simple_xml(xml.xml_table)
@@ -119,7 +119,9 @@ local function check(w,h,suffix,main)
     same(ammo.x+ammo.width,panel.x+panel.width)
     assert(mode.y+mode.height<tonumber(panel.y))
     for _,name in ipairs({"static_fire_mode","static_cur_ammo"}) do
-        assert(p:getText(node(p,"hud_states > "..name.." > texture"))==[[ui\trio_status_weapon]])
+        -- CUITextWnd only accepts text on 0.2.3.
+        assert(#p:query("hud_states > "..name.." > texture")==0)
+        assert(attrs(p,"hud_states > "..name.." > text").align=="c")
     end
     same(power.x,attrs(s,"sidhud").x+rad.x+dose.x)
     same(power.width,dose.width)
@@ -137,3 +139,19 @@ check(1728,1117,"_1610","maingame_16")
 check(1280,800,"_1610","maingame_16")
 check(1920,1080,"","maingame_16")
 check(1024,768,"_43","maingame")
+
+for _,case in ipairs({{"zone_map",1024,768},{"zone_map_16",1728,1117},{"zone_map_16",1280,800},
+        {"zone_map_16",2560,1440},{"zone_map_21",3440,1440}}) do
+    local file,w,h=unpack(case)
+    screen={width=w,height=h}
+    local xml=load(file)
+    local clock=attrs(xml,"minimap > clock_wnd")
+    local frame=attrs(xml,"minimap > level_frame")
+    local bg=attrs(xml,"minimap > background")
+    local x=frame.x*768+(clock.x-.5)*bg.height*1024*h/w
+    local y=frame.y*768+(clock.y-.5)*bg.height*768
+    assert(x-clock.width/2>=11.9 and x+clock.width/2<=1012.1)
+    assert(y-clock.height/2>=11.9 and y+clock.height/2<=756.1)
+    if file=="zone_map_21" then same(clock.x,.880);same(clock.y,.658) end
+end
+print("PASS minimap clock on real 4:3, 16:9/10 and 21:9 XML")

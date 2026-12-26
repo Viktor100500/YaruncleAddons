@@ -201,6 +201,7 @@ local function on_key_press(dik)
  if dik~=key() or key_conflict(dik) then return end
  if not toggle_ready() then return end
  last_press=time_global()
+ if not GUI and not running and trio_bandage and trio_bandage.interact and not refusal(false) and trio_bandage.interact() then return end
  if GUI then close(nil,true) else open() end
 end
 local function update()

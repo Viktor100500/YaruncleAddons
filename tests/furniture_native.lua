@@ -89,7 +89,8 @@ E.db.actor.object=function(_,index)index_calls=index_calls+1;return inventory[in
 E.level={object_by_id=function(id)return objects[id]end,get_target_dist=function()return 1 end,get_target_obj=function()return target end}
 E.game={translate_string=function(s)return s end}
 E.key_bindings={kUSE=1,kFWD=10,kBACK=11,kL_STRAFE=12,kR_STRAFE=13,kCROUCH=14,kACCEL=15,kWPN_FIRE=16,kWPN_ZOOM=17,kL_LOOKOUT=18,kR_LOOKOUT=19,kJUMP=20,kQUIT=21,kCONSOLE=22};E.bind_to_dik=function(k)return k end;E.dik_to_bind=E.bind_to_dik
-E.DIK_keys={DIK_TAB=2,DIK_CAPITAL=3,DIK_HOME=4}
+E.ui_events={WINDOW_KEY_PRESSED=1}; E.CUIScriptWnd.OnKeyboard=function()return false end
+E.DIK_keys={MOUSE_1=99,DIK_TAB=2,DIK_CAPITAL=3,DIK_HOME=4}
 E.xr_sound={get_safe_sound_object=function()return{}end};E.hf_bshape={bshape_renderer=function()return{}end}
 E.Check_UI=function()return E.placeable_furniture and E.placeable_furniture.RadialGUI and E.placeable_furniture.RadialGUI:IsShown()end
 E.hide_hud_inventory=function()end;E.Register_UI=function()end;E._GUIs_keyfree={}
@@ -128,8 +129,8 @@ E.trio_furniture_motion={occupied=function()return false end,
 local posed=0;E.trio_furniture_pose={request=function()posed=posed+1;return true end}
 local furniture=setmetatable({}, {__index=E});E.trio_furniture=furniture
 load(read('gamedata/scripts/trio_furniture.script'),furniture);furniture.on_game_start()
-local n=0;for _ in pairs(furniture.models)do n=n+1 end;assert(n==8)
-for _,section in ipairs({'placeable_chair','placeable_fchair','placeable_stool','placeable_bed_1','placeable_bed_2','placeable_bed_3','child_bench','ph_sleepbag'})do assert(furniture.models[section])end
+local n=0;for _ in pairs(furniture.models)do n=n+1 end;assert(n==9)
+for _,section in ipairs({'placeable_chair','placeable_couch1','placeable_fchair','placeable_stool','placeable_bed_1','placeable_bed_2','placeable_bed_3','child_bench','ph_sleepbag'})do assert(furniture.models[section])end
 local function tick(ms)
  now=now+ms
  for id,e in pairs(events)do if e.at<=now then events[id]=nil;e.f(unpack(e.args))end end
@@ -200,7 +201,10 @@ menu.option_data[1]=proxy('OptionData',{},menu.trio_sleep_option)
 target=bench;hf.open_interact_gui(hf.get_wrapper_at_crosshair())
 assert(#menu.option_data==1 and menu.hovered_option_i==1)
 assert(menu.title.text=='st_trio_furniture_sit' and menu.options[1].icon.texture=='ui_efp_prop_chair')
-menu:OnButtonHover(1);menu:OnButtonClick(1);assert(posed==1)
+local claims=0;E.trio_actions_hud={claim_pose_click=function()claims=claims+1 end}
+menu:OnButtonHover(1)
+assert(menu:OnKeyboard(E.DIK_keys.MOUSE_1,E.ui_events.WINDOW_KEY_PRESSED),'arm press must be consumed')
+assert(posed==1 and claims==1 and not menu:IsShown())
 target=bag;hf.open_interact_gui(hf.get_wrapper_at_crosshair())
 assert(#menu.option_data==2 and menu.hovered_option_i==1 and menu.title.text=='st_sleep')
 menu:OnButtonHover(2);assert(menu.title.text=='st_trio_furniture_lie')

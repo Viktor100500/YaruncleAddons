@@ -4,6 +4,10 @@ return { save = "trio09_live", timeout = 330, host = function(t)
     local function log(fmt, ...) t.log(string.format(fmt, ...)) end
     local function v(x,y,z) return vector():set(x,y,z) end
     local function xyz(p) return string.format("(%.3f,%.3f,%.3f)", p.x,p.y,p.z) end
+    local function pose_matches(o)
+        local chair=trio_furniture.models[o:section()].kind=="chair"
+        return trio_pose.kind()=="furniture" and (not not trio_furniture_motion.occupied(o))==chair
+    end
     local function open_end(o, tag, hold)
         local phase = trio_pose.phase()
         local key = ui_mcm and ui_mcm.get and ui_mcm.get("trio_pose/keybind")
@@ -14,17 +18,17 @@ return { save = "trio09_live", timeout = 330, host = function(t)
             return trio_pose_wheel.GUI
         end)
         if not w then t.fail(tag.." End press did not open wheel immediately") end
-        t.check(w:IsShown() and trio_pose.kind()=="furniture" and trio_furniture_motion.occupied(o),
+        t.check(w:IsShown() and trio_pose.kind()=="furniture" and pose_matches(o),
             tag.." press opens wheel and keeps furniture")
         if hold then
             t.wait(.7)
             t.main(function() level.hold_action(key) end)
-            t.check(trio_pose_wheel.GUI==w and trio_pose.phase()==phase and trio_furniture_motion.occupied(o),
+            t.check(trio_pose_wheel.GUI==w and trio_pose.phase()==phase and pose_matches(o),
                 tag.." hold keeps same wheel and furniture")
         end
         t.main(function() level.release_action(key) end)
         t.check(trio_pose_wheel.GUI==w and w:IsShown() and trio_pose.phase()==phase
-            and trio_furniture_motion.occupied(o), tag.." release has no second action")
+            and pose_matches(o), tag.." release has no second action")
         for _, option in ipairs(w.options) do
             t.check(option.sector.kind=="exit" or option.sector.kind=="cancel", tag.." furniture cannot switch pose")
         end
@@ -33,7 +37,7 @@ return { save = "trio09_live", timeout = 330, host = function(t)
     local function cancel_end(o, tag, key)
         local w = open_end(o, tag)
         t.main(function() w:OnKeyboardCallback(key, ui_events.WINDOW_KEY_PRESSED) end)
-        t.check(not trio_pose_wheel.GUI and trio_pose.phase()=="idle" and trio_furniture_motion.occupied(o),
+        t.check(not trio_pose_wheel.GUI and trio_pose.phase()=="idle" and pose_matches(o),
             tag.." cancel keeps furniture pose")
     end
     local function exit_end(o, tag)
@@ -280,7 +284,7 @@ return { save = "trio09_live", timeout = 330, host = function(t)
     local function wound(o)
         if not t.check(t.main(function() return trio_furniture_pose.request(o,"bed") end),
                 "released bed accepts another request") then return end
-        t.wait(4.5)
+        t.wait(5.9)
         if not t.check(trio_pose.kind()=="furniture" and trio_pose.phase()=="idle",
                 "lying on bed before wound") then return end
         t.cmd("xrr_wounded_debug on")
@@ -330,9 +334,9 @@ return { save = "trio09_live", timeout = 330, host = function(t)
         t.wait(.3)
         log("%s after click kind=%s phase=%s root=%s moving=%s",tag,tostring(trio_pose.kind()),
             tostring(trio_pose.phase()),xyz(to_local(o,db.actor:position())),tostring(level.actor_moving_state()))
-        t.wait(4.7)
+        t.wait(kind=="bed" and 5.7 or 4.7)
         if t.check(trio_pose.kind()=="furniture" and trio_pose.phase()=="idle"
-                and trio_furniture_motion.occupied(o),tag.." occupied and in idle") then
+                and pose_matches(o),tag.." correct seat state and in idle") then
             t.check(not trio_pose.ground_idle(),tag.." ground pose switching gate closed")
             local expected, count = {}, 0
             -- Verify the player's exact choices independently of the runtime catalogue.
@@ -369,11 +373,13 @@ return { save = "trio09_live", timeout = 330, host = function(t)
             -- The shared effector uses mode 0 to render from outside with the full body.
             t.check(get_console():get_integer("show_actor_body")==1 and math.abs(radius-1.85)<.06,
                 tag.." third person near furniture",radius)
-            local binder = bind_hf_base.get_wrapper(id)
-            t.main(function() binder:set_frozen(false) end)
-            t.check(binder.is_frozen,tag.." cannot unfreeze occupied furniture")
-            t.check(t.main(function() return placeable_furniture.pickup_obj(o) end)==false and level.object_by_id(id),
-                tag.." cannot pick up occupied furniture")
+            if kind=="chair" then
+                local binder = bind_hf_base.get_wrapper(id)
+                t.main(function() binder:set_frozen(false) end)
+                t.check(binder.is_frozen,tag.." cannot unfreeze occupied furniture")
+                t.check(t.main(function() return placeable_furniture.pickup_obj(o) end)==false and level.object_by_id(id),
+                    tag.." cannot pick up occupied furniture")
+            end
             bones(o,tag,kind)
             shot(tag.."-default")
             local cam_before = vector():set(device().cam_pos)
@@ -401,7 +407,7 @@ return { save = "trio09_live", timeout = 330, host = function(t)
                     local w = voice.GUI
                     if not w then t.fail(tag.." C voice wheel unavailable while seated") end
                     t.main(function() w:OnKeyboardCallback(DIK_keys.MOUSE_2,ui_events.WINDOW_KEY_PRESSED) end)
-                    t.check(not voice.GUI and trio_pose.phase()=="idle" and trio_furniture_motion.occupied(o),
+                    t.check(not voice.GUI and trio_pose.phase()=="idle" and pose_matches(o),
                         tag.." C voice wheel cancel preserves furniture")
                     -- Five natural returns; guitar is interrupted by explicit exit.
                     for _, action in ipairs({"vodka","sausage","bread","energy","beer","mineral"}) do
@@ -432,7 +438,7 @@ return { save = "trio09_live", timeout = 330, host = function(t)
             else
                 exit_end(o, tag.." explicit End exit")
             end
-            t.wait(2.7)
+            t.wait(kind=="bed" and 5.2 or 2.7)
             settle()
             t.check(not trio_pose.is_posed() and not trio_furniture_motion.occupied(o),tag.." free after exit")
             t.check(level.get_active_cam()==0 and get_console():get_integer("show_actor_body")==body

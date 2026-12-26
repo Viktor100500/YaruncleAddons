@@ -222,7 +222,7 @@ function update()
     -- A modal window or lost focus can consume a physical release. Synthetic
     -- engine events have no physical state and end via their release callback.
     for key, physical in pairs(claimed) do
-        if physical and key_state(key)==0 then
+        if physical and (not key_state or key_state(key)==0) then
             claimed[key]=nil
             if key==DIK_keys.MOUSE_1 then choosing=false end
         end
@@ -281,7 +281,7 @@ function on_before_key_release(key, bind, disabled, flags)
     claimed[key]=nil
     flags.ret_value = false
     if key~=DIK_keys.MOUSE_1 then return end
-    local id = not disabled and not active_action() and available() and hovered()
+    local id = choosing and not disabled and not active_action() and available() and hovered()
     choosing = false
     if id then
         for _,b in ipairs(HUD.buttons) do
@@ -312,8 +312,15 @@ function on_before_mouse_move(dx,dy,disabled,flags)
     repaint()
 end
 
+function claim_pose_click()
+    -- Use the same physical-release fallback as the actions panel.
+    claimed[DIK_keys.MOUSE_1]=true
+end
+
 function on_before_fire(flags)
-    if posed() or next(claimed) then flags.ret_value=false end
+    local menu=placeable_furniture and placeable_furniture.RadialGUI
+    if posed() or next(claimed) or (menu and menu.trio_furniture_target
+        and menu.IsShown and menu:IsShown()) then flags.ret_value=false end
 end
 
 function on_gui_show() browsing_rest=nil;clear() end

@@ -303,4 +303,10 @@ posed=true;trigger('press',101);posed=false;down=0;m.update()
 check('focus loss cannot latch trigger',can_fire() and trigger('press',101))
 posed=true;trigger('press',101);m.on_destroy();posed=false
 check('no held trigger across actor teardown',can_fire())
+local open=true
+m.placeable_furniture={RadialGUI={trio_furniture_target={},IsShown=function()return open end}}
+check("radial owns fire before arm runs",not can_fire())
+down=1;m.claim_pose_click();open=false;m.update()
+check("no shot between a radial click and pose start",not can_fire() and not trigger('hold',100))
+check("release clears furniture trigger",not trigger('release',100) and can_fire())
 print('PASS '..total..' HUD checks')

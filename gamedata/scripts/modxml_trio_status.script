@@ -139,8 +139,43 @@ layouts["messages_window.xml"] = news
 layouts["messages_window_16.xml"] = news
 layouts["messages_window_21.xml"] = news
 
+-- clock_wnd coordinates are fractions of the minimap background,
+-- not pixels. Keep the label inside either lower corner with room for
+-- the whole time, including the taller 16:10 and narrow 4:3 layouts.
+local function clock(xml)
+    local path = "minimap > clock_wnd"
+    local node = first(xml, path)
+    if not node then return end
+    local attr = xml:getElementAttr(node)
+    local x, y = tonumber(attr.x), tonumber(attr.y)
+    if x and y and x>=0 and x<=1 and y>=0 and y<=1 then
+        local frame=first(xml,"minimap > level_frame")
+        local bg=first(xml,"minimap > background")
+        local d=device()
+        if not (frame and bg and d and d.width>0 and d.height>0) then return end
+        local f=xml:getElementAttr(frame)
+        local h=tonumber(xml:getElementAttr(bg).height)
+        local cx,cy=tonumber(f.x),tonumber(f.y)
+        if not (cx and cy and h and h>0 and h<=1 and f.alignment=="c" and attr.alignment=="c") then return end
+        -- CUIZoneMap scales the frame centre by UI_BASE_HEIGHT, then
+        -- multiplies clock coordinates by the aspect-corrected background.
+        local k=f.aspect=="0" and 1 or (1024*d.height)/(768*d.width)
+        local w=h*768*k
+        h=h*768
+        cx,cy=cx*768,cy*768
+        -- Half glyph box + 12 UI units of margin at each screen edge.
+        x=math.max(.5+(34-cx)/w,math.min(x,.5+(1024-34-cx)/w))
+        y=math.max(.5+(20-cy)/h,math.min(y,.5+(768-20-cy)/h))
+        move(xml,path,{x=x,y=y,width=44,height=16})
+    end
+end
+
 local function patch(filename, xml)
-    local layout = layouts[filename:match("^ui\\([^\\]+)$")]
+    local name = filename:match("^ui\\([^\\]+)$")
+    if name=="zone_map.xml" or name=="zone_map_16.xml" or name=="zone_map_21.xml" then
+        return clock(xml)
+    end
+    local layout = layouts[name]
     if not layout then return end
     if axr_main.config:r_value("mcm","body_health_system/TEXT_BASED_PATCH",1,false) then return end
     local d = device()

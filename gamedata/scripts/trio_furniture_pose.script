@@ -1,5 +1,5 @@
 -- Hideout Furniture owns the menu and placement. The shared pose owns input, camera,
--- animation and peer playback. Keep the reservation until its final callback.
+-- animation and peer playback. Beds only retain a transform and a return point.
 local current
 local WAIT_MS = 5000
 local MOVE_OR_AIR = 0x1F8F -- mcAnyMove, jump, fall, land, climb, sprint
@@ -32,6 +32,15 @@ local function finish(s, reason)
     if current ~= s then return end
     if s.action then end_action(reason) end
     current = nil
+    if s.placement.bed then
+        -- Only tear-down can invalidate the saved actor. No collision,
+        -- distance, ownership or movement test on the way back.
+        if s.placed and rawequal(db.actor,s.placement.actor) and reason~="destroy"
+           and reason~="death" and reason~="load" and reason~="level" then
+            trio_furniture.leave(s.placement)
+        end
+        return
+    end
     trio_furniture_motion.release(s.token)
     -- Never move a wounded player, a passenger or a freshly loaded actor to an old level.
     if s.placed and owns_position(s.placement) and (reason == "command" or reason == "complete" or reason == "move"
@@ -45,6 +54,13 @@ end
 function request(obj, kind)
     -- A standalone copy of stage 07 accepts and ignores extra start arguments.
     -- Do not reserve, move or accidentally play its ground pose without the shared API.
+    if kind=="bed" then
+        if current or not db.actor or not trio_pose.kind or trio_pose.is_posed() then return false end
+        local p=trio_furniture.prepare(obj,kind)
+        if not p then return false end
+        current={placement=p,clips=trio_furniture_motion.clips(kind)}
+        return true
+    end
     local chair = kind == "chair"
     if chair and current and current.placement.chair then
         -- HF may dispatch again before the next actor update.
@@ -59,7 +75,7 @@ function request(obj, kind)
     local p, why = trio_furniture.prepare(obj, kind)
     if not p then
         printf("[trio_furniture] refused %s: %s", tostring(kind), tostring(why))
-        return refuse("st_trio_furniture_blocked")
+        return false
     end
     local token, reason = trio_furniture_motion.acquire(obj)
     if not token and chair and reason ~= "occupied" then return false end
@@ -71,7 +87,7 @@ end
 
 -- Only the current seated actor can start an action on this prop.
 local function action_ready(s)
- return s and s.active and not s.lost and not s.action
+ return s and not s.placement.bed and s.active and not s.lost and not s.action
   and trio_furniture_motion.is_held(s.token)==true and trio_furniture.valid(s.placement)
 end
 function action_yaw()
@@ -114,6 +130,20 @@ local function advance(s)
     -- The first stop may still be turning back from an action. Its callback
     -- owns completion; another stop would overwrite the pending command.
     if s.lost then return end
+    local p=s.placement
+    if p.bed then
+        if not rawequal(db.actor,p.actor) then return finish(s,"destroy") end
+        if not s.active then
+            trio_furniture.place(p)
+            s.placed=true
+            s.clips.heading=p.yaw
+            s.active=trio_pose.start("furniture",s.clips,function(reason) finish(s,reason) end)
+            if not s.active then finish(s,"refused") end
+        elseif p.actor:position():distance_to(p.target)>.012 then
+            p.actor:set_actor_position(p.target,true,false)
+        end
+        return
+    end
     local held = trio_furniture_motion.is_held(s.token)
     local valid = trio_furniture.valid(s.placement)
         and (not s.action or trio_furniture.action_valid(s.placement,s.action))
@@ -128,7 +158,7 @@ local function advance(s)
             end
             trio_pose.stop("command")
         elseif s.placement.chair and trio_pose.phase() ~= "exit" then
-            -- Physics can settle an action root through a non-colliding seat.
+            -- A frozen seat can be transparent to physics.
             -- Keep the actor on the selected anchor, without changing the orbit.
             local target = s.placement.action_target or s.placement.target
             if db.actor:position():distance_to(target) > .012 then
@@ -152,7 +182,7 @@ local function advance(s)
     -- The native menu has closed. Use this chair's anchor immediately.
     if not trio_furniture.place(s.placement) then
         finish(s, "cancel")
-        return refuse("st_trio_furniture_blocked")
+        return false
     end
     s.placed = true
     s.clips.heading = s.placement.yaw

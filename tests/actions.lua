@@ -99,11 +99,11 @@ module("trio_pose_motion")
 local motion = module("trio_actions_motion")
 module("trio_actions_sync").on_game_start()
 local fire_lit, fire_calls, wet = false,0,false
-local fire_object={is_on=function()return fire_lit end}
+local fire_object={is_on=function()return fire_lit end,turn_on=function() fire_lit=true end}
 bind_campfire={campfires_all={},get_nearby_campfire=function()return fire_object end,
     campfire_go_on=function(obj,cf)
         fire_calls=fire_calls+1
-        if not wet then fire_lit=true end
+        if not wet then (cf or fire_object):turn_on() end
         return "unchanged",nil,42
     end}
 local pose = module("trio_pose")
@@ -526,11 +526,17 @@ local function ground_checks()
     check(a~=b,"alternate harmonica rests")
     pose.stop("cancel")
     local matches={section=function()return "matches" end}
+    moving=1
+    bind_campfire.campfires_all={{object={position=function()return position(0) end},campfire=fire_object}}
+    local before=fire_calls
+    bind_campfire.campfire_go_on(matches,fire_object)
+    check(not fire_lit and not pose.is_posed() and fire_calls==before,"refused motion cannot skip to flame")
+    moving=0
     local engine={__eq=function()error("campfire equality not bound")end}
     setmetatable(fire_object,engine)
     bind_campfire.campfires_all={
         {object={},campfire=setmetatable({},engine)},
-        {object={position=function()error("position unavailable")end},campfire=fire_object},
+        {object={position=function()return position(0) end},campfire=fire_object},
     }
     -- Same counter as GAMMA's actor_effects.use_weapon; the match fx holds it for ~2 s.
     local hidden=0
@@ -540,26 +546,28 @@ local function ground_checks()
         local before=fire_calls
         local first,second,third=bind_campfire.campfire_go_on(matches,rain and fire_object or nil)
         check(first=="unchanged" and second==nil and third==42 and fire_calls==before+1,"preserve match result")
-        check(fire_lit~=rain and clips[#clips]=="uni_anim_in","match attempt even in rain")
+        check(not fire_lit and clips[#clips]=="uni_anim_in","match attempt even in rain")
         actor_effects.use_weapon(0);actor_effects.use_weapon(1)
         check(hidden==-1,"weapon stays hidden after the match fx ends")
         advance(2450);check(clips[#clips]=="uni_anim_b" and not pose.ground_idle() and #pose.action_ids()==0,"one-shot with no menu")
         advance(5400);check(clips[#clips]=="uni_anim_out","native ignition exit")
-        check(hidden==-1,"weapon hidden through the stand-up")
+        check(hidden==-1 and not fire_lit,"weapon and flame stay hidden through the stand-up")
+        bind_campfire.campfire_go_on(matches,fire_object)
+        check(fire_calls==before+1,"repeat use spends no second charge")
         advance(2701);check(not pose.is_posed(),"return to prior mode")
-        check(hidden==0,"weapon restored after ignition")
+        check(hidden==0 and fire_lit~=rain,"restore weapon and ignite only on dry success")
     end
     fire_lit=false
     bind_campfire.campfire_go_on(matches,fire_object)
     check(hidden==-1,"weapon hidden on ignition")
     pose.stop("move")
-    check(hidden==0,"interrupted ignition restores the weapon once")
+    check(hidden==0 and not fire_lit,"interrupted ignition restores the weapon once")
     enter("idle_0_idle_2")
     fire_lit=false
     bind_campfire.campfire_go_on(matches,fire_object)
     check(hidden==-1,"weapon hidden when lighting from an upright pose")
     advance(2450);advance(5400);advance(2750)
-    check(pose.is_posed() and hidden==0,"weapon restored when the upright pose resumes")
+    check(fire_lit and pose.is_posed() and hidden==0,"ignite when the upright pose resumes")
     pose.stop("cancel")
     check(hidden==0,"no double restore")
     actor_effects=nil

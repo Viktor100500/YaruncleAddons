@@ -448,7 +448,10 @@ function stop(reason)
        and s.view_owned and level.get_active_cam() == s.cam_mode then
         restore_view(s.view)
     end
-    if reason == "complete" then reason = s.exit_reason end
+    if reason == "complete" then
+        if s.ignition and s.finished_strike then s.ignition() end
+        reason = s.exit_reason
+    end
     if s.on_end then
         local ok, err = pcall(s.on_end, reason)
         if not ok then log_pose("on_end failed: " .. tostring(err)) end
@@ -469,7 +472,7 @@ start_pose = function(pose_kind, clips, on_end)
     elseif pose_kind ~= "ground" then
         return false
     end
-    local why = refusal(pose_kind == "furniture" and custom and custom.chair)
+    local why = refusal(pose_kind == "furniture")
     if why then tip(why); return false end
 
     local c, reason = read_clips(custom)
@@ -558,6 +561,7 @@ local function advance_change(s, now)
     s.phase,s.stage,s.t0,s.stage_t0,s.next_hb="idle","idle",now,now,now+HEARTBEAT_MS
     if ok then
         s.clips=t.target
+        if t.ignite and not t.leave then t.ignite() end
     else
         log_pose("transition failed at "..clip)
         if not motion_call("play_local",s.clips,"idle") then stop("cancel"); return false end
@@ -825,7 +829,7 @@ local function on_update()
     -- Drop movement left over from approaching the chair, then let the next
     -- movement command interrupt the pose normally.
     if bit.band(level.actor_moving_state(), MANUAL_MASK) ~= 0
-       and not (s.clips.chair and s.phase == "enter" and now - s.t0 < 250)
+       and not (s.kind == "furniture" and s.phase == "enter" and now - s.t0 < 250)
        and not (s.seat_turn and not s.seat_turn.job.start) then return stop("move") end
     local now = time_global()
     if s.seat_turn then
@@ -899,7 +903,10 @@ local function on_update()
                     if not motion_call("play_local",c,"idle") then return stop("cancel") end
                 end
             elseif s.ignition then
-                if age>=c.idle_sec*1000 then return stop("command") end
+                if age>=c.idle_sec*1000 then
+                    s.finished_strike=true
+                    return stop("command")
+                end
             else
                 motion_call("tick_local", c, true)
             end
@@ -913,12 +920,12 @@ end
 
 -- The item script owns weather, FX, charges and flame replication. Only a
 -- local use of matches on an unlit fire can start this one-shot animation.
-local function light_fire(heading)
+local function light_fire(heading, commit)
     if not in_session() or not db.actor then return end
-    if st and st.ignition then stop("cancel") end
+    if st and (st.ignition or st.change) then return end
     if st then
         if not ground_idle() or not st.clips.upright or refusal() then return end
-        st.change={target=st.clips,began=time_global(),index=0,duration=10500,steps={
+        st.change={target=st.clips,began=time_global(),index=0,duration=10500,ignite=commit,steps={
             {clip="uni_anim_in",seconds=73/30},{clip="uni_anim_b",seconds=161/30},
             {clip="uni_anim_out",seconds=81/30}}}
         hold_weapon(st)
@@ -926,7 +933,7 @@ local function light_fire(heading)
     end
     local clips={enter="uni_anim_in",enter_sec=73/30,idle="uni_anim_b",idle_sec=161/30,
                  exit="uni_anim_out",exit_sec=81/30,actions={},focus_height=.63,heading=heading}
-    if start_pose("ground",clips) then st.ignition=true; hold_weapon(st)
+    if start_pose("ground",clips) then st.ignition=commit; hold_weapon(st); return true
     else log_pose("campfire motion unavailable: "..tostring(refusal())) end
 end
 
@@ -957,17 +964,41 @@ local function install_fire_hook()
     local original=m.campfire_go_on
     m.campfire_go_on=function(obj,cf,...)
         local ok,target=pcall(match_attempt,m,obj,cf)
-        local function finish(...)
-            if ok and target then
-                local aimed,heading=pcall(campfire_heading,m,target)
-                local played,err=pcall(light_fire,aimed and heading or nil)
-                if not played then log_pose("campfire motion failed: "..tostring(err)) end
-            elseif not ok then
-                log_pose("campfire check failed: "..tostring(target))
-            end
-            return ...
+        if not ok or not target then return original(obj,cf,...) end
+        if st and (st.ignition or (st.change and st.change.ignite)) then return end
+        local id,binder
+        for k,b in pairs(m.campfires_all or {}) do
+            if rawequal(b.campfire,target) then id,binder=k,b; break end
         end
-        return finish(original(obj,cf,...))
+        if not binder then return original(obj,cf,...) end
+
+        -- GAMMA still rolls rain, starts the match FX and consumes exactly
+        -- one charge now. Defer ONLY a successful turn_on. Never retain
+        -- the consumable game_object (the last match may already be gone).
+        local passed=false
+        local function commit()
+            local live=m.campfires_all[id]
+            if not passed or not rawequal(live,binder) or not rawequal(live.campfire,target)
+               or not db.actor or db.actor:position():distance_to_sqr(live.object:position())>6
+               or target:is_on() then return end
+            passed=false
+            target:turn_on()
+            -- The synchronous xrRazom relay saw no change at match time.
+            -- Host toggles replicate in the engine, clients send this edge.
+            if XrrIsConnected and XrrIsConnected() then XrrWorld():SendInteract(id,0,true) end
+        end
+        local aimed,heading=pcall(campfire_heading,m,target)
+        local played,started=pcall(light_fire,aimed and heading or nil,commit)
+        if not played then log_pose("campfire motion failed: "..tostring(started)) end
+        if not played or not started then
+            -- No instant flame (or spent charge) if movement or another
+            -- action prevents the strike from starting.
+            tip(refusal() or "st_trio_pose_busy")
+            return
+        end
+        local delayed={is_on=function() return target:is_on() end,
+                       turn_on=function() passed=true end}
+        return original(obj,delayed,...)
     end
 end
 
