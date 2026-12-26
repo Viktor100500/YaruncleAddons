@@ -48,8 +48,8 @@ if sys.argv[1:] == ["--patch"] and version == "0.3.1":
     if before.keys() != after.keys() or delta != {"gamedata/scripts/trio_health_ui.script", "gamedata/yaruncle-version.txt"}:
         sys.exit("Unexpected changes for 0.3.0 patch")
     build("YaruncleAddons-Patch-0.3.0-to-0.3.1.zip", {k: Path(k) for k in delta}, after)
-elif sys.argv[1:] == ["--plugin"]:
-    build("YaruncleUpdater-MO2.zip", {"plugins/YaruncleUpdater.py": Path("mo2/YaruncleUpdater.py")}, {})
+elif any(arg.startswith("--") for arg in sys.argv[1:]):
+    sys.exit("Expected asset ZIP paths or --patch")
 else:
     entries = sources("gamedata", "docs/fieldkit")
     expected = {}
