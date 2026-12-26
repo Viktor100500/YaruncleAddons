@@ -4,7 +4,7 @@
 -- Such a peer asks the same stash question directly, resolved by the host.
 local ASK,OFFER,RESULT="trio:interrogate","trio:prisoner","trio:answer"
 local previous,offers,poll=nil,{},{}
-local focus,pressed,handled,handled_until
+local focus,pressed,handled,handled_until,remind
 
 local function enemy(npc,who)
     if not (npc and who and (npc:clsid()==clsid.stalker or npc:clsid()==clsid.script_stalker)
@@ -74,8 +74,13 @@ local function update()
     if not db.actor or db.actor:is_talking() then return end
     local npc=level.get_target_obj()
     if XrrIsConnected() then
+        local now=time_global()
+        -- A modal window can swallow the release. Only clear an actually
+        -- released key, never auto-repeat an interrogation while held.
+        if pressed and now>=handled_until and (key_state(pressed) or 0)==0 then pressed=nil end
         local id=target(npc)
-        if id and focus~=id then
+        if id and (focus~=id or now>=remind) then
+            remind=now+1800
             actor_menu.set_msg(1,game.translate_string("st_trio_interrogate"),2)
         end
         focus=id
@@ -131,7 +136,7 @@ local function reward(id,state,args,sender)
 end
 
 local function reset()
-    previous,focus,pressed,offers,poll,handled,handled_until=nil,nil,nil,{},{},nil,nil
+    previous,focus,pressed,offers,poll,handled,handled_until,remind=nil,nil,nil,{},{},nil,nil,nil
 end
 
 function on_game_start()
@@ -140,6 +145,13 @@ function on_game_start()
     RegisterScriptCallback("actor_on_net_destroy",reset)
     RegisterScriptCallback("actor_on_first_update",reset)
     RegisterScriptCallback("npc_on_update",publish)
+    RegisterScriptCallback("npc_on_net_destroy",function(npc)
+        local id=npc:id()
+        poll[id],offers[id]=nil,nil
+        if previous and previous.id==id then previous=nil end
+        if focus==id then focus=nil end
+        if handled==id then handled=nil end
+    end)
     RegisterScriptCallback("on_before_key_press",ask)
     RegisterScriptCallback("on_before_key_release",function(key,bind,disabled,flags)
         if key==pressed then pressed=nil;flags.ret_value=false end

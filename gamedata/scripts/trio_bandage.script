@@ -41,52 +41,67 @@ local function bandage(to)
     if not send(to,"ask",token) then pending=nil; tip("aid_cancelled") end
 end
 
+-- Only the selected dressing may authorise treatment. Once the patient
+-- confirms success, a replacement from our own stack is also acceptable.
+local function dressing(p)
+    local item=level.object_by_id(p.id)
+    local owner=item and item:parent()
+    if owner and owner:id()==db.actor:id() and item:name()==p.name and item:section()=="bandage" then
+        return item
+    end
+end
+
 local function response(args,sender)
     local kind,token=args:match("^(%a+)|(%d+%-%d+)$")
     if not token or not db.actor then return end
     local to,other,down=peer(nil,sender)
-    if not to or not near(db.actor,other) then return end
+    if not to then return end
     local now=time_global()
     if kind=="ask" then
-        if down then return end
+        if down or not near(db.actor,other) then return send(to,"cancelled",token) end
         if db.actor.bleeding<=0 then return send(to,"dry",token) end
         if grant and now<grant.until_ms then return send(to,"busy",token) end
         grant={to=to,token=token,until_ms=now+4500}
-        send(to,"ready",token)
+        if not send(to,"ready",token) then grant=nil end
     elseif kind=="apply" or kind=="cancel" then
         if not grant or grant.to~=to or grant.token~=token or now>=grant.until_ms then return end
         grant=nil
-        if kind=="cancel" or down or db.actor.bleeding<=0 then return end
+        if kind=="cancel" then return end
+        if down or not near(db.actor,other) then return send(to,"cancelled",token) end
+        if db.actor.bleeding<=0 then return send(to,"dry",token) end
         -- X-Ray's bleeding setter heals wound fractions (1 = full closure),
         -- as in dialogs.medic_magic_potion. Do not revive or change HP.
         db.actor.bleeding=1
-        tip("bandaged")
         send(to,"done",token)
+        tip("bandaged")
     elseif pending and pending.to==to and pending.token==token and now<pending.until_ms then
         local p=pending
-        if p.paid then
-            if kind=="done" then pending=nil; tip("aid_done") end
-            return
+        if kind=="done" and p.applying then
+            -- Distance mattered at application, not while the receipt was
+            -- in flight. Clear the token first so a duplicate cannot charge.
+            pending=nil
+            local item=dressing(p) or db.actor:object("bandage")
+            if item then utils_item.discharge(item,1) end
+            return tip("aid_done")
         end
-        pending=nil
-        if kind=="dry" then return tip("no_bleed") end
-        if kind~="ready" then return tip("aid_cancelled") end
-        local item=level.object_by_id(p.id)
-        local owner=item and item:parent()
-        if XrrPlayers():IsLocalWounded() or not owner or owner:id()~=db.actor:id()
-           or item:name()~=p.name or item:section()~="bandage" then
+        if kind=="dry" or kind=="cancelled" or (kind=="busy" and not p.applying) then
+            pending=nil
+            return tip(kind=="dry" and "no_bleed" or "aid_cancelled")
+        end
+        if kind~="ready" or p.applying then return end
+        if XrrPlayers():IsLocalWounded() or not near(db.actor,other) or not dressing(p) then
+            pending=nil
             send(to,"cancel",token)
             return tip("aid_cancelled")
         end
-        if not send(to,"apply",token) then return tip("aid_cancelled") end
-        p.paid=true
-        pending=p
-        utils_item.discharge(item,1)
+        p.applying=true
+        p.until_ms=now+4500
+        if not send(to,"apply",token) then pending=nil;tip("aid_cancelled") end
     end
 end
 
 function interact()
-    if not XrrSessionActive or not (key_state(DIK_keys.DIK_LSHIFT)~=0 or key_state(DIK_keys.DIK_RSHIFT)~=0) then return false end
+    if not XrrSessionActive or not ((key_state(DIK_keys.DIK_LSHIFT) or 0)~=0 or (key_state(DIK_keys.DIK_RSHIFT) or 0)~=0) then return false end
     local obj=level.get_target_obj()
     if not obj or db.actor:position():distance_to_sqr(obj:position())>radius2 then return false end
     local to=peer(obj:id())
@@ -101,9 +116,8 @@ end
 
 local function update()
     if pending and time_global()>=pending.until_ms then
-        local paid=pending.paid
         pending=nil
-        if not paid and db.actor then tip("aid_cancelled") end
+        if db.actor then tip("aid_cancelled") end
     end
     if grant and time_global()>=grant.until_ms then grant=nil end
 end

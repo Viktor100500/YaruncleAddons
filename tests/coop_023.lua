@@ -201,9 +201,13 @@ do
         now=now+350;w:emit("on_key_press",35)
         ok(#queue==1 and not w.trio_health.GUI,"Shift+H chooses the player")
         step();local ready=step()
-        ok(w.stock==0 and #queue==1,"one charge committed for the grant")
+        ok(w.stock==1 and #queue==1,"reserve until the patient confirms")
         ready.fn(unpack(ready.args))
-        local apply=step();step()
+        local apply=step()
+        local done=step()
+        ok(w.stock==0,"one charge for the confirmed dressing")
+        done.fn(unpack(done.args))
+        ok(w.stock==0 and #queue==0,"duplicate receipt does not charge twice")
         ok(w:last()=="st_trio_aid_done" and v:last()=="st_trio_bandaged","both get receipts")
         ok(v.me.bleeding==1 and v.me.health==.10 and v.down,"only the bleeding setter changes")
         v.me.bleeding=.04
@@ -229,6 +233,26 @@ do
         w.trio_bandage.interact()
         ok(w:last()=="st_trio_need_bandage","no free treatment")
     end
+    a:supply();a.target=b.me;a.shift=42;b.me.x=1;b.me.bleeding=.05
+    a.trio_bandage.interact();step();step()
+    b.me.bleeding=0
+    drain()
+    ok(a.stock==1 and a:last()=="st_trio_no_bleed","bleeding stopped in transit")
+    b.me.bleeding=.01
+    a.trio_bandage.interact();step();step()
+    b.me.x=4;drain()
+    ok(a.stock==1 and b.me.bleeding==.01 and a:last()=="st_trio_aid_cancelled","walked out before application")
+    b.me.x=1
+    a.trio_bandage.interact();step();step();step()
+    b.me.x=4;drain()
+    ok(a.stock==0 and b.me.bleeding==1 and a:last()=="st_trio_aid_done","walked off after aid")
+    b.me.x=1;b.me.bleeding=.05
+    a:supply();a.trio_bandage.interact();step();step()
+    local late=table.remove(queue,1)
+    now=now+4600
+    a:emit("actor_on_update");b:emit("actor_on_update")
+    late.fn(unpack(late.args))
+    ok(a.stock==1 and #queue==0 and b.me.bleeding==.05,"expired treatment keeps the dressing")
     a:supply();a.drop=true;a.trio_bandage.interact()
     ok(a:last()=="st_trio_aid_cancelled" and a.stock==1,"refused transport")
 end
@@ -312,7 +336,20 @@ do
     ok(a.caches==1 and not b.caches and b:last()=="st_trio_coords","one host-assigned cache")
     a.intents["trio:interrogate"](91,1,"","202");drain()
     ok(a.caches==1 and b:last()=="st_trio_already_asked","no second roll")
-    npc.vars={};a.roll=5;attempt()
+    npc.vars={};a.roll=5
+    now=now+1750
+    a:emit("npc_on_update",npc);drain()
+    b:emit("npc_on_net_destroy",npc)
+    local stale={ret_value=true}
+    b:emit("on_before_key_press",33,40,false,stale)
+    ok(stale.ret_value and #queue==0,"discard offers on NPC despawn")
+    now=now+1750
+    a:emit("npc_on_update",npc);drain()
+    b:emit("on_before_key_press",33,40,false,stale)
+    ok(not stale.ret_value and #queue==1,"fresh offer after despawn")
+    -- Simulate losing the release when another window takes over.
+    drain()
+    npc.vars={};attempt()
     ok(a.caches==1 and b:last()=="st_trio_silent" and npc.vars.victim_surrender,"failed roll also final")
     npc.vars={};a.roll=1;a.empty=true;attempt()
     ok(a.caches==1 and b:last()=="st_trio_silent","no false coordinates if no caches")

@@ -318,6 +318,19 @@ local function add_pose(menu,model)
     return pose_click or result
    end
   end
+  -- Keep Lie usable even when the aim drifts or the bed moves while
+  -- choosing. Native HF operations act on the current crosshair object,
+  -- so check that object only for those operations at their own click.
+  local click=menu.OnButtonClick
+  if click then
+   menu.OnButtonClick=function(self,index,...)
+    local target=self.trio_furniture_target
+    local option=self.option_data[index]
+    if target and target.bed and option and option.callback_id~="trio_furniture_pose"
+     and not menu_target(self) then return self:Close() end
+    return click(self,index,...)
+   end
+  end
   menu:RegisterCallback("trio_furniture_pose",function()
    if trio_actions_hud and trio_actions_hud.claim_pose_click then trio_actions_hud.claim_pose_click() end
    local clicked=menu.trio_furniture_target
@@ -537,8 +550,8 @@ function on_game_start()
  if RegisterScriptCallback then
   RegisterScriptCallback("actor_on_update",function()
    local menu=placeable_furniture.RadialGUI
-   if menu and menu.trio_furniture_target and menu.IsShown and menu:IsShown()
-    and not menu_target(menu) then
+   if menu and menu.trio_furniture_target and not menu.trio_furniture_target.bed
+    and menu.IsShown and menu:IsShown() and not menu_target(menu) then
     menu.trio_furniture_target=nil
     for i=#menu.option_data,1,-1 do
      local id=menu.option_data[i].callback_id

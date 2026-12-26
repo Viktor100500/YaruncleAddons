@@ -209,8 +209,10 @@ target=bag;hf.open_interact_gui(hf.get_wrapper_at_crosshair())
 assert(#menu.option_data==2 and menu.hovered_option_i==1 and menu.title.text=='st_sleep')
 menu:OnButtonHover(2);assert(menu.title.text=='st_trio_furniture_lie')
 target=other;tick(1)
-assert(not menu:IsShown() and menu.trio_furniture_target==nil and #menu.option_data==0)
-print('PASS actual HF/MCM/physics/arm: short sleep once, hold menu only, bag <-> bench hover/title/icon, stale target close')
+assert(menu:IsShown() and menu.trio_furniture_target.bed)
+assert(menu:OnKeyboard(E.DIK_keys.MOUSE_1,E.ui_events.WINDOW_KEY_PRESSED))
+assert(posed==2 and claims==2 and not menu:IsShown())
+print('PASS actual HF/MCM/physics/arm: short sleep once, hold menu only, bag <-> bench, Lie still works after losing target')
 -- Actual HF five-option menu survives losing its sixth furniture option.
 local chair=obj(18,'placeable_chair');local hf_other=obj(19,'placeable_lamp')
 local function hf_wrapper(o)
@@ -229,7 +231,25 @@ hf.open_interact_gui(ow)
 assert(hf.RadialGUI==stock and #stock.options==5 and #stock.option_data==5)
 for _,id in ipairs({'opt_use','opt_pickup','opt_freeze','opt_upgrade','opt_connections'})do assert(stock:GetOption(id))end
 stock:Update();stock:Close()
-print('PASS actual HF/arm: chair sixth option -> lost target -> ordinary HF reuse/Update, five stock actions preserved')
+local bed=obj(20,'placeable_bed_2')
+local bw=hf_wrapper(bed)
+target=bed;hf.open_interact_gui(bw)
+assert(stock:IsShown() and #stock.options==6)
+target=hf_other
+bed.position=function()error("Lie re-read the prop")end
+tick(1)
+stock:OnButtonHover(6)
+assert(stock:OnKeyboard(E.DIK_keys.MOUSE_1,E.ui_events.WINDOW_KEY_PRESSED))
+assert(posed==3 and claims==3 and not stock:IsShown())
+bed.position=function()return v()end
+target=bed;hf.open_interact_gui(bw)
+target=hf_other;tick(1)
+local pickup=hf.pickup_obj
+hf.pickup_obj=function()error("must not pick up another prop")end
+stock:OnButtonClick(2)
+hf.pickup_obj=pickup
+assert(not stock:IsShown() and posed==3)
+print('PASS actual HF/arm: Lie with lost bed, native actions still guard against picking up an unrelated object')
 -- First click cannot pack an unknown or occupied bag until authority grants it.
 assert(item.use_compression_bag(compression,1.5));assert(acquired==1 and pack_count==0)
 tick(1);assert(pack_count==0)
