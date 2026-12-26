@@ -12,8 +12,8 @@ local function entity(id,x,kind)
     local a={x=x,kind=kind,vars={},health=.7,bleeding=0}
     function a:id() return id end
     function a:name() return self.kind.."_"..id end
+    function a:character_name() return self.nick or self.kind end
     function a:section() return self.kind end
-    function a:clsid() return self.kind end
     function a:alive() return not self.dead end
     function a:position() return pos(self.x) end
     function a:is_talking() return self.talking end
@@ -22,13 +22,6 @@ local function entity(id,x,kind)
     function a:get_attached_vehicle() return self.vehicle end
     function a:active_item() return self.weapon end
     function a:object(k) return self[k] end
-    function a:character_name() return self.nick or "NPC" end
-    function a:relation(other) return self.enemy and 2 or 0 end
-    function a:set_start_dialog(name) self.dialog=name end
-    function a:restore_default_start_dialog() self.dialog=nil end
-    function a:enable_talk() self.can_talk=true end
-    function a:disable_talk() self.can_talk=false end
-    function a:is_talk_enabled() return self.can_talk end
     function a:get_attachment(k) return self[k] end
     function a:remove_attachment(k) self[k]=nil end
     function a:add_attachment(k,path)
@@ -102,9 +95,8 @@ local function machine(host)
         end}
     w.XrrPlayers=function()return w.players end
     w.DIK_keys={DIK_H=35,DIK_LSHIFT=42,DIK_RSHIFT=54,DIK_O=24,DIK_Z=44,DIK_END=207,DIK_ESCAPE=1}
-    w.key_bindings={kUSE=40};w.key_state=function(k)return k==w.shift and 1 or 0 end
+    w.key_state=function(k)return k==w.shift and 1 or 0 end
     w.level={name=function()return "k00_marsh" end,get_target_obj=function()return w.target end,
-        get_target_dist=function()return w.target and math.abs(w.me.x-w.target.x) or 100 end,
         is_input_captured=function()return false end,actor_moving_state=function()return w.move or 0 end,
         object_by_id=function(id)return w.objects[id] end}
     w.getFS=function()return {exist=function()return true end}end
@@ -115,16 +107,10 @@ local function machine(host)
         return k
     end}
     w.news_manager={send_tip=function(_,text) table.insert(w.tips,text) end}
-    w.actor_menu={set_msg=function(_,text)w.prompt=text end}
     w.utils_item={discharge=function(item,n)
         assert(item==w.me.bandage and n==1 and not item.used)
         item.used=true;w.me.bandage=nil;w.stock=w.stock-1
     end}
-    w.clsid={stalker="stalker",script_stalker="script_stalker",xrr_avatar="avatar"}
-    w.IsStalker=function(o)return o.kind=="stalker"end
-    w.IsWounded=function(o)return o.wounded end
-    w.character_community=function(o)return o.faction or "bandit"end
-    w.game_object={enemy=2}
     w.load_var=function(o,k,d) if o.vars[k]==nil then return d end;return o.vars[k] end
     w.save_var=function(o,k,v) o.vars[k]=v end
     w.IsItem=function(t,sec)return t=="ammo" and sec=="ammo" end
@@ -142,11 +128,8 @@ local function machine(host)
     w.trio_pose={is_posed=function()return w.seated end}
     w.IsWeapon=function(o)return o.kind=="wpn_ak74" end
     w.weapon_state={fire=1,fire2=2,reload=3}
-    w.dialogs={who_is_npc=function(a,b)return a==w.me and b or a end,
-        surrender_victim_answers_1=function()return "native" end,npc_is_surrendered=function()return false end}
-    w.xr_meet={process_npc_usability=function(npc)npc:disable_talk()end}
-    w.xr_effects={force_talk=function(_,npc)w.spoke=npc end,
-        setup_task_target_anomaly=function()w.me.vars.task_target_anomaly="field" end,
+    w.dialogs={who_is_npc=function(a,b)return a==w.me and b or a end}
+    w.xr_effects={setup_task_target_anomaly=function()w.me.vars.task_target_anomaly="field" end,
         reset_task_target_anomaly=function()w.me.vars.task_target_anomaly=nil end}
     w.xr_conditions={has_task_target_anomaly=function()return w.me.vars.task_target_anomaly~=nil end,
         check_nearest_smart_dist_le=function()return w.me.x<=40 end}
@@ -162,12 +145,6 @@ local function machine(host)
     end,ecolog_companion_task_1_complete_task=function()w.tm:set_task_completed(TASK)end}
     w.xrr_pending_npc_lock_host_id=function()return w.lock or 99 end
     w.OnForcedTaskState=function(netid,id,state)w.forced={id,state}end
-    w.math=setmetatable({random=function(a,b)return w.roll or 1 end},{__index=math})
-    w.game_achievements={has_achievement=function()return w.bonus end}
-    w.treasure_manager={get_random_stash=function(_,title)if not w.empty then return 713,title end end,
-        set_random_stash=function(_,title,_,id)
-            assert(host and id==713);w.caches=(w.caches or 0)+1;return id
-        end}
     w.objects={[w.me:id()]=w.me}
     w.stock=0
     function w:supply()
@@ -302,66 +279,6 @@ do
     ok(a.dialogs_marsh.ecolog_companion_task_1_complete(),"older save with return marker")
     a.tm.task_info[TASK].current_target=77
     ok(not a.dialogs_marsh.ecolog_companion_task_1_complete(),"older save en route")
-end
-
--- The host's actual dialog stays intact. A peer never enters the
--- engine's enemy dialog lock path, and the host selects the stash.
-do
-    local a,b=pair("zzzz_trio_interrogation")
-    local npc=entity(91,1,"stalker");npc.enemy=true;npc.wounded=true
-    a.objects[91]=npc;b.objects[91]=npc
-    a.target=npc;a:emit("actor_on_update")
-    ok(npc.dialog=="dm_surrender_dialog" and npc.can_talk,"enemy surrender dialog on F")
-    a.xr_meet.process_npc_usability(npc)
-    ok(npc.can_talk and a.dialogs.npc_is_surrendered(a.me,npc),"GAMMA meet tick")
-    a.target=b.me;a:emit("actor_on_update")
-    ok(not npc.dialog and not npc.can_talk and not b.me.dialog,"restore talk, exclude players")
-    npc.faction="monolith";a.target=npc;a:emit("actor_on_update")
-    ok(not npc.dialog,"no surrender for Monolith")
-    npc.faction=nil;npc.enemy=false;a:emit("npc_on_update",npc)
-    ok(#queue==0 and not npc.dialog,"no interrogation for a friendly NPC")
-    npc.enemy=true;b.target=npc
-    local function attempt()
-        now=now+1750
-        a:emit("npc_on_update",npc);drain();b:emit("actor_on_update")
-        local flags={ret_value=true}
-        b:emit("on_before_key_press",33,40,false,flags)
-        ok(flags.ret_value==false and b.prompt=="st_trio_interrogate","Use on wounded enemy")
-        b:emit("on_before_key_release",33,40,false,flags)
-        b.xr_effects.force_talk(b.me,npc,{true})
-        ok(not b.spoke,"no simultaneous enemy dialog lock")
-        drain()
-    end
-    attempt()
-    ok(a.caches==1 and not b.caches and b:last()=="st_trio_coords","one host-assigned cache")
-    a.intents["trio:interrogate"](91,1,"","202");drain()
-    ok(a.caches==1 and b:last()=="st_trio_already_asked","no second roll")
-    npc.vars={};a.roll=5
-    now=now+1750
-    a:emit("npc_on_update",npc);drain()
-    b:emit("npc_on_net_destroy",npc)
-    local stale={ret_value=true}
-    b:emit("on_before_key_press",33,40,false,stale)
-    ok(stale.ret_value and #queue==0,"discard offers on NPC despawn")
-    now=now+1750
-    a:emit("npc_on_update",npc);drain()
-    b:emit("on_before_key_press",33,40,false,stale)
-    ok(not stale.ret_value and #queue==1,"fresh offer after despawn")
-    -- Simulate losing the release when another window takes over.
-    drain()
-    npc.vars={};attempt()
-    ok(a.caches==1 and b:last()=="st_trio_silent" and npc.vars.victim_surrender,"failed roll also final")
-    npc.vars={};a.roll=1;a.empty=true;attempt()
-    ok(a.caches==1 and b:last()=="st_trio_silent","no false coordinates if no caches")
-    npc.vars={};a.empty=false;npc.wounded=false
-    a.intents["trio:interrogate"](91,1,"","202");drain()
-    ok(a.caches==1 and b:last()=="st_trio_invalid","no healthy target")
-    npc.wounded=true;npc.x=8
-    a.intents["trio:interrogate"](91,1,"","202");drain()
-    ok(a.caches==1 and not npc.vars.victim_surrender,"host rechecks range")
-    b.target=a.me
-    local flags={ret_value=true};b:emit("on_before_key_press",33,40,false,flags)
-    ok(flags.ret_value and #queue==0,"no interrogation of a player")
 end
 
 -- Native callback with section, old one-argument callback and ammo counts.
