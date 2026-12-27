@@ -1,10 +1,16 @@
-# YaruncleAddons 0.3.2
+# YaruncleAddons 0.3.3
+
+[Патч 0.3.2 → 0.3.3](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.3/YaruncleAddons-Patch-0.3.2-to-0.3.3.zip) · [Изменения и установка](docs/changes/0.3.3.md)
+
+Для xrRazom 1.6 установите полную 0.3.2, затем патч 0.3.3 через **«Объединить»**. Отключите отдельный YA Compatibility xrRazom 1.6.
+
+## Базовая версия 0.3.2
 
 **Поддерживается только S.T.A.L.K.E.R. GAMMA 0.9.5.1 (0951).**
 
 Неофициальное дополнение для GAMMA и xrRazom. В сборку вошли обновлённые модели военной банданы, анимация автоинъектора и исправления интерфейса верстака, подсказок и взаимодействия с мебелью.
 
-**[Скачать полный мод](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.2/YaruncleAddons-0.3.2.zip)** · [Что нового в 0.3.2](docs/changes/0.3.2.md) · [Изменения с 0.2.1 до 0.3.0](docs/changes/0.3.0.md)
+**[Скачать полный мод 0.3.2](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.2/YaruncleAddons-0.3.2.zip)** · [Что нового в 0.3.2](docs/changes/0.3.2.md) · [Изменения с 0.2.1 до 0.3.0](docs/changes/0.3.0.md)
 
 ## Установка и обновление
 
@@ -47,7 +53,7 @@
 
 При обновлении сохраняются прежние значения `trio_voice/voice` и `trio_pose/keybind` в `axr_options.ltx`. Переносить их вручную не нужно.
 
-## Сборка из исходников
+## Сборка версии 0.3.2 из исходников (ветка release/0.3.2)
 
 В Git хранятся скрипты, конфиги, [описание ресурсов Field Kit](docs/fieldkit/CREDITS.md), [список вариантов](docs/fieldkit/SECTIONS.tsv) и [контрольные суммы крупных файлов](tools/assets-032.sha256). Модели, анимации и текстуры для сборки берутся из полного ZIP выпуска на GitHub. Архив Source code не подходит для установки в MO2.
 

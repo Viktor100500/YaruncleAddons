@@ -78,6 +78,8 @@ end
 local function install()
     local ui=ui_inventory and ui_inventory.UIInventory
     if installed or not (ui and ui.xrr_Action_SendTo and _G.OnPeerGiftReceived) then return end
+    -- xrRazom 1.6 waits for the stack picker and groups confirmed deliveries.
+    if ui.xrr_ItemsConfirm then return end
     installed=true
     original_tip=_G.OnPeerGiftReceived
     _G.OnPeerGiftReceived=confirmed
