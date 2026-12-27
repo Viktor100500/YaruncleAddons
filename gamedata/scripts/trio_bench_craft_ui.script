@@ -121,6 +121,13 @@ function init(w)
     local xml=CScriptXmlInit(); xml:ParseFile("trio_bench_craft.xml")
     local s={xml=xml,hit={},component={},conditions={}}; w._bench_ui=s
     s.preview=xml:InitTextWnd("preview",w)
+    -- Keep the wrapped toolkit label in the right column, clear of the
+    -- recipe connector at x=628 and directly above the toolkit slot.
+    if w.itm_name_t and w.itm_b_t then
+        local box=w.itm_b_t:GetWndPos()
+        w.itm_name_t:SetWndPos(vector2():set(635,box.y-81))
+        w.itm_name_t:SetWndSize(vector2():set(126,66))
+    end
     for n=1,4 do
         local b=xml:Init3tButton("hit",w); s.hit[n]=b
         b:SetWndPos(w.itm_b[n]:GetWndPos())

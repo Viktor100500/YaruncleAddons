@@ -79,10 +79,10 @@ dofile("gamedata/scripts/trio_furniture_pose.script")
 on_game_start()
 local update = handlers.actor_on_update
 local function begin()
-    assert(request({}, "chair"))
+    assert(request({section=function() return "placeable_chair" end}, "chair"))
     update()
 end
-check("stage 07 alone cannot substitute a ground pose", not request({}, "chair") and not held)
+check("stage 07 alone cannot substitute a ground pose", not request({section=function() return "placeable_chair" end}, "chair") and not held)
 trio_pose.kind = function() return pose end
 trio_pose.ground_idle = function() return pose == "ground" end
 granted = nil
@@ -130,7 +130,7 @@ valid, displacement = true, 0
 begin()
 wounded = true
 trio_pose.stop("wounded")
-check("wounded player is released without relocation", not held and exits == 3 and not request({}, "chair"))
+check("wounded player is released without relocation", not held and exits == 3 and not request({section=function() return "placeable_chair" end}, "chair"))
 wounded = false
 begin()
 granted = false

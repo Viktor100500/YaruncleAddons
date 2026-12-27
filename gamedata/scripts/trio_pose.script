@@ -84,6 +84,10 @@ local function furniture_clips(src)
             c[phase], c[phase .. "_sec"] = name, sec
         end
     end
+    if c.chair and src.anchor then
+        c.anchor={x=src.anchor.x,y=src.anchor.y,z=src.anchor.z}
+        c.bank=src.bank
+    end
     if src.heading ~= nil then
         if type(src.heading) ~= "number" or src.heading ~= src.heading or math.abs(src.heading) == math.huge then return nil end
         c.heading = src.heading
@@ -180,7 +184,14 @@ local function update_orbit(s, now)
         seat=seat+((t.target.focus_height or .5)-seat)*f
         forward=forward+((t.target.forward or 0)-forward)*f
     end
-    local focus = s.action_focus and vector():set(s.action_focus.x,s.action_focus.y,s.action_focus.z) or db.actor:position()
+    local fixed=s.clips.anchor or s.action_focus
+    local focus = fixed and vector():set(fixed.x,fixed.y,fixed.z) or db.actor:position()
+    if s.clips.anchor then
+        -- Centre the orbit on the seat instead of the physics capsule.
+        local back=.68-.50*standing
+        focus.x=focus.x-math.sin(s.clips.heading)*back
+        focus.z=focus.z-math.cos(s.clips.heading)*back
+    end
     if forward~=0 then
         focus:add(vector():setHP(s.view.h,0):mul(forward*(1-standing)))
     end
@@ -671,12 +682,12 @@ function actions_ready()
 end
 
 function play_action(id)
-    if not action_idle() or refusal() or other_ui() then return false end
+    if not action_idle() or refusal(st.clips.chair) or other_ui() then return false end
     local allowed = false
     for _, candidate in ipairs(action_ids()) do if candidate == id then allowed = true; break end end
     if not allowed then return false end
     local variants = st.clips.action_variants
-    local spec, why = trio_actions_motion.choose(id, nil, variants and variants[id])
+    local spec, why = trio_actions_motion.choose(id, nil, variants and variants[id],st.clips.bank)
     if not spec then return false end
     if st.kind=="furniture" then
         local yaw=trio_furniture_pose.action_yaw()

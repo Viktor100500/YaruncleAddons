@@ -160,7 +160,10 @@ local function block(self,name,ccname,y,gap)
     end
     local x=ccname=='part' and self.desc:GetWndPos().x or w:GetWndPos().x
     if caption and caption:IsShown() then
-        if ccname=='part' then caption:SetTextAlignment(0) end
+        if ccname=='recipes' then
+            caption:SetTextAlignment(2)
+            caption:SetWndSize(point(self.frame:GetWidth()-2*x,caption:GetHeight()))
+        elseif ccname=='part' then caption:SetTextAlignment(0) end
         caption:AdjustHeightToText()
         caption:SetWndPos(point(x,y))
         y=y+caption:GetHeight()+4

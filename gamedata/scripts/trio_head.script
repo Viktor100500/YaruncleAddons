@@ -214,6 +214,8 @@ end
 local function is_original(suit,helmet,shown)
     -- Matching equipment always restores the complete original, including its face.
     -- The MCM choice remains stored and resumes for other combinations.
+    -- Keep the complete stock soldier in Auto. An explicit face uses its own fitted bandana.
+    if helmet and helmet.id=="bandana" and shown~=OWN and suit.bandana_fits then return false end
     if helmet then return suit.worn==helmet.id or (suit.originals or {})[helmet.id]==true end
     return suit.native==true and shown==OWN
 end
@@ -242,7 +244,7 @@ local function visible_parts(suit,helmet,face_id)
     local empty=not id and own and (suit.empty_parts or 0)>0
     local replace_own=empty and suit.empty_replace_own
     local bandanaface
-    if id=='bandana' then
+    if id=='bandana' and not (own and suit.bandana_full) then
         for _,alt in ipairs(suit.bandanafaces or {}) do
             if alt.id==face_id then bandanaface=alt break end
         end
@@ -265,9 +267,11 @@ local function visible_parts(suit,helmet,face_id)
     add(suit.own[2],neck and not replace_own)
     add(suit.own[3],own and bare and not bandanaface and not replace_own)
     add(suit.own[4],neck and bare and not replace_own)
+    local fit=id=="bandana" and suit.bandana_fits and suit.bandana_fits[face_id]
     local shape=own and catalog.shapes+1 or 0
     for _,head in ipairs(catalog.heads) do
         local visible=head.id==id or (head.id==face_id and not bandanaface)
+        if fit and head.id=="bandana" then visible=false end
         if head.id==face_id then shape=head.shape end
         local first=at
         add(head.front,visible)
@@ -311,6 +315,9 @@ local function visible_parts(suit,helmet,face_id)
     end
     -- Dedicated empty OWN additions are appended after all existing children.
     add(suit.empty_parts or 0,empty)
+    -- Extra bandanas follow the original children. All existing IDs stay fixed.
+    at=at+(suit.bandana_extra or 0)
+    if fit then shown[fit]=true end
     if at==suit.parts then return shown end
 end
 

@@ -1,8 +1,8 @@
 -- Model axes are local to HF (metres). The chair faces +X. Keep the physical
--- actor in front of its solid seat, with the NPC's pelvis 0.569 m behind it.
+-- actor in front of its solid seat, with the NPC's pelvis 0.749 m behind it.
 models = {
  placeable_chair = {
-  kind = "chair", offset = {x=0.39, y=0.01, z=-0.016}, yaw = math.pi/2,
+  kind = "chair", offset = {x=0.57, y=0.01, z=-0.016}, yaw = math.pi/2,
   icon = "ui_efp_prop_chair"
  },
  placeable_bed_1 = {
@@ -11,19 +11,25 @@ models = {
  },
  -- prop_couch_1 faces +X. Cushion top .34 m, centre x=.16.
  placeable_couch1 = {
-  kind = "chair", offset = {x=.729, y=-.10, z=0}, yaw = math.pi/2,
+  kind = "chair", offset = {x=.909, y=.01, z=0}, yaw = math.pi/2,
   icon = "ui_efp_prop_sofa1"
  },
  placeable_fchair = {
-  kind = "chair", offset = {x=0.001, y=-0.02, z=-0.57}, yaw = math.pi,
+  kind = "chair", offset = {x=0.001, y=0.01, z=-0.75}, yaw = math.pi,
   icon = "ui_decor_fchair"
  },
+ -- The bowl faces -X. Rim y=.638, centre x=-.15. Keep the
+ -- physics capsule beyond the front lip and lift only the skeleton.
+ placeable_toilet = {
+  kind = "chair", offset = {x=-.899, y=.01, z=-.004}, yaw = -math.pi/2,
+  icon = "ui_decor_toilet"
+ },
  placeable_stool = {
-  kind = "chair", offset = {x=0.569, y=0.01, z=-0.02}, yaw = math.pi/2,
+  kind = "chair", offset = {x=0.749, y=0.01, z=-0.02}, yaw = math.pi/2,
   icon = "ui_decor_stool"
  },
  child_bench = {
-  kind = "chair", offset = {x=0, y=0.02, z=0.569}, yaw = 0, native = true, world = true,
+  kind = "chair", offset = {x=0, y=0.02, z=0.749}, yaw = 0, native = true, world = true,
   icon = "ui_efp_prop_chair"
  },
  placeable_bed_2 = {
@@ -185,10 +191,10 @@ function leave(p)
  p.placed = false
  return true
 end
--- The smart-cover idle has root Z=-.500. The paired NPC chair actions
--- have root Z=0. Compensate along the seat's forward axis, keeping both
--- feet, the pelvis and the camera at the same height throughout.
-local action_seats = {placeable_chair=true, placeable_stool=true, placeable_couch1=true, child_bench=true}
+-- The local bank aligns the whole body and every action to one fixed root.
+local function action_seat(section)
+ return models[section] and models[section].kind=="chair"
+end
 local function anchor(m,back)
  return {x=m.offset.x-back*math.sin(m.yaw), y=m.offset.y,
          z=m.offset.z-back*math.cos(m.yaw)}
@@ -201,20 +207,19 @@ function seated_at(obj,actor)
  local pos,h=obj:position(),obj:angle().x
  local root=actor:position()
  if distance(root,pos)>1.2 then return false end
- if distance(root,transform(pos,h,m.offset))>.24
-  and (not action_seats[obj:section()] or distance(root,transform(pos,h,anchor(m,.5)))>.24) then return false end
+ if distance(root,transform(pos,h,m.offset))>.24 then return false end
  local hip=actor:bone_position("bip01_pelvis")
  if not hip then return false end
- local centre=transform(pos,h,anchor(m,.569))
- return math.abs(hip.y-centre.y-.619)<.22 and (hip.x-centre.x)^2+(hip.z-centre.z)^2<.28^2
+ local centre=transform(pos,h,anchor(m,.749))
+ local height=obj:section()=="placeable_toilet" and .769 or obj:section()=="placeable_couch1" and .519 or .619
+ return math.abs(hip.y-centre.y-height)<.22 and (hip.x-centre.x)^2+(hip.z-centre.z)^2<.28^2
 end
 function action_yaw(p)
- if p and action_seats[p.section] then return p.yaw end
+ if p and action_seat(p.section) then return p.yaw end
 end
 function action_plan(p)
- if not p or not action_seats[p.section] or not p.placed or p.action_target or not valid(p) then return end
- local q=transform(p.position,p.angle.x,anchor(models[p.section],.5))
- return {target=vec(q),actor=p.actor}
+ if not p or not action_seat(p.section) or not p.placed or p.action_target or not valid(p) then return end
+ return {target=p.target,actor=p.actor}
 end
 function action_valid(p,a)
  return a and rawequal(db.actor,a.actor) and valid(p)
@@ -222,7 +227,6 @@ end
 function action_place(p,a)
  if not action_valid(p,a) or p.action_target then return false end
  p.action_target=a.target
- db.actor:set_actor_position(a.target,true,false)
  return true
 end
 function action_leave(p,a)
@@ -230,7 +234,6 @@ function action_leave(p,a)
   or XrrPlayers():IsLocalWounded() or db.actor:get_attached_vehicle()
   -- jump or sprint only: a shake can raise fall/landing flags on a seated actor
   or bit.band(level.actor_moving_state(),0x1080)~=0 then return false end
- db.actor:set_actor_position(p.target,true,false)
  p.action_target=nil
  return true
 end

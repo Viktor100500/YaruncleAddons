@@ -155,7 +155,7 @@ local function setup(kind)
 end
 local function near(a,b)return a:distance_to(b)<.001 end
 local function complete(id)
- local prefix='animpoint_sit_normal_'..families[id]..'_'
+ local prefix=(section=='placeable_couch1' and 'ya_sofa_' or section=='placeable_toilet' and 'ya_wc_' or 'ya_seat_')..families[id]..'_'
  local main=id=='guitar' and 'idle_1' or 'idle_rnd_2'
  for i,suffix in ipairs({'in_1','in_2',main,'out_1','out_2'})do
   check(local_clip==prefix..suffix and sends[#sends]==local_clip,'NPC clip on both sides '..id..' '..suffix)
@@ -172,7 +172,7 @@ for _,use_custom in ipairs({false,true})do
 camera_mode(use_custom)
 for _,angle in ipairs({0,.7,-1.3})do
 rotation=angle
-for _,kind in ipairs({'placeable_chair','placeable_stool','child_bench'})do
+for _,kind in ipairs({'placeable_chair','placeable_stool','child_bench','placeable_fchair','placeable_couch1','placeable_toilet'})do
  setup(kind)
  -- Simulate a view change after seating. Free-look must leave body independent.
  tick();camera_h[cam]=custom and .62 or -.2;tick()
@@ -193,9 +193,8 @@ for _,kind in ipairs({'placeable_chair','placeable_stool','child_bench'})do
    if e.k=='move' and not first_move then first_move=i;check(math.abs(e.h-expected)<.001,'body aligned before first move')end
    if e.k=='clip:action' then first_clip=i;check(math.abs(e.h-expected)<.001,'body aligned before clip')end
   end
-  check(first_move and first_clip and first_move<first_clip,'move before skeletal action')
-  check(near(pos,V(normal.x-.5*math.sin(expected),normal.y,normal.z-.5*math.cos(expected))),
-        'half-metre root compensation at unchanged elevation')
+  check(not first_move and first_clip and moves==transform_calls,'no teleport for skeletal action')
+  check(near(pos,normal),'unchanged physical position during action')
   check(trio_pose.phase()=='action','action phase')
   check(sends[#sends]==local_clip,'same local/peer clip')
   check(held,'reservation during action')
@@ -204,7 +203,7 @@ for _,kind in ipairs({'placeable_chair','placeable_stool','child_bench'})do
   trace={}
   complete(id)
   check(trio_pose.phase()=='idle' and near(pos,normal),'normal root restored '..id)
-  check(math.abs(heading-normal_heading)<.001,'normal yaw restored')
+  check(math.abs(math.atan2(math.sin(heading-normal_heading),math.cos(heading-normal_heading)))<.001,'normal yaw restored')
   check(math.abs((custom and orbit_h or camera_h[cam])-view_h)<.001,'latest user yaw preserved after return')
   check(math.abs((custom and orbit_p or camera_p[cam])-view_p)<.001,'latest user pitch preserved after return')
   for _,e in ipairs(trace)do if e.k=='move' then check(math.abs(e.h-normal_heading)<.001,'reverse body alignment before movement')end end
@@ -221,14 +220,18 @@ for _,kind in ipairs({'placeable_chair','placeable_stool','child_bench'})do
  blocked=false;support_lost=false
  trace={};reject=true;check(trio_pose.play_action('bread'),'clip rejection preparation');settle();settle();check(near(pos,normal),'clip failure rollback');no_announcement('local clip refusal');reject=false
  throw_send=true;check(trio_pose.play_action('bread'),'send rejection preparation');settle();settle();check(near(pos,normal),'send failure rollback');throw_send=false
- trace={};check(trio_pose.play_action('bread'),'partial position preparation');fail_move=transform_calls+1;settle();settle();check(near(pos,normal),'partial transform rollback');no_announcement('partial transform');fail_move=nil
+ trace={};check(trio_pose.play_action('bread'),'no movement required');fail_move=transform_calls+1;settle();complete('bread');check(near(pos,normal),'action does not call set_actor_position');fail_move=nil
  check(trio_pose.play_action('bread'),'action before command exit');settle();trio_pose.stop('command');settle();tick(3000)
  check(not trio_pose.is_posed() and not held,'command releases after normal exit')
 end
 end
 end
 rotation=0;camera_mode(false)
-setup('placeable_fchair');check(#trio_pose.action_ids()==0,'unverified armchair hidden');trio_pose.stop('cancel')
+setup('placeable_fchair')
+local moves=transform_calls
+for n=1,15 do pos.y=.01+.03*(-1)^n;tick() end
+check(transform_calls==moves and #trio_pose.action_ids()==7,'no feedback loop during small physical corrections')
+trio_pose.stop('cancel')
 for _,why in ipairs({'wounded','vehicle','external','missing','reservation','death','other_actor','camera'})do
  setup('placeable_chair');check(trio_pose.play_action('guitar'),'start interrupt '..why);settle()
  local action_root=V(pos)
@@ -240,7 +243,7 @@ for _,why in ipairs({'wounded','vehicle','external','missing','reservation','dea
  if why=='external' then check(pos.x==5 and pos.y==2,'external relocation preserved')
  elseif why=='wounded' or why=='vehicle' or why=='death' or why=='missing' or why=='other_actor' then check(near(pos,action_root),'unsafe actor never relocated '..why) end
 end
-check(releases==27,'one release per seat lifecycle')
+check(releases==45,'one release per seat lifecycle')
 -- Fall and landing flags from a shake keep the seated action and the seat.
 for _,flag in ipairs({0x100,0x200,0x400})do
  setup('placeable_chair');check(trio_pose.play_action('guitar'),'start shaken action');settle()
@@ -249,7 +252,7 @@ for _,flag in ipairs({0x100,0x200,0x400})do
  moving=0;trio_pose.stop('command');settle();tick(3000)
  check(not trio_pose.is_posed() and not held,'shaken action still ends on command '..flag)
 end
-releases=27
+releases=45
 -- Cancellation during preparation never starts a prop/clip/network action.
 for _,use_custom in ipairs({false,true})do
  camera_mode(use_custom);setup('placeable_chair');local normal=V(pos);local body=heading

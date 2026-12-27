@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="st_trio_prompt_open"><text>Открыть</text></string>
+    <string id="st_trio_prompt_hold"><text>Удержать для отказа</text></string>
+    <string id="st_trio_prompt_title"><text>Учебник по системе урона</text></string>
+</string_table>

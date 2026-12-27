@@ -129,8 +129,8 @@ E.trio_furniture_motion={occupied=function()return false end,
 local posed=0;E.trio_furniture_pose={request=function()posed=posed+1;return true end}
 local furniture=setmetatable({}, {__index=E});E.trio_furniture=furniture
 load(read('gamedata/scripts/trio_furniture.script'),furniture);furniture.on_game_start()
-local n=0;for _ in pairs(furniture.models)do n=n+1 end;assert(n==9)
-for _,section in ipairs({'placeable_chair','placeable_couch1','placeable_fchair','placeable_stool','placeable_bed_1','placeable_bed_2','placeable_bed_3','child_bench','ph_sleepbag'})do assert(furniture.models[section])end
+local n=0;for _ in pairs(furniture.models)do n=n+1 end;assert(n==10)
+for _,section in ipairs({'placeable_chair','placeable_couch1','placeable_fchair','placeable_toilet','placeable_stool','placeable_bed_1','placeable_bed_2','placeable_bed_3','child_bench','ph_sleepbag'})do assert(furniture.models[section])end
 local function tick(ms)
  now=now+ms
  for id,e in pairs(events)do if e.at<=now then events[id]=nil;e.f(unpack(e.args))end end

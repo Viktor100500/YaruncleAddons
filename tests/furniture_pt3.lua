@@ -38,7 +38,7 @@ db={actor={id=function()return 1 end,alive=function()return true end,
     is_talking=function()return false end,get_attached_vehicle=function()end,
     position=function()return location end,set_actor_position=function(_,p)location=p end,
     set_actor_direction=function()end}}
-local root,hips,alive=at(.39,.01,0),at(.39,.97,0),true
+local root,hips,alive=at(.57,.01,0),at(.57,.97,0),true
 local peer={id=function()return 5 end,alive=function()return alive end,
     position=function()return root end,bone_position=function(_,bone)
         assert(bone=="bip01_pelvis"); return hips
@@ -103,17 +103,17 @@ for _,as_client in ipairs({false,true}) do
     trio_pose.stop("command")
     hips=at(-.18,.64,0)
     assert(fm.occupied(seat) and not fm.acquire(seat) and not sit() and busy==1,"a seated peer really occupies the chair")
-    root,hips=at(-.11,.01,-.016),at(-.179,.63,0)
+    root,hips=at(.57,.01,-.016),at(-.179,.63,0)
     assert(fm.occupied(seat),"the other player's action must not free their seat")
     alive=false
     assert(not fm.occupied(seat),"dead peer does not occupy the seat")
     alive=true
-    root,hips=at(.39,.01,0),at(.39,.97,0)
+    root,hips=at(.57,.01,0),at(.57,.97,0)
     assert(not fm.occupied(seat) and sit())
     hips=at(-.18,.64,0)
     update(10)
     assert(not active and busy==2,"recheck real occupancy just before placement")
-    hips=at(.39,.97,0)
+    hips=at(.57,.97,0)
     busy=0
     print("PASS PT3-05: empty, repeat, stale, occupied, action, late arrival",client and "client" or "host")
 end

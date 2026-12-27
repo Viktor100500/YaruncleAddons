@@ -19,12 +19,11 @@ local function ready(chair)
         and not trio_pose.is_posed()
 end
 
--- Chair actions compensate for the horizontal offset of the regular idle.
 -- Only a position reached by our own placement is eligible for a later return.
 local function owns_position(p)
     return db.actor and rawequal(db.actor, p.actor)
         and db.actor:position():distance_to(p.action_target or p.target)
-            < (p.action_target and .025 or .12)
+            < .12
 end
 
 -- Neither a delayed answer nor a second end notification can free a newer occupant.
@@ -70,7 +69,7 @@ function request(obj, kind)
         if chair then return false end
         return refuse("st_trio_furniture_busy")
     end
-    local clips = trio_furniture_motion.clips(kind)
+    local clips = trio_furniture_motion.clips(kind,obj:section())
     if not clips then return refuse("st_trio_pose_no_motion") end
     local p, why = trio_furniture.prepare(obj, kind)
     if not p then
@@ -157,12 +156,12 @@ local function advance(s)
                 s.placed = false -- an external relocation supersedes our return point
             end
             trio_pose.stop("command")
-        elseif s.placement.chair and trio_pose.phase() ~= "exit" then
-            -- A frozen seat can be transparent to physics.
-            -- Keep the actor on the selected anchor, without changing the orbit.
-            local target = s.placement.action_target or s.placement.target
-            if db.actor:position():distance_to(target) > .012 then
-                db.actor:set_actor_position(target, true, false)
+        elseif p.chair and not s.settled and trio_pose.phase()=="idle" then
+            -- Let physics settle once. Never shove the actor back into a
+            -- collider every frame. Large relocations still invalidate valid().
+            s.settled=true
+            if db.actor:position():distance_to(p.target)<.12 then
+                p.target=db.actor:position()
             end
         end
         return
@@ -186,6 +185,7 @@ local function advance(s)
     end
     s.placed = true
     s.clips.heading = s.placement.yaw
+    s.clips.anchor = s.placement.target
     if trio_furniture.action_yaw(s.placement) then
         s.clips.actions=trio_actions_motion.list("chair")
         s.clips.action_variants={}

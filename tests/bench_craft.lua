@@ -99,7 +99,7 @@ local function reset()
 end
 local function recipe(sec,a,b) return {sec=sec,tool=1,[1]=a,[2]=b} end
 local function craft(p)
- local w=setmetatable({_bench_plan=p,_bench_recipe=p.recipe,_bench_ui={open=false},_bench_pins={},
+ local w=setmetatable({CC={list={scroll_pos=0,Scroll_SetPos=noop}},_bench_plan=p,_bench_recipe=p.recipe,_bench_ui={open=false},_bench_pins={},
   owner={stashId=90,Close=noop},recipes={[1]={[1]=p.recipe}},last_type=1,selected_index=1,toolkits_workshop={[1]=true},craft_allow_r=true,craft_item_r={p.recipe.sec,info[p.recipe.sec].box or 1},
   _stash_arty_total_cond=999,_stash_arty_counter=999,_stash_arty_randomize=1,
   btn_craft={Enable=noop},IsShown=function() return true end},{__index=ui_workshop.UIWorkshopCraft})
@@ -310,7 +310,7 @@ pass('successful craft cannot debit again before asynchronous refresh',function(
  object(1,'drug',1,0,5)
  local p=assert(logic.plan(logic.scan(90),recipe('rag',{'drug',1})))
  local w=craft(p); w:Craft()
- assert(world[1].uses==4 and #outputs==1 and w._bench_done)
+ assert(world[1].uses==4 and #outputs==1 and w._bench_settle and w._bench_reason=='pending')
 end)
 pass('locked recipe native early return clears previous live result and pins plan',function()
  object(1,'meat',.67)

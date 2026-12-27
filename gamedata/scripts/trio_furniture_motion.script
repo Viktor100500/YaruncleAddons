@@ -8,7 +8,7 @@ end
 local function networked()
     return client() or (type(XrrIsHosted) == "function" and XrrIsHosted())
 end
-function clips(kind)
+function clips(kind,section)
     -- NPC state 'sleeping': use the recumbent loop and the adjacent lie-down
     -- and stand-up motions. No call to the sleep system or its time controls.
     if kind == "bed" then
@@ -22,14 +22,16 @@ function clips(kind)
         }
     end
     if kind == "chair" then
-        -- NPC 'animpoint_sit_normal_idle_1' with the smart-cover root shift
-        -- built into the OMF. The lead chair transitions also keep feet at root.
+        local bank=section=="placeable_couch1" and "sofa" or section=="placeable_toilet" and "wc" or "seat"
+        local prefix="ya_"..bank.."_"
+        -- Same animpoint pose at both joins. The approach turns into the
+        -- chair. Only the root curve is rebased, including in peer playback.
+        local relaxed=section=="placeable_couch1" or section=="placeable_fchair"
         return {
-            enter="lead_0_sit_down_0", enter_sec=81/30,
-            idle="loophole_animpoint_sit_normal_visual", idle_sec=61/30,
-            exit="lead_0_stand_up_0", exit_sec=71/30,
-            -- Native animpoint actions have root Z=0; this idle has Z=-.5.
-            -- The furniture adapter opts in for models with an action anchor.
+            enter=prefix.."in_1", enter_sec=61/24,
+            idle=prefix..(relaxed and "idle_rnd_1" or "idle_1"), idle_sec=relaxed and 61/21 or 61/30,
+            exit=prefix.."out_1", exit_sec=61/30,
+            bank=bank,
             chair=true,
             actions={}, action_variants={}
         }

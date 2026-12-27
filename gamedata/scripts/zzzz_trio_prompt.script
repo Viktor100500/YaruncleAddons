@@ -1,0 +1,56 @@
+-- Catspaw builds the default prompt around a single-letter PDA key.
+-- Keep its key handling, timer, callbacks and custom prompt sets intact.
+local function pos(x,y) return vector2():set(x,y) end
+local function reflow(ui)
+    local keys=ui.prompts
+    if not keys or #keys~=2 then return end
+    local tap,hold=keys[1],keys[2]
+    if not (tap.shownbind and tap.textlabel and hold.textlabel and hold.args.hide_bind) then return end
+    local left=tap.shownbind:GetWndPos().x
+    local width=tap.prompt and tap.prompt:GetWidth() or 0
+    if tap.prompt_c and tap.bind then
+        local pad=tap.prompt_l:GetWidth()
+        local middle=tap.prompt_c:GetWidth()
+        width=pad*2+middle
+        tap.prompt:SetWndSize(pos(width,20))
+        tap.prompt_r:SetWndPos(pos(pad+middle,0))
+        tap.prompt_r:SetWndSize(pos(pad,20))
+        tap.bind:SetWndSize(pos(width,20))
+        tap.bind:SetWndPos(pos(0,0))
+        tap.bind_sh:SetWndSize(pos(width,20))
+        tap.bind_sh:SetWndPos(pos(.5,.5))
+    end
+    for _,button in ipairs(keys) do
+        button.text_fg:AdjustWidthToText()
+        button.text_bg:SetWndPos(pos(1,1))
+    end
+    tap.textlabel:SetWndPos(pos(left+width+6,0))
+    local gap=hold.textlabel:GetWndPos().x
+    local x=left+width+6+tap.text_fg:GetWidth()+12
+    local y=tap.wnd:GetWndPos().y
+    if x+gap+hold.text_fg:GetWidth()+8>ui.frame:GetWidth() then
+        x,y=left,y+23
+        for _,part in ipairs({ui.frame,ui.drop,ui.wnd}) do
+            part:SetWndSize(pos(part:GetWidth(),part:GetHeight()+23))
+        end
+    end
+    hold.wnd:SetWndPos(pos(x,y))
+end
+function on_game_start()
+    if not ui_timed_prompt or not ui_timed_prompt.show_tutorial_prompt or ui_timed_prompt.trio_fit then return end
+    ui_timed_prompt.trio_fit=true
+    local show=ui_timed_prompt.show_tutorial_prompt
+    function ui_timed_prompt.show_tutorial_prompt(id,title,run,options)
+        if options and options.prompts then return show(id,title,run,options) end
+        local args={}
+        for k,v in pairs(options or {}) do args[k]=v end
+        args.view_label_text=args.view_label_text or game.translate_string("st_trio_prompt_open")
+        args.hold_label_text=args.hold_label_text or game.translate_string("st_trio_prompt_hold")
+        local build=args.on_build_ui
+        args.on_build_ui=function(ui)
+            if build then build(ui) end
+            reflow(ui)
+        end
+        return show(id,title,run,args)
+    end
+end

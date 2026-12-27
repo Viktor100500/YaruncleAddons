@@ -168,8 +168,8 @@ local function pose_phases(spec)
     end
 end
 
-local function chair_phases(spec)
-    local prefix = "animpoint_sit_normal_" .. spec.family .. "_"
+local function chair_phases(spec,bank)
+    local prefix = (bank and "ya_"..bank.."_" or "animpoint_sit_normal_") .. spec.family .. "_"
     local function stage(name, frames, speed, item)
         local ms = frames * 1000 / (30 * speed)
         return {clip=prefix..name, duration=ms, clip_ms=ms, item=item or "", sound="", loop=false}
@@ -195,7 +195,8 @@ local function chair_phases(spec)
 end
 
 -- Called ONCE by the sender; serialize the chosen sound, never randomize at peers.
-function choose(id, sound_key, variant)
+function choose(id, sound_key, variant, bank)
+    if bank and bank~="seat" and bank~="sofa" and bank~="wc" then return nil,"unknown_seat" end
     local catalog = variant == "chair" and chair_actions or actions
     local action = catalog[id]
     if not action then return nil, "unknown_action" end
@@ -230,7 +231,7 @@ function choose(id, sound_key, variant)
     if sound_key ~= nil and result.sound ~= sound_key then return nil, "invalid_sound" end
     result.clip_ms = result.clip_ms or result.duration
     if variant == "chair" then
-        result.phases = chair_phases(result)
+        result.phases = chair_phases(result,bank)
         select_phase(result, 1)
     elseif variant and not (variant=="standing" and gestures[id]) then
         result.phases=pose_phases(result)

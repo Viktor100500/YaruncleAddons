@@ -134,6 +134,7 @@ local info=setmetatable({},{__index=c});info:__init();info:Update(nil,'short')
 local s=info._trio_tooltip
 check(not s.overflow and info.desc.text==descriptions.short,'fitting hint leaves native description intact')
 check(s.cc.grid_size==35 and s.cc.grid_line==5 and s.cc.disable_stack and #s.cc.list==3,'native Details grid and individual quantity icons')
+check(info.recipes_txt.align==2 and info.recipes_txt.x*2+info.recipes_txt.w==info.frame.w,'craft caption centred on full card')
 check(info.recipes.y==info.recipes_txt.y+info.recipes_txt.h+4,'caption above actual icon block')
 check(s.caption.y==info.recipes.y+240+10,'composition follows last row including tall mattress')
 check(s.parts.y==s.caption.y+s.caption.h+4 and info.frame.h==s.parts.y+240+10,'final height uses real renderer extent')

@@ -1,21 +1,21 @@
-# YaruncleAddons 0.3.1
+# YaruncleAddons 0.3.2
 
 **Поддерживается только S.T.A.L.K.E.R. GAMMA 0.9.5.1 (0951).**
 
-Неофициальное дополнение для GAMMA и xrRazom. В сборку вошли шлемы и лица v8.1.2, анимации предметов YAR Field Kit r5 и исправление подсказок в меню готовки.
+Неофициальное дополнение для GAMMA и xrRazom. В сборку вошли обновлённые модели военной банданы, анимация автоинъектора и исправления интерфейса верстака, подсказок и взаимодействия с мебелью.
 
-**[Скачать полный мод](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.1/YaruncleAddons-0.3.1.zip)** · [Исправление меню лечения в 0.3.1](docs/changes/0.3.1.md) · [Изменения с 0.2.1 до 0.3.0](docs/changes/0.3.0.md)
+**[Скачать полный мод](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.2/YaruncleAddons-0.3.2.zip)** · [Что нового в 0.3.2](docs/changes/0.3.2.md) · [Изменения с 0.2.1 до 0.3.0](docs/changes/0.3.0.md)
 
 ## Установка и обновление
 
-**С 0.3.0** можно установить [маленький патч](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.1/YaruncleAddons-Patch-0.3.0-to-0.3.1.zip) через **Ctrl + M** под именем текущего мода. Только для патча выбирайте **«Объединить»**. Для полного архива выбирайте **«Заменить»**.
+**С 0.3.1** можно установить [патч](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.2/YaruncleAddons-Patch-0.3.1-to-0.3.2.zip) через **Ctrl + M** под именем текущего мода. Только для патча выбирайте **«Объединить»**. Для полного архива выбирайте **«Заменить»**.
 
 **📦 Как обновиться с 0.2.1**
 
 1. Закройте игру. Обновите GAMMA до **0.9.5.1**. Если у вас ещё нет [Anomaly Optimization 1.1.0](https://github.com/Viktor100500/Anomaly-Optimization/releases/download/v1.1.0/Anomaly-Optimization-1.1.0.zip), установите её отдельно.
-2. Скачайте **YaruncleAddons-0.3.1.zip** из вложений к выпуску и откройте через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
+2. Скачайте **YaruncleAddons-0.3.2.zip** из вложений к выпуску и откройте через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
 3. Установите под именем прежнего мода и выберите **«Заменить»**. Это касается и версий 0.2.3, 0.2.4 и тестовых сборок.
-4. Оставьте включённой одну версию YaruncleAddons. **Отключите отдельные YaruncleAddonsRazborkaExp, YaruncleHelmets и YAR Field Kit, если ставили их раньше.** Отключите и старые тестовые сборки рук YAR 0.6, HandStudy Samples, Coffee, Coffee-Campfire и Smoking r1.
+4. Оставьте включённой одну версию YaruncleAddons. **Отключите отдельные YaruncleAddonsRazborkaExp, YaruncleHelmets, Bandana, FieldAid AutoInjector и YAR Field Kit, если ставили их раньше.** Отключите и старые тестовые сборки рук YAR 0.6, HandStudy Samples, Coffee, Coffee-Campfire и Smoking r1.
 5. Штатные **FDDA**, **FDDA Enhanced Animations**, **FDDA Redone**, **Coffee in the Zone**, **Better Cigarettes Animations** и **Items Model Drop After Usage** оставьте включёнными.
 6. Внизу левой панели MO2 сверху вниз должны идти **YaruncleAddons**, затем **Anomaly Optimization**. YaruncleAddons должен стоять ниже xrRazom Co-op и штатных модов на анимации рук.
 
@@ -49,14 +49,12 @@
 
 ## Сборка из исходников
 
-В Git хранятся скрипты, конфиги, [описание ресурсов Field Kit](docs/fieldkit/CREDITS.md), [список вариантов](docs/fieldkit/SECTIONS.tsv) и [контрольные суммы крупных файлов](tools/assets-030.sha256). Модели, анимации и текстуры для сборки берутся из полного ZIP выпуска на GitHub. Архив Source code не подходит для установки в MO2.
+В Git хранятся скрипты, конфиги, [описание ресурсов Field Kit](docs/fieldkit/CREDITS.md), [список вариантов](docs/fieldkit/SECTIONS.tsv) и [контрольные суммы крупных файлов](tools/assets-032.sha256). Модели, анимации и текстуры для сборки берутся из полного ZIP выпуска на GitHub. Архив Source code не подходит для установки в MO2.
 
-Для сборки из чистой рабочей копии нужны Git, Python 3.11+ и пустой каталог вывода `dist/0.3.1`. Передайте путь к скачанному полному архиву.
+Для сборки из чистой рабочей копии нужны Git, Python 3.11+ и пустой каталог вывода `dist/0.3.2`. Передайте путь к скачанному полному архиву.
 
 ```sh
-python3 tools/package_030.py /path/to/YaruncleAddons-0.3.1.zip
+python3 tools/package_032.py /path/to/YaruncleAddons-0.3.2.zip
 ```
 
-Вместо полного ZIP можно передать сразу три локальных архива через пробел — `YaruncleHelmets-v8.1.2-local.zip`, `yar-item-animations-0.6-FieldKit-r5.zip` и `YaruncleAddons-0.2.4.zip` для анимаций ползания. Сборщик использует только файлы с совпадающими именами и SHA-256 из списка.
-
-Для сборки патча положите `files.sha256` из релиза 0.3.0 в `dist/0.3.0/` и после сборки полного архива выполните `python3 tools/package_030.py --patch`.
+Чтобы собрать и патч для 0.3.1, добавьте к команде флаг `--patch`. Список изменённых файлов хранится в `tools/patch-032.txt`.
