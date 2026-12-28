@@ -67,7 +67,14 @@ function TrioDisassemblyPage:__init(owner,on_break,on_strip,on_back) super()
     self.cc=utils_ui.UICellContainer("trio_disassembly_bag",self,nil,"bag:grid",self)
     local cc=self.cc
     cc.can_select,cc.disable_drag,cc.disable_stack,cc.disable_info,cc.deferred=true,true,false,true,false
-    cc:SetGridSpecs(36,2)
+    -- GAMMA's column count lets the last one stick out on widescreen, so pick the
+    -- number of columns and the cell size that fill the well exactly.
+    local ratio=utils_xml.screen_ratio()
+    local width=cc.scroll:GetWidth()
+    local columns=math.floor(width/(36*ratio+2)+.5)
+    local size=math.min(36,math.floor((width/columns-2)/ratio))
+    cc:SetGridSpecs(size,2)
+    cc.cols=columns
     self:create_filters()
     self:create_recipe()
     self:create_item()

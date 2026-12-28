@@ -62,7 +62,7 @@ game={translate_string=function(key) if key=='st_trio_disassembly_decimal' then 
 ui_item={get_sec_name=function(sec) return 'Name '..sec end}
 ini_sys={r_float_ex=function() return 3.3 end}
 utils_item={is_degradable=function() return false end}
-utils_xml={get_color_con=function(x) return x end,set_icon=function(sec,_,_,image) image.sec=sec;image:Show(true) end}
+utils_xml={screen_ratio=function() return .75 end,get_color_con=function(x) return x end,set_icon=function(sec,_,_,image) image.sec=sec;image:Show(true) end}
 db={actor={id=function() return 0 end}}
 local world={}
 level={object_by_id=function(id) return world[id] end}
@@ -92,6 +92,7 @@ trio_bench_craft_logic={ammo_table=function() return {r_value=function() return 
 local bag
 local function container(_,owner)
  local cc={cell={},scroll_pos=0,prof=window(),hover={idx=false}}
+ cc.scroll={GetWidth=function() return 343 end}
  function cc:SetGridSpecs(size,line) self.size,self.line=size,line end
  function cc:Reset() self.cell={};self.scroll_pos=0;self.selected=nil end
  function cc:AddItem(o)
@@ -138,7 +139,7 @@ local stock={scrap=4,bolt=1}
 check(not view:IsShown(),'initially hidden')
 view:open(list(),nil,stock)
 check(view:IsShown() and #bag.cell==5,'all items listed, equal ones stacked')
-check(bag.can_select and bag.disable_drag and not bag.disable_stack and bag.disable_info and bag.deferred==false and bag.size==36,'grid settings')
+check(bag.can_select and bag.disable_drag and not bag.disable_stack and bag.disable_info and bag.deferred==false and bag.size==35 and bag.cols==12,'grid settings: cells fill the well on 16:9')
 check(not view.recipe.group.shown and view.tabs.all.button.shown and not view.chip.shown,'bench entry: tabs, no recipe')
 check(not view.back.shown,'no way back to show at the bench')
 check(not view.action.enabled and view.item.none.shown,'explicit selection required')

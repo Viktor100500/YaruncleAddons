@@ -147,6 +147,21 @@ local function spare_tool(inv,target,part,tool)
     if tool.sec~=part or tool.id==target.id then return false,"incompatible" end
     return true,"ok"
 end
+-- Field strip rules: an installed part comes out without a tool, never the barrel.
+local function strip_fn()
+    return zzzz_arti_jamming_repairs and zzzz_arti_jamming_repairs.act_fieldstrip
+end
+local function removable(inv,target,part)
+    local c=target and inv.wpo[target.id] and (inv.parts[target.id] or {})[part]
+    return c~=nil and c~=false and c>0 and arti_jamming.is_part(part) and not arti_jamming.is_barrel(part)
+        and strip_fn()~=nil
+end
+function strip_plan(inv,target_id,part)
+    local target=inv.items[target_id]
+    if not removable(inv,target,part) then return nil end
+    return {operation="strip",target=copy(target),sel={target=target_id,part=part},
+        parts=copy(inv.parts[target_id]),cost={}}
+end
 local function melter(target,tool)
     return tool.sec=="itm_artefactskit" and list(tool.sec,"repair_only")[repair_type(target.sec)]
 end
@@ -288,6 +303,7 @@ function view(inv,sel)
                     end
                 end
                 v.parts[#v.parts+1]={sec=sec,cond=c/100,available=available,spares=count,
+                    removable=removable(inv,target,sec),
                     reason=available and "ok" or (c>=98 and "above_max" or "no_tool")}
             end
         end
@@ -411,6 +427,10 @@ function validate(inv,plan,moved)
         end
     end
     if not eq(plan.parts,copy((inv.parts or {})[plan.target.id])) then return false,"changed" end
+    if plan.operation=="strip" then
+        if not removable(inv,inv.items[plan.target.id],plan.sel.part) then return false,"changed" end
+        return true,"ok"
+    end
     local v=view(inv,plan.sel)
     if not v.ok then return false,"changed" end
     for _,key in ipairs({"before","after","part_before","part_after","cost","base","bonus_gain","wpo","operation","after_min","multitool"}) do
@@ -472,7 +492,33 @@ local function replace(plan,weapon,spare)
     return true,"ok"
 end
 
+-- The weapon stays where it lies, except on a client, where it was taken first.
+-- GAMMA's field strip unloads it, puts the part into the backpack and says so.
+local function strip(inv,plan)
+    local fresh=scan(inv.stashId)
+    local row=fresh.items[plan and plan.target.id]
+    if not row then return false,"changed" end
+    local carried=row.owner==fresh.actor
+    local ok,reason=validate(fresh,plan,carried and plan.target.owner~=fresh.actor and {[row.id]=true} or nil)
+    if not ok then return false,reason end
+    local client=XrrIsConnected and XrrIsConnected() and not XrrIsHost()
+    if client and (not carried or not ownership_ready(row.id,fresh.actor) or xrr_is_host_owned(row.id)) then
+        return false,"changed"
+    end
+    plan.used=true
+    local ran,err=pcall(strip_fn(),row.id,plan.sel.part)
+    if not ran then printf("![Trio service] strip: %s",tostring(err)) end
+    local weapon=get_object_by_id(row.id)
+    if not weapon or (item_parts.get_parts_con(weapon) or {})[plan.sel.part]~=-1 then return false,"error" end
+    pcall(function()
+        utils_obj.play_sound("interface\\items_use\\parts_metal_1")
+        refresh_menu()
+    end)
+    return true,"ok"
+end
+
 function commit(inv,plan)
+    if plan and plan.operation=="strip" then return strip(inv,plan) end
     local moved={}
     for _,key in ipairs({"target","tool","bonus"}) do
         local row=plan and plan[key]

@@ -88,7 +88,7 @@ end
 
 -- Cosmetics never hold the peer-chain window open or cause a debit retry.
 local function on_success(w, plan)
-    if plan.operation=="replace" then return end -- GAMMA's routine has told the player
+    if plan.operation=="replace" or plan.operation=="strip" then return end -- GAMMA has told the player
     local cost = plan.cost[1]
     local kit = not cost.removed and level.object_by_id(cost.id)
     if plan.wpo then
@@ -136,9 +136,12 @@ function confirm(w, plan, done)
     if not in_service(w) or not plan then return done(false, "cancelled") end
     if w.trio_tx then return end
     if not db.actor then return done(false, "cancelled") end
+    local current, inputs = role(), {plan.tool, plan.target, plan.bonus}
+    -- A field strip uses no tool, and only a client has to hold the weapon.
+    if plan.operation=="strip" then inputs = current=="peer" and {plan.target} or {} end
     w.trio_tx = {
-        actor = db.actor:id(), level = level.name(), stash = w.stashId, role = role(),
-        plan = plan, inputs = {plan.tool, plan.target, plan.bonus},
+        actor = db.actor:id(), level = level.name(), stash = w.stashId, role = current,
+        plan = plan, inputs = inputs,
         moved = {}, next_check = 0, done = done
     }
     poll(w)
