@@ -35,8 +35,8 @@ local function machine(netid, is_host)
     local m = { G = G, starts = {}, hints = {}, mcm = {} }
     G.printf = function() end
     G.time_global = function() return clock end
-    G.DIK_keys = { DIK_O = 24, DIK_P = 25, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
-    G.ui_events = { WINDOW_KEY_PRESSED = 1 }
+    G.DIK_keys = { DIK_C = 46, DIK_O = 24, DIK_P = 25, DIK_Z = 44, DIK_ESCAPE = 1, MOUSE_1 = 100, MOUSE_2 = 101 }
+    G.ui_events = { WINDOW_KEY_PRESSED = 1, WINDOW_KEY_RELEASED = 2 }
     G.device = function() return { width = 1280, height = 800 } end
     G.GetARGB = function() return 0 end
     G.vector2 = function() local v = { x = 0, y = 0 }; function v:set(x, y) self.x, self.y = x, y; return self end; return v end
@@ -179,7 +179,7 @@ local function machine(netid, is_host)
         G[name] = env
         return env
     end
-    m.V = load("trio_voice"); m.M = load("trio_voice_mcm"); m.W = load("trio_voice_wheel")
+    load("trio_voice_manifest"); m.V = load("trio_voice"); m.M = load("trio_voice_mcm"); m.W = load("trio_voice_wheel")
     G.RegisterScriptCallback("on_key_press", old_handler)   -- Voiced Actor
     m.V.on_game_start(); m.W.on_game_start()
     m.fire("actor_on_first_update")
@@ -201,9 +201,32 @@ local function flush()
     return #evs
 end
 
+-- The gameplay input path can run before or after the dialog.
+for _,seated in ipairs({false,true}) do
+    local sim = machine("400", true)
+    sim.actor.seated = seated
+    sim.mcm["trio_voice/voice"] = "stalker_2"
+    sim.press(46)
+    local w,ammo=sim.W.GUI,10
+    w.hovered_idx=1
+    local function mouse(kind)
+        local flags={ret_value=true}
+        sim.fire("on_before_key_"..kind,100,0,false,flags)
+        if flags.ret_value then ammo=ammo-1 end
+    end
+    if seated then mouse("press") end
+    check("wheel consumes LMB",w:OnKeyboard(100,1))
+    if not seated then mouse("press") end
+    mouse("hold");mouse("release")
+    check("one line, no rounds spent through release",ammo==10 and #sim.starts==1 and not sim.W.GUI)
+    mouse("press")
+    check("independent shot works",ammo==9)
+    wire={}
+end
+
 -- 1. Открыть и отменить круг, затем Z.
-host.press(24)
-check("O открывает круг: 3 сектора + отмена", host.W.GUI and #host.W.GUI.options == 4)
+host.press(46)
+check("C открывает круг: 11 категорий", host.W.GUI and #host.W.GUI.options == 11)
 check("старые комментарии не сработали", host.old_calls == 0)
 host.W.GUI:OnKeyboard(1, 1)
 check("Esc закрыл круг без звука и сети", host.W.GUI == nil and #host.starts == 0 and #wire == 0)
@@ -212,7 +235,7 @@ check("Z не открывает наш круг", host.W.GUI == nil and #host.s
 
 -- 2. MCM: ручной голос, «Бой» → один ключ у говорящего и слушателя.
 host.mcm["trio_voice/voice"] = "stalker_2"
-host.press(24); host.W.GUI:OnButtonClick(1)
+host.press(46); host.W.GUI:OnButtonClick(1)
 local k = host.starts[1] and host.starts[1].key
 check("говорящий: один старт голосом stalker_2", #host.starts == 1 and k and k:find("human\\stalker_2\\fight\\", 1, true), k)
 check("одна отправка в сеть", #wire == 1)
@@ -221,28 +244,28 @@ check("слушатель: один 3D-старт того же ключа у а
     and client.starts[1].kind == "3d" and client.starts[1].obj and client.starts[1].obj.netid == "100")
 check("нет эха: слушатель ничего не отправил", #wire == 0 and #host.starts == 1)
 
--- 3. Длинная история: O во время неё ничего не запускает, после конца — можно.
+-- 3. Длинная история: C во время неё ничего не запускает, после конца — можно.
 host.starts[1].on = false; clock = clock + 5000; host.tick()
-host.press(24); host.W.GUI:OnButtonClick(3)
+host.press(46); host.W.GUI:OnButtonClick(11)
 local story_first = #host.starts
 check("история стартовала", story_first == 2 and host.V.is_busy())
 flush()
-host.press(24)
-check("O во время истории: круг не открыт, 0 новых стартов", host.W.GUI == nil and #host.starts == story_first)
+host.press(46)
+check("C во время истории: круг не открыт, 0 новых стартов", host.W.GUI == nil and #host.starts == story_first)
 local guard = 0
-while host.V.is_busy() and guard < 20 do
+while host.V.is_busy() and guard < 1000 do
     host.starts[#host.starts].on = false; clock = clock + 5000; host.tick(); guard = guard + 1
 end
 local parts = #host.starts - 1
 check("история доиграла цепочку целиком и освободила блокировку", not host.V.is_busy() and parts >= 1, parts)
 check("в сеть ушло одно событие на всю историю", flush() == 0)
-host.press(24)
-check("после конца O снова открывает круг", host.W.GUI ~= nil)
-host.W.GUI:OnButtonClick(4)
+host.press(46)
+check("после конца C снова открывает круг", host.W.GUI ~= nil)
+host.W.GUI:OnKeyboard(1, 1)
 
 -- 4. Выбор голоса: неизвестный id → авто по группировке (бандит).
 host.mcm["trio_voice/voice"] = "ghost_9"
-host.press(24); host.W.GUI:OnButtonClick(2)
+host.press(46); host.W.GUI:OnButtonClick(10)
 local jk = host.starts[#host.starts].key
 check("неизвестный id → авто по группировке bandit", jk:find("human\\bandit_", 1, true) and jk:find("\\jokes\\", 1, true), jk)
 

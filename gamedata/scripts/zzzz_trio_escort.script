@@ -1,0 +1,126 @@
+-- Spore's Great Swamp escort. xrRazom suppresses on_init on peers, so
+-- a missing peer-local task_target_anomaly says nothing about measurements.
+local TASK="mar_base_owl_stalker_trader_task_3"
+local SQUAD="ecolog_companion_task_1"
+local BASE="mar_smart_terrain_base"
+local READY="trio:measured"
+local TURN_IN="trio:escort"
+local deadline, next_poll, sent, repeat_at=0,0,false,0
+
+local function task_entry()
+    local tm=task_manager.get_task_manager()
+    return tm and tm.task_info and tm.task_info[TASK]
+end
+
+local function measured()
+    local t=task_entry()
+    if not t or t.forced_status or not db.actor or level.name()~="k00_marsh" then return false end
+    if load_var(db.actor,"task_target_anomaly") or xr_conditions.has_task_target_anomaly() then return false end
+    -- On older saves the reset performed by the measurement timer is
+    -- already reflected by the return-to-base marker.
+    local marker=load_var(db.actor,"trio_mar_measurement")
+    if marker~=nil then return marker=="done" end
+    local base=SIMBOARD.smarts_by_names[BASE]
+    return base and tonumber(t.current_target)==base.id or false
+end
+
+local function at_base(npc,actor)
+    local base=SIMBOARD.smarts_by_names[BASE]
+    local squad=get_story_squad(SQUAD)
+    if not (base and squad and npc and npc:alive() and actor and actor:alive()) then return false end
+    local group=get_object_squad(npc)
+    return group and group.id==squad.id and actor:position():distance_to_sqr(base.position)<=40^2
+        and npc:position():distance_to_sqr(base.position)<=40^2
+        and npc:position():distance_to_sqr(actor:position())<=6^2
+end
+
+local function host_turn_in(id,_,args,sender)
+    if not XrrIsHosted() or not measured() then return end
+    local npc=level.object_by_id(id)
+    if not at_base(npc,xrr_use_intent.requester_avatar(sender)) then return end
+    task_manager.get_task_manager():set_task_completed(TASK)
+end
+
+local function reset()
+    deadline,next_poll,sent,repeat_at=0,0,false,0
+end
+
+local function update()
+    local now=time_global()
+    if not XrrHosting or now<next_poll then return end
+    next_poll=now+500
+    local ready=measured()
+    if ready~=sent or (ready and now>=repeat_at) then
+        xrr_script_event.send(READY,nil,ready and "1" or "0")
+        sent,repeat_at=ready,now+2000
+    end
+end
+
+function on_game_start()
+    if not (xrr_use_intent and xrr_script_event and dialogs_marsh) then return end
+    xrr_use_intent.register(TURN_IN,host_turn_in)
+    xrr_script_event.register(READY,function(value,sender)
+        if XrrIsConnected() and sender=="host" then
+            deadline=value=="1" and time_global()+5000 or 0
+        end
+    end)
+    RegisterScriptCallback("actor_on_update",update)
+    RegisterScriptCallback("actor_on_first_update",reset)
+    RegisterScriptCallback("actor_on_net_destroy",reset)
+
+    local setup=xr_effects.setup_task_target_anomaly
+    local clear=xr_effects.reset_task_target_anomaly
+    xr_effects.setup_task_target_anomaly=function(...)
+        if XrrIsHosted() and db.actor and level.name()=="k00_marsh" and task_entry() then
+            save_var(db.actor,"trio_mar_measurement","pending")
+        end
+        return setup(...)
+    end
+    xr_effects.reset_task_target_anomaly=function(actor,npc,...)
+        if XrrIsHosted() and task_entry() and db.actor and load_var(db.actor,"task_target_anomaly") then
+            local group=npc and get_object_squad(npc)
+            local squad=get_story_squad(SQUAD)
+            if group and squad and group.id==squad.id then
+                save_var(db.actor,"trio_mar_measurement","done")
+            end
+        end
+        return clear(actor,npc,...)
+    end
+
+    local check=dialogs_marsh.ecolog_companion_task_1_complete
+    local finish=dialogs_marsh.ecolog_companion_task_1_complete_task
+    dialogs_marsh.ecolog_companion_task_1_complete=function(a,b)
+        if not task_entry() then return check(a,b) end
+        if XrrIsConnected() then
+            return time_global()<deadline and xr_conditions.check_nearest_smart_dist_le(nil,nil,{40,BASE}) or false
+        end
+        if XrrIsHosted() and not measured() then return false end
+        return check(a,b)
+    end
+    dialogs_marsh.ecolog_companion_task_1_complete_task=function(a,b)
+        if not task_entry() then return finish(a,b) end
+        if not dialogs_marsh.ecolog_companion_task_1_complete(a,b) then return end
+        if XrrIsConnected() then
+            local id=xrr_pending_npc_lock_host_id()
+            if not id or id<=0 or id>=65535 then return end
+            xrr_use_intent.request{verb=TURN_IN,obj_id=id,state=1}
+            a:stop_talk()
+            b:stop_talk()
+            return
+        end
+        if XrrIsHosted() and not at_base(dialogs.who_is_npc(a,b),db.actor) then return end
+        return finish(a,b)
+    end
+
+    -- Do not let an outdated peer's forced completion skip the interaction.
+    -- The valid client path above never sets its own forced_status.
+    local forced=_G.OnForcedTaskState
+    if forced then
+        local function guarded(sender,id,state,...)
+            if id==TASK and XrrIsHosted() and (tonumber(state)==2 or state=="complete") then return end
+            return forced(sender,id,state,...)
+        end
+        _G.OnForcedTaskState=guarded
+        if xrr_net_client then xrr_net_client.OnForcedTaskState=guarded end
+    end
+end

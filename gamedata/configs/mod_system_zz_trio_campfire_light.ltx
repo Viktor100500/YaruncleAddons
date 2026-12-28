@@ -1,0 +1,10 @@
+; Campfires: no "blowout" flash light.
+; The engine does not switch that light off when the zone is disabled, so a campfire
+; put out during a flash kept lighting the ground until it was lit again.
+; The steady fire light (idle_light) is not changed.
+
+![campfire_base]
+blowout_light = off
+
+![campfire]
+blowout_light = off

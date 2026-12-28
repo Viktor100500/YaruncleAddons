@@ -1,24 +1,27 @@
 --[[
-  YaruncleAddons: круг голосовых реплик (клавиша O). Каталог, выбор, звук, блокировка, сеть.
+  YaruncleAddons: круг голосовых реплик (клавиша MCM, по умолчанию C). Каталог, выбор, звук, блокировка, сеть.
 
   Интерфейс для UI (trio_voice_wheel / trio_voice_mcm только вызывают):
     CATEGORIES, list_voices(), resolve_voice(id), has_category(id, cat), is_busy(), play(cat, id)
 
-  Каталог записей: configs\plugins\trio_voice.ltx. Своих аудиофайлов нет.
-  Сеть: событие xrr_script_event "trio:voice", аргументы "1|<голос>|<категория>|<ключ>".
+  Каталог: trio_voice_manifest.script. RU-оригиналы устанавливаются локально, аудио не поставляется.
+  Сеть: событие xrr_script_event "trio:voice", v2 "2|<голос>|<категория>|<ключ>|<token>", отмена "2|stop|<token>"; приём v1 сохранён.
 ]]
 
-CATEGORIES = { "fight", "joke", "story" }
+CATEGORIES = { "fight", "post_combat", "hello", "conversation", "music_positive", "music_negative", "joke_positive", "joke_negative", "thanks", "joke", "story" }
 
-local INI_PATH   = "plugins\\trio_voice.ltx"
 local EVT        = "trio:voice"
-local PROTO      = "1"
+local PROTO      = "2"
 local GRACE_MS   = 400      -- раньше этого playing()==false не считается концом (звук мог ещё не встать)
 local TAIL_MS    = 2000     -- запас сверх length(), после которого зависший playing() не держит блокировку
 local MAX_PART_MS = 300000  -- предел одной части, если length() неизвестна
 local TICK_MS    = 100
+local REMOTE_DISTANCE_SCALE = 2.0 -- only this listener emitter; world/NPC settings stay untouched
+local REMOTE_GAIN = 1.25
 
-local cat_set = { fight = true, joke = true, story = true }
+local cat_set = {}
+for _, id in ipairs(CATEGORIES) do cat_set[id] = true end
+local key_exists, candidates
 
 local catalog          -- лениво: см. load_catalog()
 local exists_cache = {}
@@ -26,6 +29,7 @@ local last_pick = {}   -- "голос/категория" -> последний 
 local state            -- собственная реплика: единственная
 local remote = {}      -- sender (строка) -> реплика другого игрока
 local next_tick = 0
+local phrase_seq = 0
 
 local function log(fmt, ...)
     local ok, msg = pcall(string.format, fmt, ...)
@@ -40,83 +44,56 @@ local function norm(key)
     return (tostring(key):lower():gsub("/", "\\"))
 end
 
-local function split_list(s)
-    local out = {}
-    for item in tostring(s or ""):gmatch("[^,]+") do
-        item = item:match("^%s*(.-)%s*$")
-        if item ~= "" then out[#out + 1] = norm(item) end
-    end
-    return out
-end
-
--- Все строки секции: name -> value.
-local function read_section(ini, sect)
-    local out, order = {}, {}
-    if not ini:section_exist(sect) then return out, order end
-    for i = 0, ini:line_count(sect) - 1 do
-        local ok, id, value = ini:r_line(sect, i, "", "")
-        if ok and id and id ~= "" then
-            out[id] = value
-            order[#order + 1] = id
-        end
-    end
-    return out, order
+-- No old LTX combat pool: the reviewed manifest is the only whitelist.
+local function valid_path(p)
+    return type(p) == "string" and p:match("^characters_voice\\")
+        and not p:find("..", 1, true) and not p:find("|", 1, true)
+        and not p:find("[\r\n]") and not p:match("%.ogg$")
 end
 
 local function load_catalog()
     if catalog then return catalog end
-    local cat = { voices = {}, order = {}, stories = {}, story_order = {}, alias = {}, fallback = nil }
+    local cat = { voices = {}, order = {}, fallback = "stalker_1", alias = {
+        army = "military", renegade = "bandit", isg = "killer", monolith = "stalker",
+        zombied = "stalker", trader = "stalker",
+    } }
     local ok, err = pcall(function()
-        local ini = ini_file(INI_PATH)
-        local cfg = read_section(ini, "config")
-        cat.fallback = cfg.fallback_voice and cfg.fallback_voice:match("^%s*(.-)%s*$")
-
-        for _, vid in ipairs(split_list(cfg.voices)) do
-            local sect = "voice_" .. vid
-            local lines, order = read_section(ini, sect)
-            local root = lines.root and norm(lines.root):gsub("\\+$", "")
-            if root and lines.community then
-                local v = {
-                    id = vid, community = lines.community:lower(), index = tonumber(lines.index) or 0,
-                    root = root, keys = { fight = {}, joke = {} }, set = { fight = {}, joke = {} },
-                }
-                for _, name in ipairs(order) do
-                    local category = name:match("^(fight)_%d+$") or name:match("^(joke)_%d+$")
-                    if category then
-                        for _, rel in ipairs(split_list(lines[name])) do
-                            local key = root .. "\\" .. rel
-                            if not v.set[category][key] then
-                                v.set[category][key] = true
-                                v.keys[category][#v.keys[category] + 1] = key
-                            end
+        local manifest = trio_voice_manifest
+        assert(type(manifest) == "table" and type(manifest.VOICES) == "table", "voice manifest unavailable")
+        for _, spec in ipairs(manifest.VOICES) do
+            local vid = spec.id
+            if type(vid) == "string" and not vid:find("|", 1, true) and not cat.voices[vid] then
+                local v = { id=vid, community=spec.community or "stalker", index=tonumber(spec.index) or 0,
+                    mask=spec.mask == true, requires_ru=spec.requires_ru == true, label_key=spec.label_key,
+                    keys={}, parts={} }
+                for _, category in ipairs(CATEGORIES) do
+                    v.keys[category], v.parts[category] = {}, {}
+                    local entries = manifest.ENTRIES and manifest.ENTRIES[vid] and manifest.ENTRIES[vid][category] or {}
+                    for _, entry in ipairs(entries) do
+                        local key = type(entry.key) == "string" and norm(entry.key)
+                        local parts, valid = {}, type(entry.parts) == "table" and #entry.parts > 0
+                        for _, part in ipairs(entry.parts or {}) do
+                            part = norm(part)
+                            if not valid_path(part) then valid = false end
+                            -- Russian combat/voice lines must never resolve the overridden English path.
+                            if v.requires_ru and category ~= "story" and not part:match("^characters_voice\\trio_voice_ru\\killer_[13]\\") then valid = false end
+                            parts[#parts+1] = part
+                        end
+                        if key and key ~= "" and not key:find("|",1,true) and valid and not v.parts[category][key] then
+                            v.keys[category][#v.keys[category]+1] = key
+                            v.parts[category][key] = parts
                         end
                     end
                 end
-                cat.voices[vid] = v
-                cat.order[#cat.order + 1] = vid
-            else
-                log("catalog: voice '%s' has no root/community, skipped", vid)
+                cat.voices[vid], cat.order[#cat.order+1] = v, vid
             end
         end
-
-        for _, sid in ipairs(split_list(cfg.stories)) do
-            local lines = read_section(ini, sid)
-            local parts = split_list(lines.parts)
-            if #parts > 0 then
-                cat.stories[sid] = { id = sid, parts = parts }
-                cat.story_order[#cat.story_order + 1] = sid
-            end
-        end
-
-        local alias = read_section(ini, "community_alias")
-        for from, to in pairs(alias) do cat.alias[from:lower()] = to:lower() end
     end)
     if not ok then log("catalog load failed: %s", tostring(err)) end
     catalog = cat
     return cat
 end
 
--- Для тестов и перезагрузки каталога.
 function reload_catalog()
     catalog = nil
     exists_cache = {}
@@ -124,21 +101,17 @@ function reload_catalog()
 end
 
 local function voice_has(v, category)
-    if category == "story" then return #load_catalog().story_order > 0 end
-    return v ~= nil and #v.keys[category] > 0
+    return v ~= nil and #candidates(v, category) > 0
 end
 
 function list_voices()
-    local cat = load_catalog()
-    local out = {}
+    local cat, out = load_catalog(), {}
     for _, vid in ipairs(cat.order) do
         local v = cat.voices[vid]
-        out[#out + 1] = {
-            id = v.id, community = v.community, index = v.index,
-            categories = {
-                fight = voice_has(v, "fight"), joke = voice_has(v, "joke"), story = voice_has(v, "story"),
-            },
-        }
+        local item = { id=v.id, community=v.community, index=v.index, mask=v.mask,
+            requires_ru=v.requires_ru, label_key=v.label_key, categories={} }
+        for _, category in ipairs(CATEGORIES) do item.categories[category] = voice_has(v, category) end
+        out[#out+1] = item
     end
     return out
 end
@@ -160,41 +133,73 @@ local function auto_voice()
     local cat = load_catalog()
     local comm = actor_community()
     comm = comm and (cat.alias[comm] or comm)
-    if comm then
-        local partial
-        for _, vid in ipairs(cat.order) do
-            local v = cat.voices[vid]
-            if v.community == comm then
-                if voice_has(v, "fight") and voice_has(v, "joke") and voice_has(v, "story") then return vid end
-                partial = partial or vid
-            end
-        end
-        if partial then return partial end
+    for _, vid in ipairs(cat.order) do
+        local v = cat.voices[vid]
+        if v.community == comm and not v.mask and not v.requires_ru then return vid end
     end
-    if cat.fallback and cat.voices[cat.fallback] then return cat.fallback end
-    return cat.order[1]
+    return cat.voices[cat.fallback] and cat.fallback or cat.order[1]
 end
 
 function resolve_voice(id)
     local cat = load_catalog()
-    if type(id) == "string" and id ~= "auto" and cat.voices[id] then return id end
+    if type(id) == "string" and id ~= "" and id ~= "auto" then
+        return cat.voices[id] and id or nil
+    end
     return auto_voice()
 end
 
+-- Only audited pairs. Numeric suffixes alone also match unrelated EN replacements.
+local masks = {
+    stalker_1="stalker_3", stalker_2="stalker_4", bandit_1="bandit_3", bandit_2="bandit_4",
+    dolg_1="dolg_3", csky_1="csky_3", ecolog_1="ecolog_3", freedom_1="freedom_3",
+    military_1="military_3", greh_1="greh_3", killer_1_original_ru="killer_3_original_ru",
+}
+local ordinary = {}
+for base, mask in pairs(masks) do ordinary[mask] = base end
+
+local function helmet_on()
+    if ui_mcm and ui_mcm.get then
+        local ok, enabled = pcall(ui_mcm.get, "trio_pose/voice_helmet")
+        if ok and (enabled == false or enabled == 0) then return false end
+    end
+    local actor = db and db.actor
+    return actor and actor.item_in_slot and actor:item_in_slot(12)
+end
+
+-- Only the sender resolves equipment. The receiver plays the exact wire key.
+local function playback_voice(id, category)
+    local vid = resolve_voice(id)
+    local base = ordinary[vid] or vid
+    local mask = masks[base]
+    if mask and category ~= "story" and helmet_on()
+        and voice_has(load_catalog().voices[mask], category) then return mask end
+    return base
+end
+
+-- A missing category or missing local installation never selects another voice.
+function category_status(id, category)
+    if not cat_set[category] then return false, "bad_arg", 0 end
+    local cat, vid = load_catalog(), playback_voice(id, category)
+    local v = vid and cat.voices[vid]
+    if not v then return false, "no_voice", 0 end
+    local n = #candidates(v, category)
+    if n > 0 then return true, nil, n end
+    return false, #v.keys[category] == 0 and "no_line" or "missing_files", 0
+end
+
 function has_category(id, category)
-    if not cat_set[category] then return false end
-    local cat = load_catalog()
-    return voice_has(cat.voices[resolve_voice(id)], category)
+    local available = category_status(id, category)
+    return available
 end
 
 -- ---------------------------------------------------------------------------
 -- Звук
 -- ---------------------------------------------------------------------------
 
-local function key_exists(key)
+key_exists = function(key)
     local c = exists_cache[key]
     if c ~= nil then return c end
-    c = true
+    c = false
     if getFS then
         local ok, found = pcall(function() return getFS():exist("$game_sounds$", key .. ".ogg") end)
         if ok then c = found ~= nil and found ~= false end
@@ -236,24 +241,36 @@ local function start_local_part(st)
     end)
     if not ok then stop_snd(snd); return false end
     local len = sound_len_ms(snd)
-    st.snd, st.t0 = snd, time_global()
+    st.snd, st.t0, st.len, st.was_playing = snd, time_global(), len, false
     st.max = len and (len + TAIL_MS) or MAX_PART_MS
     return true
 end
 
 local function part_finished(st, now)
-    if not st.snd then return true end
+    if not st.snd then return true, false end
     local ok, playing = pcall(function() return st.snd:playing() end)
-    local el = now - st.t0
-    if el > st.max then return true end
-    if ok and playing then return false end
-    return el >= GRACE_MS
+    local elapsed = now - st.t0
+    if ok and playing then st.was_playing = true end
+    if elapsed > st.max then return true, false end
+    if ok and playing then return false, false end
+    if elapsed < GRACE_MS then return false, false end
+    -- Only a track observed playing and ending near its known full length can
+    -- produce a reaction. An open failure, early stop or safety timeout cannot.
+    return true, ok and st.was_playing == true and st.len ~= nil and elapsed >= st.len - 250
+end
+
+-- A token scopes cancellation to this sender's exact phrase, even if the same
+-- recording is selected again. Legacy v1 lines still play but have no token.
+local function send_stop(st)
+    if not st.token or not _G.XrrSessionActive then return end
+    pcall(function() xrr_script_event.send(EVT, nil, PROTO .. "|stop|" .. st.token) end)
 end
 
 local function cancel_local(reason)
     local st = state
     if not st then return end
     state = nil
+    send_stop(st)
     stop_snd(st.snd)
     log("local phrase cancelled (%s): %s", tostring(reason), tostring(st.parts[st.idx]))
 end
@@ -264,15 +281,34 @@ local function poll_local()
     local a = db and db.actor
     if not a or not a:alive() then return cancel_local("dead") end
     local now = time_global()
-    if not part_finished(st, now) then return end
+    local finished, natural = part_finished(st, now)
+    if not finished then return end
     stop_snd(st.snd)
     st.snd = nil
     st.idx = st.idx + 1
-    if st.idx > #st.parts then state = nil; return end
+    if st.idx > #st.parts then
+        if not natural then send_stop(st) end
+        state = nil
+        if natural and st.category == "joke" and trio_voice_reactions then
+            local ok, err = pcall(trio_voice_reactions.voice_finished, a)
+            if not ok then log("reaction observer failed: %s", tostring(err)) end
+        end
+        return
+    end
     if not start_local_part(st) then
         log("chain broken at part %d of %s", st.idx, tostring(st.id))
-        state = nil
+        cancel_local("chain broken")
     end
+end
+
+-- Read-only for meeting silence timers; never advances playback or emits audio.
+function is_speaking(object_id)
+    local a = db and db.actor
+    if state and a and a:id() == object_id then return true end
+    for _, r in pairs(remote) do
+        if r.obj_id == object_id then return true end
+    end
+    return false
 end
 
 function is_busy()
@@ -281,21 +317,14 @@ function is_busy()
 end
 
 -- Кандидаты категории, чьи файлы существуют; повтор подряд исключается, если есть выбор.
-local function candidates(v, category)
-    local cat = load_catalog()
+candidates = function(v, category)
     local list = {}
-    if category == "story" then
-        for _, sid in ipairs(cat.story_order) do
-            local s, all = cat.stories[sid], true
-            for _, p in ipairs(s.parts) do
-                if not key_exists(p) then all = false; break end
-            end
-            if all then list[#list + 1] = sid end
+    for _, key in ipairs(v.keys[category] or {}) do
+        local all = true
+        for _, part in ipairs(v.parts[category][key]) do
+            if not key_exists(part) then all = false; break end
         end
-    else
-        for _, key in ipairs(v.keys[category]) do
-            if key_exists(key) then list[#list + 1] = key end
-        end
+        if all then list[#list+1] = key end
     end
     return list
 end
@@ -310,10 +339,10 @@ local function pick(list, memo)
     return pool[math.random(#pool)]
 end
 
-local function send_event(vid, category, key)
+local function send_event(vid, category, key, token)
     if not _G.XrrSessionActive then return false end
     local ok, sent = pcall(function()
-        return xrr_script_event.send(EVT, nil, table.concat({ PROTO, vid, category, key }, "|"))
+        return xrr_script_event.send(EVT, nil, table.concat({ PROTO, vid, category, key, token }, "|"))
     end)
     if not ok then log("send failed: %s", tostring(sent)) end
     return ok and sent
@@ -327,22 +356,23 @@ function play(category, id)
     if is_busy() then return false, "busy" end
 
     local cat = load_catalog()
-    local vid = resolve_voice(id)
-    local v = vid and cat.voices[vid]
-    if not v then return false, "no_line" end
-
     for _ = 1, 4 do
+        local vid = playback_voice(id, category)
+        local v = vid and cat.voices[vid]
+        if not v then return false, "no_line" end
         local list = candidates(v, category)
         local memo = vid .. "/" .. category
         local choice = pick(list, memo)
         if not choice then return false, "no_line" end
 
         local st = { category = category, voice = vid, id = choice, idx = 1 }
-        st.parts = category == "story" and cat.stories[choice].parts or { choice }
+        st.parts = v.parts[category][choice]
         if start_local_part(st) then
             last_pick[memo] = choice
             state = st
-            local sent = send_event(vid, category, choice)
+            phrase_seq = phrase_seq + 1
+            st.token = tostring(time_global()) .. "." .. tostring(phrase_seq)
+            local sent = send_event(vid, category, choice, st.token)
             log("start local voice=%s category=%s key=%s sent=%s", vid, category, choice, tostring(sent))
             return true
         end
@@ -377,15 +407,48 @@ local function find_speaker(sender)
     return nil
 end
 
+-- Stock motions are on the head partition: never request a body/pose cycle.
+-- Unsupported models/APIs must leave the already-started audio alone.
+-- game_object wrappers have no __eq. Capture the engine spawn name, never
+-- retain a wrapper for later native calls (the old object may be destroyed).
+local function spawn_name(obj)
+    local ok, name = pcall(function() return obj:name() end)
+    if ok and type(name) == "string" and name ~= "" then return name end
+end
+
+local function current_avatar(r)
+    local obj = level.object_by_id(r.obj_id)
+    if not obj or obj:id() ~= r.obj_id then return nil end
+    if r.spawn_name and spawn_name(obj) ~= r.spawn_name then return nil end
+    return obj
+end
+
+local function stop_head(r)
+    if not r.head_active then return end
+    r.head_active = false
+    pcall(function()
+        local obj = current_avatar(r)
+        if obj and obj:alive() then obj:play_cycle("head_idle_0", true) end
+    end)
+end
+
+local function start_head(r, obj)
+    local ok = pcall(function() obj:play_cycle("head_talk_0", true) end)
+    -- A native call can fail after changing the head: still attempt idle cleanup.
+    r.head_active = true
+    if not ok then log("native head talk unavailable; keeping remote audio") end
+end
+
 local function stop_remote(sender)
     local r = remote[sender]
     if not r then return end
     remote[sender] = nil
+    stop_head(r)
     stop_snd(r.snd)
 end
 
 local function start_remote_part(r)
-    local obj = level.object_by_id(r.obj_id)
+    local obj = current_avatar(r)
     if not obj or not obj:alive() then return false end
     local snd = make_sound(r.parts[r.idx])
     if not snd then return false end
@@ -394,55 +457,102 @@ local function start_remote_part(r)
         snd.volume = 1.0
     end)
     if not ok then stop_snd(snd); return false end
+    -- Boost only the already-playing remote source. A rejected setter/readback
+    -- must not cancel normal 3D speech, restart it, or affect the local speaker.
+    local gain_ok, gain_err = pcall(function() snd.volume = REMOTE_GAIN end)
+    if not gain_ok then log("remote gain setter unavailable: %s", tostring(gain_err)) end
+    local read_ok, gain = pcall(function() return snd.volume end)
+    log("remote gain requested=%s setter_ok=%s readback=%s", tostring(REMOTE_GAIN), tostring(gain_ok), read_ok and tostring(gain) or "unavailable")
+    -- Some engines expose attenuation only on an active emitter. A missing API
+    -- must leave the normal 3D playback running instead of silencing the line.
+    pcall(function()
+        local near, far = tonumber(snd.min_distance), tonumber(snd.max_distance)
+        if near and far and near > 0 and far > near then
+            snd.min_distance = near * REMOTE_DISTANCE_SCALE
+            snd.max_distance = far * REMOTE_DISTANCE_SCALE
+            log("remote attenuation min=%s max=%s", tostring(snd.min_distance), tostring(snd.max_distance))
+        end
+    end)
     local len = sound_len_ms(snd)
-    r.snd, r.t0 = snd, time_global()
+    r.snd, r.t0, r.len, r.was_playing = snd, time_global(), len, false
     r.max = len and (len + TAIL_MS) or MAX_PART_MS
+    start_head(r, obj)
     return true
 end
 
 local function poll_remote(sender, r)
-    local obj = level.object_by_id(r.obj_id)
-    if not obj or not obj:alive() then return stop_remote(sender) end
+    local obj = current_avatar(r)
+    local mapped = find_speaker(sender)
+    if not obj or not obj:alive() or not mapped or mapped:id() ~= r.obj_id then
+        return stop_remote(sender)
+    end
     local now = time_global()
-    if not part_finished(r, now) then
+    local finished, natural = part_finished(r, now)
+    if not finished then
         pcall(function() r.snd:set_position(obj:position()) end)
         return
     end
+    stop_head(r)
     stop_snd(r.snd)
     r.snd = nil
     r.idx = r.idx + 1
-    if r.idx > #r.parts or not start_remote_part(r) then stop_remote(sender) end
+    if r.idx > #r.parts then
+        stop_remote(sender)
+        if natural and r.category == "joke" and trio_voice_reactions then
+            local ok, err = pcall(trio_voice_reactions.voice_finished, obj)
+            if not ok then log("reaction observer failed: %s", tostring(err)) end
+        end
+    elseif not start_remote_part(r) then stop_remote(sender) end
 end
 
 -- Нет ни повторного random, ни ретрансляции: ключ уже выбран говорящим.
 local function on_event(args, sender)
-    local ver, vid, category, key = tostring(args):match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)$")
-    if ver ~= PROTO then
+    sender = tostring(sender)
+    local cancelled = tostring(args):match("^2|stop|([%d%.]+)$")
+    if cancelled then
+        local r = remote[sender]
+        if r and r.token == cancelled then stop_remote(sender) end
+        return
+    end
+    local ver, vid, category, key, token = tostring(args):match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([%d%.]+)$")
+    if not ver then
+        ver, vid, category, key = tostring(args):match("^(1)|([^|]*)|([^|]*)|([^|]*)$")
+    end
+    if ver ~= PROTO and ver ~= "1" then
         log("drop event from %s: bad format/version", tostring(sender))
         return
     end
     local cat = load_catalog()
     local v = cat.voices[vid]
-    local parts
-    if v and category == "story" then
-        local s = cat.stories[key]
-        parts = s and s.parts
-    elseif v and (category == "fight" or category == "joke") then
-        key = norm(key)
-        if v.set[category][key] then parts = { key } end
+    local parts = v and cat_set[category] and v.parts[category][norm(key)]
+    if parts then
+        for _, part in ipairs(parts) do
+            if not key_exists(part) then
+                log("drop event: missing exact recording %s", tostring(part))
+                return
+            end
+        end
     end
     if not parts then
         log("drop event from %s: unknown %s/%s/%s", tostring(sender), tostring(vid), tostring(category), tostring(key))
         return
     end
     sender = tostring(sender)
-    stop_remote(sender)  -- новая фраза того же говорящего заменяет прежнюю
     local obj = find_speaker(sender)
+    local previous = remote[sender]
+    if previous then
+        if not obj or previous.obj_id ~= obj:id() or not current_avatar(previous) then
+            stop_remote(sender) -- departed/replaced avatar cannot own the new phrase
+        else
+            poll_remote(sender, previous) -- account for a real end before the next event
+            if remote[sender] then return end -- duplicate/intrusion must not interrupt
+        end
+    end
     if not obj then
         log("drop event from %s: speaker avatar not found (other level or out of range)", sender)
         return
     end
-    local r = { parts = parts, idx = 1, obj_id = obj:id(), key = key }
+    local r = { parts = parts, idx = 1, obj_id = obj:id(), spawn_name = spawn_name(obj), key = key, category = category, token = token }
     if start_remote_part(r) then
         remote[sender] = r
         log("start remote voice=%s category=%s key=%s", vid, category, key)

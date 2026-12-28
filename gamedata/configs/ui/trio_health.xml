@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<w>
+ <box x="0" y="0" width="1" height="1"/>
+ <img x="0" y="0" width="1" height="1" stretch="1"/>
+ <t_l x="0" y="0" width="100" height="18"><text font="letterica16" align="l" vert_align="c"/></t_l>
+ <t_c x="0" y="0" width="100" height="18"><text font="letterica16" align="c" vert_align="c"/></t_c>
+ <t_r x="0" y="0" width="100" height="18"><text font="letterica16" align="r" vert_align="c"/></t_r>
+ <h_l x="0" y="0" width="100" height="18"><text font="letterica18" align="l" vert_align="c"/></h_l>
+ <h_c x="0" y="0" width="100" height="18"><text font="letterica18" align="c" vert_align="c"/></h_c>
+ <t_w x="0" y="0" width="100" height="36"><text font="letterica16" align="l" vert_align="c" complex_mode="1"/></t_w>
+ <store_43 x="0" y="0" width="182.40" height="144.00" vert_interval="0" always_show_scroll="0"/>
+ <rows_43 x="0" y="0" width="476.16" height="341.76" vert_interval="0" always_show_scroll="0"/>
+ <queue_43 x="0" y="0" width="62.40" height="334.08" vert_interval="0" always_show_scroll="0"/>
+ <store_1610 x="0" y="0" width="151.99" height="144.00" vert_interval="0" always_show_scroll="0"/>
+ <rows_1610 x="0" y="0" width="396.78" height="341.76" vert_interval="0" always_show_scroll="0"/>
+ <queue_1610 x="0" y="0" width="52.00" height="334.08" vert_interval="0" always_show_scroll="0"/>
+ <store_169 x="0" y="0" width="136.80" height="144.00" vert_interval="0" always_show_scroll="0"/>
+ <rows_169 x="0" y="0" width="357.12" height="341.76" vert_interval="0" always_show_scroll="0"/>
+ <queue_169 x="0" y="0" width="46.80" height="334.08" vert_interval="0" always_show_scroll="0"/>
+ <store_219 x="0" y="0" width="102.60" height="144.00" vert_interval="0" always_show_scroll="0"/>
+ <rows_219 x="0" y="0" width="267.84" height="341.76" vert_interval="0" always_show_scroll="0"/>
+ <queue_219 x="0" y="0" width="35.10" height="334.08" vert_interval="0" always_show_scroll="0"/>
+</w>

@@ -188,12 +188,19 @@ function open(w,target_id)
 end
 
 local standalone
+-- A dead stalker's things are loot, not the player's equipment. The loot mode
+-- and npc_bag are shared with boxes and living companions, so ask the owner.
+function on_corpse(obj)
+    local owner=obj and obj.parent and obj:parent()
+    if not owner or not db.actor or owner:id()==db.actor:id() then return false end
+    return IsStalker and IsStalker(owner) and not owner:alive() or false
+end
 function source_context(inv)
     return (inv._trio_nearby and inv._trio_nearby.stash) or inv.npc_id
 end
 function open_target(inv,id)
     local obj=level.object_by_id(id)
-    if not obj or not trio_service_logic.supports(obj:section()) then return end
+    if not obj or on_corpse(obj) or not trio_service_logic.supports(obj:section()) then return end
     -- This is an accessibility check, never a grant based on npc_id alone.
     local stashId=source_context(inv)
     local snap=trio_service_logic.scan(stashId)
@@ -261,14 +268,17 @@ local function install_property()
     if not cls then return end
     local init=cls.InitProperties
     function cls:TrioServiceAvailable(obj)
-        if not obj or not trio_service_logic.supports(obj:section()) then return false end
+        if not obj or on_corpse(obj) or not trio_service_logic.supports(obj:section()) then return false end
         return trio_service_logic.scan(source_context(self)).items[obj:id()]~=nil
     end
     function cls:TrioServiceOpen(id) return open_target(self,id) end
     function cls:InitProperties(obj,bag,...)
+        -- Closed twice for a corpse: by the menu's bag list and by the item.
+        local partner=bag=="npc_bag" and self.GetPartner and self:GetPartner()
+        local corpse=partner and IsStalker(partner) and not partner:alive()
         self.properties.trio_service={index=10.5,name="st_trio_service_action",
             mode={inventory=true,loot=true,repair=true},
-            cont={actor_bag=true,actor_equ=true,actor_belt=true,npc_bag=true},
+            cont={actor_bag=true,actor_equ=true,actor_belt=true,npc_bag=not corpse or nil},
             precondition1={"TrioServiceAvailable"},action={"TrioServiceOpen"}}
         return init(self,obj,bag,...)
     end

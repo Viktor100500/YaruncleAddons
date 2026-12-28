@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="st_trio_bulk_take"><text>Забираю предметы</text></string>
+    <string id="st_trio_bulk_put"><text>Складываю предметы</text></string>
+</string_table>

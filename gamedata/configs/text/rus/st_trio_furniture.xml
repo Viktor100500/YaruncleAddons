@@ -3,6 +3,5 @@
 <string id="st_trio_furniture_pose"><text>Поза</text></string>
 <string id="st_trio_furniture_sit"><text>Сесть</text></string>
 <string id="st_trio_furniture_lie"><text>Лечь</text></string>
-<string id="st_trio_furniture_blocked"><text>Подход или выход заблокирован.</text></string>
 <string id="st_trio_furniture_busy"><text>Место занято.</text></string>
 </string_table>

@@ -1,0 +1,499 @@
+-- The player's head: the helmet that is worn, on the outfit's own head or on the
+-- face picked in MCM. An outfit whose original model already looks like that is
+-- left alone.
+--
+-- Each supported outfit has a generated model (tools/build_heads.py) holding the
+-- body, its own head and every other one. All parts but the wanted ones get an
+-- invisible texture.
+--
+-- In co-op every player publishes a short head key through xrRazom's per-player
+-- variables, and applies the others' keys to their avatars. The key is a face id or
+-- "own" for a bare head, a helmet id, "helmet:face" or "helmet:own" for a helmet
+-- that leaves the face in sight, or "-" for the outfit's original model.
+local POLL=300
+local VAR="trio_head"
+local HIDDEN_SHADER,HIDDEN_TEXTURE="models\\model_aref","trio\\invisible"
+local MCM_KEY="trio_pose/face"
+local OWN="own" -- the head the outfit's original model has
+local SHELL="ssp99" -- the scientists' helmet, with cloth down to the collar
+local BALACLAVA="bala"
+local CLOTH="clothmask" -- cut for every shape of face, so it has parts of its own per face
+local DEFAULT_FACE={stalker="f07",bandit="paint",csky="f01",dolg="dolg",freedom="camo",
+    killer="isg",ecolog="f03",army="army3",monolith="mono2",renegade="rngd1",greh="greh1",isg="isg"}
+local next_poll,started=0,false
+local sent={}
+local applied=setmetatable({}, {__mode="k"})
+local remote_bound={}
+-- Per object, never per network ID: remember its observed profile body while dressed.
+local bodies=setmetatable({}, {__mode="k"})
+-- Verified character_desc_general_actor.xml source visuals, not a default body.
+-- An exact physical match is usable after slot removal even when outfit and
+-- profile share the same mesh. A later engine visual still replaces this choice.
+local PROFILE_VISUALS={
+    ["actors\\stalker_hero_coc\\sviter_3"]=true,
+    ["actors\\stalker_neutral\\stalker_neutral_0"]=true,
+    ["actors\\stalker_bandit\\stalker_bandit_a"]=true,
+    ["actors\\stalker_neutral\\stalker_neutral_1"]=true,
+    ["actors\\stalker_nebo\\stalker_nebo_r2"]=true,
+    ["actors\\stalker_merc\\stalker_mercen2a_mask"]=true,
+    ["actors\\stalker_neutral\\stalker_neutral1b"]=true,
+    ["actors\\stalker_zombied\\stalker_zombied_1"]=true,
+}
+
+
+
+local function data()
+    local catalog=trio_head_data
+    if catalog and catalog.suits and next(catalog.suits) then return catalog end
+end
+
+function available() return data()~=nil end
+function faces_available() return available() and not data().bare_only end
+
+local function path(value)
+    return (tostring(value or ""):lower():gsub("/","\\"):gsub("%.ogf$",""))
+end
+
+local function release_remote(keep)
+    for obj,id in pairs(remote_bound) do
+        if not keep[obj] then
+            local live=level and level.object_by_id(id)
+            local state=applied[obj]
+            if rawequal(live,obj) and state and path(obj:get_visual_name())==state.model then
+                obj:set_visual_name(state.original)
+            end
+            applied[obj]=nil
+            bodies[obj]=nil
+        end
+    end
+    remote_bound=keep
+end
+
+local function is_helmet(id)
+    for _,head in pairs(data().helmets) do
+        if head==id then return true end
+    end
+    return false
+end
+
+local function known_face(id)
+    for _,head in ipairs(data().heads) do
+        if head.id==id and not is_helmet(id) then return true end
+    end
+    return false
+end
+
+-- The face picked in MCM, or nil for "auto".
+local function chosen_face()
+    local chosen=ui_mcm and ui_mcm.get and ui_mcm.get(MCM_KEY)
+    if type(chosen)=="string" and known_face(chosen) then return chosen end
+end
+
+function face()
+    local chosen=chosen_face()
+    if chosen then return chosen end
+    local community=get_actor_true_community and get_actor_true_community()
+        or db.actor:character_community()
+    return DEFAULT_FACE[tostring(community):gsub("^actor_","")] or DEFAULT_FACE.stalker
+end
+
+local function original_visual(section)
+    local ini=system_ini()
+    if not section or section=="" or not ini:section_exist(section) then return nil,false end
+    if not ini:line_exist(section,"actor_visual") then return nil,false end
+    local supported=not ini:line_exist(section,"helmet_avaliable") or ini:r_bool(section,"helmet_avaliable")
+    return path(ini:r_string(section,"actor_visual")),supported
+end
+
+-- Profile visuals belong to the object, not to [actor] or to its faction.
+-- A newly joined avatar may already carry a generated visual from the wire.
+local function source_visual(current)
+    if data().suits[current] then return current end
+    for original,suit in pairs(data().suits) do
+        if current==suit.model then return original end
+    end
+    return current
+end
+
+local function body_visual(obj,section)
+    local current=path(obj:get_visual_name())
+    local previous=applied[obj]
+    local body=bodies[obj]
+    if not body then body={dressed={}} bodies[obj]=body end
+    if section and section~="" then
+        local original,supported=original_visual(section)
+        -- Capture a profile observed before the engine changes into the outfit.
+        -- An already dressed model cannot tell us which character profile owns it.
+        if not body.bare and not body.section and not previous and original
+            and current~=original and current~=(data().suits[original] or {}).model then
+            body.bare=source_visual(current)
+        end
+        -- Every observed outfit remains a sentinel: an engine callback may
+        -- restore an earlier outfit after several rapid equipment changes.
+        if original then
+            body.dressed[original]=true
+            local model=(data().suits[original] or {}).model
+            if model then body.dressed[model]=true end
+        end
+        body.section,body.outfit=section,original
+        return original,supported
+    end
+    local owned=previous and current==previous.model
+    local dressed=body.dressed[current]
+    local physical
+    if not body.bare and (owned or dressed) then
+        local observed=source_visual(current)
+        -- Resolve this exact physical mesh only, without remembering it as the
+        -- owner's body. It must not be carried across another outfit change.
+        if PROFILE_VISUALS[observed] then physical=observed end
+    end
+    if owned or dressed then
+        -- Never inherit the outfit when slot 7 empties. Keep the last actual
+        -- profile body; an unknown startup profile is left for the engine.
+        local original=body.bare or physical or (previous and not previous.section and previous.original)
+        -- Retain the dressed sentinel until an actual profile is observed.
+        -- key() and apply() both resolve this body, and the engine may lag.
+        if original and not physical then body.section,body.outfit=nil,nil end
+        return original,original~=nil
+    end
+    body.bare=source_visual(current)
+    body.section,body.outfit=nil,nil
+    return body.bare,true
+end
+
+local function head_entry(id)
+    for _,entry in ipairs(data().heads) do
+        if entry.id==id then return entry end
+    end
+end
+
+local function has_own_head(suit)
+    for _,n in ipairs(suit.own) do
+        if n>0 then return true end
+    end
+    return false
+end
+
+-- The head key for what the local player wears.
+function key(actor)
+    local outfit=actor:item_in_slot(7)
+    local visual,supported=body_visual(actor,outfit and outfit:section())
+    local suit=supported and visual and data().suits[visual]
+    local helmet=actor:item_in_slot(12)
+    local id=helmet and data().helmets[helmet:section()]
+    if helmet and not id then return "-" end
+    if id and not head_entry(id).open then return id end
+    local shown=chosen_face()
+    -- Unknown bodies wait for the engine. Known bodies use the same reviewed
+    -- empty-slot policy as outfits, preserving the observed object's identity.
+    if not helmet and not outfit and not shown and (not suit or suit.native) then return "-" end
+    if not shown then
+        local original=suit and (id and (suit.worn==id or (suit.originals or {})[id])
+            or not id and suit.native)
+        shown=suit and (original or has_own_head(suit)) and OWN or face()
+    end
+    return id and (id..":"..shown) or shown
+end
+
+-- (helmet entry or nil, face id, "own" or nil for a closed helmet), or nothing for a bad key.
+local function parse(value)
+    if type(value)~="string" then return end
+    local first,second=value:match("^([%w]+):([%w]+)$")
+    first=first or value
+    if not is_helmet(first) then
+        if second or not (first==OWN or known_face(first)) then return end
+        return true,nil,first
+    end
+    local entry=head_entry(first)
+    if not entry or entry.open~=(second~=nil) then return end
+    if second and not (second==OWN or known_face(second)) then return end
+    return true,entry,second
+end
+
+-- Whether the outfit's original model shows just this.
+local function is_original(suit,helmet,shown)
+    -- Matching equipment always restores the complete original, including its face.
+    -- The MCM choice remains stored and resumes for other combinations.
+    -- Keep the complete stock soldier in Auto. An explicit face uses its own fitted bandana.
+    if helmet and helmet.id=="bandana" and shown~=OWN and suit.bandana_fits then return false end
+    if helmet then return suit.worn==helmet.id or (suit.originals or {})[helmet.id]==true end
+    return suit.native==true and shown==OWN
+end
+
+-- Indices (from 0, in file order) of the parts that stay visible. The order is
+-- that of build() in tools/build_heads.py.
+local function visible_parts(suit,helmet,face_id)
+    local catalog,shown,at=data(),{},0
+    local function add(count,visible)
+        if visible then
+            for i=at,at+count-1 do shown[i]=true end
+        end
+        at=at+count
+    end
+    local id=helmet and helmet.id
+    local has_own=has_own_head(suit)
+    if face_id==OWN and not has_own then face_id=DEFAULT_FACE.stalker end
+    -- No cloth mask over a balaclava.
+    if id==CLOTH and face_id==OWN and suit.plain~="" then face_id=suit.plain end
+    -- A mask leaves the hood up, which covers the back of the head.
+    local up=not id or catalog.masks[id]==true
+    local bare=not (up and suit.hood)
+    -- A head made for its hood has no nape to show without it: a whole one takes its place.
+    if face_id==OWN and bare and suit.twin and suit.twin~="" then face_id=suit.twin end
+    local own=face_id==OWN
+    local empty=not id and own and (suit.empty_parts or 0)>0
+    local replace_own=empty and suit.empty_replace_own
+    local bandanaface
+    if id=='bandana' and not (own and suit.bandana_full) then
+        for _,alt in ipairs(suit.bandanafaces or {}) do
+            if alt.id==face_id then bandanaface=alt break end
+        end
+    end
+    -- A knitted neck under helmets that hide the face, and where no other fits.
+    local knitted
+    if id==SHELL then knitted=false
+    elseif face_id then knitted=own and bare and not suit.full or face_id==BALACLAVA
+    else knitted=not (up and has_own and suit.bare) or id==BALACLAVA end
+    local neck=id~=SHELL and not knitted and (own or not face_id)
+    local lining=face_id~=nil and not own and not knitted
+    add(suit.core,true)
+    add(suit.up,up)
+    add(suit.down,not up)
+    add(suit.neck[1],lining)
+    add(suit.neck[2],lining and bare)
+    add(suit.neck[3],knitted)
+    add(suit.neck[4],knitted and bare)
+    add(suit.own[1],own and not bandanaface and not replace_own)
+    add(suit.own[2],neck and not replace_own)
+    add(suit.own[3],own and bare and not bandanaface and not replace_own)
+    add(suit.own[4],neck and bare and not replace_own)
+    local fit=id=="bandana" and suit.bandana_fits and suit.bandana_fits[face_id]
+    local shape=own and catalog.shapes+1 or 0
+    for _,head in ipairs(catalog.heads) do
+        local visible=head.id==id or (head.id==face_id and not bandanaface)
+        if fit and head.id=="bandana" then visible=false end
+        if head.id==face_id then shape=head.shape end
+        local first=at
+        add(head.front,visible)
+        -- An air hose is screwed in where the filter was.
+        if visible and suit.hoses>0 and head.filter>=0 then shown[first+head.filter]=nil end
+        add(head.back,visible and bare)
+    end
+    -- Straps, laid around every shape of head and around the outfit's own one.
+    for _,kind in ipairs(catalog.straps) do
+        for i=1,catalog.shapes+(has_own and 1 or 0) do
+            local visible=helmet~=nil and helmet.strap==kind and i==shape
+            add(1,visible)
+            add(1,visible and bare)
+        end
+    end
+    -- The cloth mask for every mesh of a face, then the one for the outfit's own head.
+    local cloth=id==CLOTH and (own and suit.cloth or face_id and head_entry(face_id).cloth) or 0
+    -- The two reviewed green masks are sewn to their own original faces.
+    -- Show exactly that underlayer only for auto OWN with no equipped helmet.
+    if not id and own and suit.empty_cloth then cloth=suit.cloth end
+    for i=1,catalog.cloths do
+        add(1,i==cloth)
+        add(suit.hood and 0 or 1,i==cloth)
+    end
+    add(suit.sewn[1],cloth==catalog.cloths+1)
+    add(suit.sewn[2],cloth==catalog.cloths+1 and bare)
+    add(1,id==SHELL)
+    -- The outfit's air hoses: first led into the raised hood, then one set for every
+    -- inlet, at last tucked under the collar.
+    if suit.hoses>0 then
+        local sets=2
+        for _ in pairs(catalog.inlets) do sets=sets+1 end
+        local variant=id and catalog.inlets[id] or bare and sets-1 or 0
+        if empty and suit.empty_hose=="plain" then variant=sets-1
+        elseif empty and suit.empty_hose=="hood" then variant=0 end
+        for i=0,sets-1 do add(suit.hoses,i==variant) end
+    end
+    for _,alt in ipairs(suit.bandanafaces or {}) do
+        add(alt.front,alt==bandanaface)
+        add(alt.back,alt==bandanaface and bare)
+    end
+    -- Dedicated empty OWN additions are appended after all existing children.
+    add(suit.empty_parts or 0,empty)
+    -- Extra bandanas follow the original children. All existing IDs stay fixed.
+    at=at+(suit.bandana_extra or 0)
+    if fit then shown[fit]=true end
+    if at==suit.parts then return shown end
+end
+
+local function paint(shaders,shown,set,reset)
+    if type(shaders)~="table" then return end
+    local ids={}
+    for id in pairs(shaders) do ids[#ids+1]=id end
+    table.sort(ids)
+    for index,id in ipairs(ids) do
+        local hidden=path(shaders[id].texture)==HIDDEN_TEXTURE
+        if shown[index-1] then
+            if hidden then reset(id) end
+        elseif not hidden then
+            set(id)
+        end
+    end
+end
+
+-- Puts the head named by value on a character wearing the outfit section.
+function apply(obj,section,value)
+    if not data() then return end
+    local original,supported=body_visual(obj,section)
+    local current=path(obj:get_visual_name())
+    local previous=applied[obj]
+    local suit=supported and original and data().suits[original]
+    local valid,helmet,shown_face=parse(value)
+    local native=suit and valid and is_original(suit,helmet,shown_face)
+    local shown=suit and valid and not native and visible_parts(suit,helmet,shown_face)
+    if not shown then
+        if previous and current==previous.model then
+            local target=original
+            if target and current~=target then obj:set_visual_name(target) end
+        elseif suit and current==suit.model then obj:set_visual_name(original) end
+        -- Keep an owned original binding for later outfit removal, including
+        -- unknown/invalid helmet keys. Unknown external visuals are never acquired.
+        if suit and original and (current==original or current==suit.model or (previous and current==previous.model)) then
+            applied[obj]={model=original,original=original,section=section}
+        else
+            applied[obj]=nil
+        end
+        return
+    end
+    if current~=suit.model then
+        -- Only our exact previous binding may cross to another generated body.
+        if current~=original and not (previous and current==previous.model) then
+            applied[obj]=nil
+            return
+        end
+        obj:set_visual_name(suit.model)
+    end
+    applied[obj]={model=suit.model,original=original,section=section}
+    local shaders=obj:get_shaders()
+    local n=0
+    for _ in pairs(shaders or {}) do n=n+1 end
+    if n~=suit.parts then
+        obj:set_visual_name(original)
+        applied[obj]={model=original,original=original,section=section}
+        return
+    end
+    paint(shaders,shown,
+        function(id) obj:set_shader(id,HIDDEN_SHADER,HIDDEN_TEXTURE) end,
+        function(id) obj:reset_shader(id) end)
+    if obj.get_legs_shaders and obj.set_legs_shader and obj.reset_legs_shader and db and rawequal(obj,db.actor) then
+        paint(obj:get_legs_shaders(),shown,
+            function(id) obj:set_legs_shader(id,HIDDEN_SHADER,HIDDEN_TEXTURE) end,
+            function(id) obj:reset_legs_shader(id) end)
+    end
+end
+
+local function in_session()
+    return XrrPlayers and ((XrrIsHosted and XrrIsHosted()) or (XrrIsConnected and XrrIsConnected()))
+end
+
+-- Writes only changes, and repeats them now and then for players who reconnect.
+local function publish(slot,value,write)
+    local last=sent[slot]
+    if last and last.value==value and time_global()-last.at<5000 then return end
+    sent[slot]={value=value,at=time_global()}
+    write(value)
+end
+
+-- The host reads what each peer published and passes it on to the other peers,
+-- because a peer can only read variables set on itself.
+local function sync(own)
+    local players=XrrPlayers()
+    local keep={}
+    local host=(XrrIsHost or XrrIsHosted or function() return false end)()
+    local peers={}
+    local counts={}
+    for i=1,players:GetPeerCount() do
+        local nick,netid=players:GetPeerNicknameAt(i),players:GetPeerNetidAt(i)
+        if type(nick)=="string" and nick~="" and type(netid)=="string"
+            and netid:match("^%d+$") and not netid:match("^0+$") then
+            local ok,id=pcall(function() return players:GetPeerLocalIdAt(i) end)
+            peers[#peers+1]={roster_id=ok and id or nil,nick=nick,netid=netid,host=players:IsPeerHostAt(i),outfit=players:GetPeerOutfitAt(i)}
+        end
+    end
+    -- Resolve all forward mappings first; duplicate IDs cannot identify a peer.
+    for _,peer in ipairs(peers) do
+        local ok,id=pcall(function() return peer.roster_id or players:PeerAvatarId(peer.netid) end)
+        if ok and type(id)=="number" and id>0 and id<65535 and id%1==0 then
+            peer.avatar_id=id
+            counts[id]=(counts[id] or 0)+1
+        end
+    end
+    if not host then publish(VAR,own,function(v) players:SetPeerVar(VAR,v) end) end
+    for _,peer in ipairs(peers) do
+        local value
+        if host then
+            value=players:GetPeerVarOf(peer.nick,VAR)
+        else
+            value=players:GetPeerVar(peer.host and VAR.."_host" or VAR.."_"..peer.nick)
+        end
+        if host then
+            publish(peer.nick.."|host",own,function(v) players:SetPeerVarOf(peer.nick,VAR.."_host",v) end)
+            for _,other in ipairs(peers) do
+                if other.nick~=peer.nick and value and value~="" then
+                    publish(other.nick.."|"..peer.nick,value,function(v) players:SetPeerVarOf(other.nick,VAR.."_"..peer.nick,v) end)
+                end
+            end
+        end
+        if value and value~="" then
+            local avatar_id=peer.avatar_id
+            local avatar=avatar_id and counts[avatar_id]==1 and level.object_by_id(avatar_id)
+            -- Some xrRazom builds expose server dummy helpers only on the host.
+            -- Missing/throwing APIs disable remote replacement, never local rendering.
+            local ok,owned=pcall(function()
+                return avatar and not rawequal(avatar,db.actor) and avatar:alive()
+                    and avatar:id()==avatar_id and clsid and clsid.xrr_avatar
+                    and avatar:clsid()==clsid.xrr_avatar
+                    and (peer.roster_id==avatar_id or (players:IsPlayerDummy(avatar_id)
+                        and players:PlayerDummyPeerNetid(avatar_id)==peer.netid))
+            end)
+            if ok and owned then
+                apply(avatar,peer.outfit,value)
+                keep[avatar]=avatar_id
+            end
+        end
+    end
+    release_remote(keep)
+end
+
+function update()
+    local actor=db and db.actor
+    if not actor or not actor:alive() or not data() then return end
+    local outfit=actor:item_in_slot(7)
+    local own=key(actor)
+    apply(actor,outfit and outfit:section(),own)
+    if in_session() then sync(own) else release_remote({}) end
+end
+
+function get_option()
+    local content={{"auto","trio_head_face_auto"}}
+    if data() then
+        for _,head in ipairs(data().heads) do
+            if not is_helmet(head.id) then content[#content+1]={head.id,"trio_head_face_"..head.id} end
+        end
+    end
+    return {id="face",type="list",val=0,def="auto",content=content}
+end
+
+function on_game_start()
+    if started or not available() then return end
+    started=true
+    RegisterScriptCallback("actor_on_first_update",function()
+        sent,remote_bound,next_poll={},{},0
+        applied=setmetatable({}, {__mode="k"})
+        bodies=setmetatable({}, {__mode="k"})
+    end)
+    RegisterScriptCallback("actor_on_update",function()
+        if time_global()<next_poll then return end
+        next_poll=time_global()+POLL
+        local ok,err=pcall(update)
+        if not ok and printf then
+            printf("[trio_head] update failed: %s",tostring(err))
+            next_poll=time_global()+10000
+        end
+    end)
+end

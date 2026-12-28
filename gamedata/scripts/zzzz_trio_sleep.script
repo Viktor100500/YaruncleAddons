@@ -1,0 +1,39 @@
+-- Sleep Balance checks shelter after tiredness and injuries. A furnished
+-- bed by a Clear Sky campfire counts for that one check only. Never publish
+-- current_safe_cover or change surge protection, packing or party sleep.
+local beds={placeable_bed_1=true,placeable_bed_2=true,placeable_bed_3=true}
+local function courtyard(p)
+    if not p or math.abs(p.y-.875)>2 then return false end
+    -- mar_smart_terrain_base_campfire_1 / _2 on k00_marsh.
+    return (p.x+147.916)^2+(p.z+292.335)^2<=12^2
+        or (p.x+157.064)^2+(p.z+310.956)^2<=12^2
+end
+function sheltered(id)
+    if type(id)~="number" or level.name()~="k00_marsh" or not db.actor then return false end
+    local obj=level.object_by_id(id)
+    if not obj or not beds[obj:section()] then return false end
+    local actor,bed=db.actor:position(),obj:position()
+    if not courtyard(actor) or not courtyard(bed) or actor:distance_to(bed)>3 then return false end
+    if surge_manager and surge_manager.is_started() or psi_storm_manager and psi_storm_manager.is_started() then return false end
+    return true
+end
+function on_game_start()
+    local cls=ui_sleep_dialog and ui_sleep_dialog.UISleep
+    if not cls or not cls.TestAndShow or cls.trio_courtyard then return end
+    cls.trio_courtyard=true
+    local check=cls.TestAndShow
+    function cls:TestAndShow(force)
+        if force==true or not sheltered(self.ph_sleepbag_id) then return check(self,force) end
+        -- The native dialog has no separate hook for shelter. Wrap only its
+        -- synchronous 1.5 m predicate, preserving xrRazom's ID queries.
+        local nearby=item_tent.get_nearby_tent
+        item_tent.get_nearby_tent=function(dist,want_id,...)
+            if dist==1.5 and not want_id then return true end
+            return nearby(dist,want_id,...)
+        end
+        local ok,result=pcall(check,self,force)
+        item_tent.get_nearby_tent=nearby
+        if not ok then error(result,0) end
+        return result
+    end
+end

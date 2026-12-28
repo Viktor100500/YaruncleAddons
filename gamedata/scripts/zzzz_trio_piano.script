@@ -1,0 +1,265 @@
+-- Hideout Furniture piano. Only host-confirmed actions make sound in co-op.
+-- Auto uses a cursor in each machine's own HF sheet, never a transmitted score.
+local EVENT = "trio:piano"
+local ui, installed, native_auto
+local instruments, sheets, ids = {}, {}, {}
+local sessions, voices, seen, probes = {}, {}, {}, {}
+local seq, offset, next_probe, probe = 0, nil, 0, nil
+local function piano(id)
+    local obj = id and level.object_by_id(id)
+    if obj and obj:section() == "placeable_piano" then return obj end
+end
+
+local function sheet_id(sheet)
+    -- HF enumerates sections with pairs(); menu indices need not match.
+    local n = #sheet.chart
+    local identity = sheet.title.."|"..sheet.score
+    for i = 1, #identity do n = (n * 131 + identity:byte(i)) % 2147483647 end
+    return tostring(n)
+end
+
+local function strike(obj, bank, index, delay)
+    local key = ui.notes[index]
+    local path = key and bank[key]
+    if not path or not getFS():exist("$game_sounds$", path..".ogg") then return end
+    local snd = sound_object(path)
+    snd:play_at_pos(obj, obj:position(), delay / 1000, sound_object.s3d)
+    snd.volume = ui.volume
+    voices[snd] = {id=obj:id(), until_ms=time_global()+delay+500}
+end
+
+local function show(obj, sheet, note, delay)
+    local dialog = ui.GUI
+    if not dialog or dialog.obj_id ~= obj:id() or not dialog:IsShown()
+        or ui.sheets[ui.sheets_index] ~= sheet then return end
+    local sharp = note:find("#",1,true) ~= nil
+    dialog:AnimateKeyPress(note,sharp)
+    CreateTimeEvent("PlayablePiano","ReleaseKey-"..note,(delay+100)/1000,
+        dialog.AnimateKeyRelease,dialog,note,sharp)
+end
+
+local function render(obj, instrument, sheet, cursor, shift, delay)
+    local bank = instruments[instrument]
+    if sheet == "-" then
+        if bank then strike(obj,bank,cursor+shift,delay) end
+        return
+    end
+    local data = sheets[sheet]
+    if not data then return end
+    if cursor == 0 then
+        local dlg = ui.GUI
+        if dlg and dlg.obj_id == obj:id() and ui.sheets[ui.sheets_index] == data then
+            dlg.autoplay_btn:SetCheck(false)
+        end
+        return
+    end
+    local part = data.chart[cursor]
+    if not bank or not part then return end
+    for _, note in ipairs(part.notes or {part.note}) do
+        local index = ui.note2i[note]
+        if index then
+            strike(obj,bank,index+shift,delay)
+            show(obj,data,note,delay)
+        end
+    end
+end
+
+-- A use intent maps the peer's furniture id to the host's. Return events
+-- identify the physical piano by level and position, never a foreign id.
+local function emit(obj, control, cursor, at)
+    local pos, now = obj:position(), time_global()
+    seq = seq + 1
+    local packet = table.concat({level.name(),math.floor(pos.x*100),math.floor(pos.y*100),
+        math.floor(pos.z*100),seq,now,at,control.bank,control.sheet,cursor,control.shift},"|")
+    xrr_script_event.send(EVENT,nil,packet)
+    render(obj,control.bank,control.sheet,cursor,control.shift,math.max(0,at-now))
+end
+
+local function calibrate(now)
+    if not XrrHosting and now >= next_probe then
+        probe, next_probe = now, now+2000
+        xrr_script_event.send(EVENT,"host","?"..now)
+    end
+end
+
+local function receive(data, sender)
+    if not XrrSessionActive or type(data) ~= "string" or #data > 200 then return end
+    local now = time_global()
+    if XrrHosting then
+        if type(sender) ~= "string" or not sender:match("^%d+$") or not data:match("^%?%d+$")
+            or #data > 13 or now < (probes[sender] or 0) then return end
+        probes[sender] = now + 500
+        return xrr_script_event.send(EVENT,sender,data.."|"..now)
+    end
+    if sender ~= "host" then return end
+    local echo, stamp = data:match("^%?(%d+)|(%d+)$")
+    if echo then
+        if probe and echo == tostring(probe) and now >= probe and now-probe < 1500 then
+            offset = tonumber(stamp) + math.floor((now-probe)/2) - now
+            probe, next_probe = nil, now+15000
+        end
+        return
+    end
+    local map,x,y,z,generation,sent,at,bank,sheet,cursor,shift = data:match(
+        "^([%w_]+)|(%-?%d+)|(%-?%d+)|(%-?%d+)|(%d+)|(%d+)|(%d+)|([%w_]+)|([%d%-]+)|(%d+)|(%-?%d+)$")
+    if map ~= level.name() or #x>7 or #y>7 or #z>7 or #generation>12 then return end
+    local pos = vector():set(tonumber(x)/100,tonumber(y)/100,tonumber(z)/100)
+    local closest, distance = nil, 0.35
+    level.iterate_nearest(pos,2,function(obj)
+        if obj and obj:section()=="placeable_piano" then
+            local d = obj:position():distance_to(pos)
+            if d < distance then closest,distance = obj,d end
+        end
+        return false
+    end)
+    if not closest or tonumber(generation) <= (seen[closest:id()] or 0) then return end
+    seen[closest:id()] = tonumber(generation)
+    calibrate(now)
+    local remaining = tonumber(at) - (offset and now+offset or tonumber(sent))
+    if remaining < -500 or remaining > 500 then
+        offset, next_probe = nil, 0
+        return
+    end
+    render(closest,bank,sheet,tonumber(cursor),tonumber(shift),math.max(0,remaining))
+end
+
+local function accept(id, _, args, sender)
+    if not XrrHosting or type(args) ~= "string" or #args > 120 then return end
+    local obj = piano(id)
+    if not obj then return end
+    if sender then
+        local avatar = xrr_use_intent.requester_avatar(sender)
+        if not avatar or avatar:position():distance_to(obj:position()) > 6 then return end
+    end
+    local op,bank,sheet,index,tempo,shift = args:match(
+        "^([KAPTS])|([%w_]+)|([%d%-]+)|(%d+)|(%d+)|(%-?%d+)$")
+    if not op or not instruments[bank] then return end
+    index,tempo,shift = tonumber(index),tonumber(tempo),tonumber(shift)
+    if tempo < 1 or tempo > 600 or math.abs(shift)>84 then return end
+    local now = time_global()
+    local control = {bank=bank,sheet=sheet,shift=shift,tempo=tempo}
+    if op == "K" then
+        if sheet=="-" and ui.notes[index] and ui.notes[index+shift] then emit(obj,control,index,now+45) end
+        return
+    end
+    if not sheets[sheet] then return end
+    local r = sessions[id]
+    if op == "A" then
+        if r and r.sheet ~= sheet then emit(obj,r,0,now) end
+        control.cursor = r and r.paused and r.sheet==sheet and r.cursor or 1
+        control.at = now + 100
+        sessions[id] = control
+    elseif r and r.sheet == sheet then
+        if op == "P" or op == "S" then
+            if op == "S" then sessions[id] = nil else r.paused = true end
+            emit(obj,r,0,now)
+        else
+            r.bank,r.tempo,r.shift = bank,tempo,shift
+        end
+    end
+end
+
+local function submit(dialog, op, index)
+    if not dialog or not piano(dialog.obj_id) then return end
+    local sheet = op=="K" and "-" or ids[ui.sheets[ui.sheets_index]]
+    if not sheet then return end
+    local tempo = tonumber(dialog.tempo_value:GetText()) or 100
+    local shift = tonumber(dialog.transpose_value:GetText()) or 0
+    local args = table.concat({op,ui.note2snd.name,sheet,index or 0,math.floor(tempo),math.floor(shift)},"|")
+    if XrrHosting then return accept(dialog.obj_id,0,args) end
+    xrr_use_intent.request{verb=EVENT,obj_id=dialog.obj_id,state=0,args=args}
+end
+
+local function tick()
+    local now = time_global()
+    for snd, v in pairs(voices) do
+        if not piano(v.id) or not XrrSessionActive then
+            snd:stop()
+            voices[snd] = nil
+        elseif now > v.until_ms and not snd:playing() then
+            voices[snd] = nil
+        end
+    end
+    if XrrSessionActive and native_auto then
+        RemoveTimeEvent("PlayablePiano","IterateChart")
+        native_auto = nil
+        if ui.GUI and ui.GUI.autoplay_btn:GetCheck() then submit(ui.GUI,"A") end
+    end
+    if not XrrHosting then return end
+    for id, r in pairs(sessions) do
+        local obj = piano(id)
+        if not obj then
+            sessions[id] = nil
+        elseif not r.paused and now + 100 >= r.at then
+            -- Advance on the host only. After a hitch resume without a burst.
+            r.at = math.max(r.at,now)
+            local part = sheets[r.sheet].chart[r.cursor]
+            if not part then
+                emit(obj,r,0,now)
+                sessions[id] = nil
+            else
+                if part.type == "wait" then
+                    r.at = r.at + 60000 / (r.tempo * part.wait)
+                else
+                    emit(obj,r,r.cursor,math.floor(r.at))
+                end
+                r.cursor = r.cursor + 1
+            end
+        end
+    end
+end
+
+local function clear()
+    for snd in pairs(voices) do snd:stop() end
+    sessions,voices,seen,probes = {},{},{},{}
+    offset,next_probe,probe,native_auto = nil,0,nil,nil
+end
+
+function on_game_start()
+    if installed or not _G.xrr_register_cleanup or not xrr_use_intent or not xrr_script_event then return end
+    ui = ui_furniture_piano
+    if not (ui and ui.UIFurniturePiano and ui.notes and ui.note2i and ui.instruments and ui.sheets
+        and ui.sheets_index and ui.note2snd and ui.volume) then return end
+    installed = true
+    for _,bank in pairs(ui.instruments) do instruments[bank.name] = bank end
+    for _,sheet in ipairs(ui.sheets) do
+        local key = sheet_id(sheet)
+        ids[sheet],sheets[key] = key,sheet
+    end
+    local cls = ui.UIFurniturePiano
+    local play, auto, select = ui.PlaySound, cls.ToggleAutoplay, cls.OnSheetSelect
+    local open = cls.TestAndShow
+    cls.TestAndShow = function(dialog, id)
+        if XrrSessionActive then calibrate(time_global()) end
+        return open(dialog,id)
+    end
+    ui.PlaySound = function(note)
+        if not XrrSessionActive then return play(note) end
+        if ui.note2i[note] then submit(ui.GUI,"K",ui.note2i[note]) end
+    end
+    cls.ToggleAutoplay = function(dialog)
+        if not XrrSessionActive then
+            native_auto = dialog.autoplay_btn:GetCheck()
+            return auto(dialog)
+        end
+        RemoveTimeEvent("PlayablePiano","IterateChart")
+        submit(dialog,dialog.autoplay_btn:GetCheck() and "A" or "P")
+    end
+    cls.OnSheetSelect = function(dialog)
+        if XrrSessionActive and dialog.autoplay_btn:GetCheck() then submit(dialog,"S") end
+        return select(dialog)
+    end
+    for _,name in ipairs({"UpdateTempo","UpdateTranspose","OnInstrumentSelect"}) do
+        local native = cls[name]
+        cls[name] = function(dialog)
+            native(dialog)
+            if XrrSessionActive and dialog.autoplay_btn:GetCheck() then submit(dialog,"T") end
+        end
+    end
+    xrr_use_intent.register(EVENT,accept)
+    xrr_script_event.register(EVENT,receive)
+    RegisterScriptCallback("actor_on_update",tick)
+    RegisterScriptCallback("actor_on_net_destroy",clear)
+    RegisterScriptCallback("on_before_level_changing",clear)
+    xrr_register_cleanup(clear)
+end

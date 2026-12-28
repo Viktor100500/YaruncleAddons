@@ -1,0 +1,111 @@
+-- xrRazom 1.6 / GAMMA 0.9.5.1. The SeDzhiMol VAL sits high above its origin
+-- with the GFY offset. Use xrRazom's XAGNA base VAL transform for this
+-- avatar's CWeapon only. No section inheritance, HUD, strap or pose changes.
+local SECTION = "wpn_val"
+local MODEL = "dynamics\\weapons\\wpn_val\\wpn_val"
+local GFY_POS = {-0.011503, 0.037111, 0.041798}
+local GFY_ROT = {2.647472, -3.952933, 9.266138}
+local BASE_POS = {-0.043974, -0.130569, -0.000355}
+local BASE_ROT = {0.254722, -4.49195, 7.706167}
+
+local held = {}
+local next_check, started, reported = 0, false, false
+
+local function model(name)
+    return (tostring(name or ""):lower():gsub("/", "\\"):gsub("%.ogf$", ""))
+end
+
+-- Check the live, merged DLTX values. A different pack may already be fixed.
+local function matches(ini, key, expected)
+    if not ini:line_exist(SECTION, key) then return false end
+    local n = 0
+    for part in ini:r_string(SECTION, key):gmatch("[^,]+") do
+        n = n + 1
+        local v = tonumber(part)
+        if not v or not expected[n] or math.abs(v - expected[n]) > 0.000001 then return false end
+    end
+    return n == 3
+end
+
+local function compatible()
+    local ini = system_ini()
+    return ini:section_exist(SECTION) and ini:line_exist(SECTION, "visual")
+        and model(ini:r_string(SECTION, "visual")) == MODEL
+        and matches(ini, "position", GFY_POS) and matches(ini, "orientation", GFY_ROT)
+end
+
+local function offset(item, pos, rot)
+    local weapon = item:cast_Weapon()
+    if not (weapon and weapon.Set_mOffset) then return false end
+    weapon:Set_mOffset(vector():set(pos[1], pos[2], pos[3]), vector():set(rot[1], rot[2], rot[3]))
+    return true
+end
+
+local function inspect(id, current)
+    if not id or id <= 0 or id >= 65535 or id == db.actor:id() then return end
+    local avatar = level.object_by_id(id)
+    if not avatar or avatar:id() ~= id or avatar:clsid() ~= clsid.xrr_avatar
+        or not avatar:alive() then return end
+    local item = avatar:active_item()
+    if not item or item:section() ~= SECTION then return end
+    local owner = item:parent()
+    if not owner or owner:id() ~= id or model(item:get_visual_name()) ~= MODEL then return end
+    local wid = item:id()
+    if not wid or wid <= 0 or wid >= 65535 then return end
+    if rawequal(held[wid], item) then
+        current[wid] = item
+    elseif offset(item, BASE_POS, BASE_ROT) then
+        current[wid] = item
+        if not reported and printf then
+            printf("[trio_peer_val] wpn_val: GFY -> XAGNA on remote avatar %s, weapon %s", id, wid)
+            reported = true
+        end
+    end
+end
+
+-- Never call a cached userdata after removal. IDs can be reused on a switch.
+local function release(current)
+    for wid, old in pairs(held) do
+        if not current[wid] then
+            local live = level.object_by_id(wid)
+            if rawequal(live, old) and live:section() == SECTION then
+                offset(live, GFY_POS, GFY_ROT)
+            end
+        end
+    end
+    held = current
+end
+
+local function update()
+    if not XrrSessionActive or not (db and db.actor) then
+        if next(held) then release({}) end
+        return
+    end
+    local now = time_global()
+    if now < next_check then return end
+    next_check = now + 50
+    local roster, current = XrrPlayers(), {}
+    for i = 1, roster:GetPeerCount() do
+        inspect(roster:GetPeerLocalIdAt(i), current)
+    end
+    release(current)
+end
+
+function on_game_start()
+    if started or not XrrPlayers or not (clsid and clsid.xrr_avatar) then return end
+    started = true
+    if not compatible() then
+        if printf then printf("[trio_peer_val] skipped: VAL model or offset differs from GFY") end
+        return
+    end
+    RegisterScriptCallback("actor_on_net_destroy", function()
+        held, next_check, reported = {}, 0, false
+    end)
+    RegisterScriptCallback("actor_on_update", function()
+        local ok, err = pcall(update)
+        if not ok then
+            next_check = time_global() + 5000
+            if printf then printf("[trio_peer_val] %s", tostring(err)) end
+        end
+    end)
+end

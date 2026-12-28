@@ -1,6 +1,6 @@
 -- One independent native search field and stack-weight toggle per visible bag.
 -- keyboard() is a PRE-hook; consumed events are delivered to CUIScriptWnd here.
-local bags = { "actor_bag", "npc_bag" }
+local bags = { "actor_bag", "npc_bag", "actor_trade_bag", "npc_trade_bag" }
 local function state(inv) return inv and inv._trio_search_ui end
 local function press(action) return action == ui_events.WINDOW_KEY_PRESSED end
 local function release(action) return action == ui_events.WINDOW_KEY_RELEASED end
@@ -39,7 +39,7 @@ local function mouse_focus(inv, dik, action)
     if dik == DIK_keys.MOUSE_1 then
         for _, name in ipairs(bags) do
             local b = s[name]
-            if b.visible and b.search:IsCursorOverWindow() then target = name; break end
+            if b and b.visible and b.search:IsCursorOverWindow() then target = name; break end
         end
     end
     if target ~= s.focus then
@@ -124,9 +124,11 @@ function keyboard(inv, dik, action)
     if press(action) and dik == DIK_keys.DIK_ESCAPE then
         blur(inv) -- native Esc would erase a non-empty query
     elseif press(action) and dik == DIK_keys.DIK_TAB then
-        local next_bag = s.focus == "actor_bag" and "npc_bag" or "actor_bag"
+        local actor = inv.mode == "trade" and "actor_trade_bag" or "actor_bag"
+        local npc = inv.mode == "trade" and "npc_trade_bag" or "npc_bag"
+        local next_bag = s.focus == actor and npc or actor
         blur(inv)
-        if s[next_bag].visible then
+        if s[next_bag] and s[next_bag].visible then
             s.focus = next_bag
             s[next_bag].search:CaptureFocus(true)
         end
@@ -158,7 +160,7 @@ function update(inv)
     if not s or not s.enabled then return end
     for _, name in ipairs(bags) do
         local b = s[name]
-        if b.visible then
+        if b and b.visible then
             submit(inv, name)
             b.placeholder:Show(b.search:GetText() == "" and s.focus ~= name)
             paint(b)
@@ -174,10 +176,12 @@ function close(inv)
     s.focus, s.keys, s.blocked = nil, {}, {}
     for _, name in ipairs(bags) do
         local b = s[name]
-        b.visible = false
-        b.panel:Show(false)
-        b.empty:Show(false)
-        b.geometry(false)
+        if b then
+            b.visible = false
+            b.panel:Show(false)
+            b.empty:Show(false)
+            b.geometry(false)
+        end
     end
 end
 
@@ -197,54 +201,58 @@ function init(inv, on_change)
     for _, name in ipairs(bags) do
         local bag = name
         local cc = inv.CC[bag]
-        local parent = bag == "actor_bag" and inv.player_dialog or inv.npc_dialog
-        local b = { weighted=false, query="", last_weighted=false }
-        s[bag] = b
-        b.panel = xml:InitStatic("row", parent)
-        b.field = xml:InitStatic("row:field", b.panel)
-        b.field:Enable(false)
-        xml:InitStatic("row:field:left", b.field)
-        xml:InitStatic("row:field:back", b.field)
-        xml:InitStatic("row:field:right", b.field)
-        b.search = xml:InitEditBox("row:search", b.panel)
-        b.placeholder = xml:InitTextWnd("row:placeholder", b.panel)
-        b.placeholder:Enable(false)
-        b.clear_button = xml:Init3tButton("row:clear", b.panel)
-        b.sort_button = xml:Init3tButton("row:sort", b.panel)
-        b.active = xml:InitStatic("row:active", b.sort_button)
-        b.active:Enable(false)
-        b.empty = xml:InitTextWnd("empty", cc.prof)
-        b.empty:Enable(false)
-        -- All line endpoints are LOCAL to the button they are attached to.
-        b.cross = {line(xml,b.clear_button,8,8,16,16),line(xml,b.clear_button,16,8,8,16)}
-        b.arrow = {line(xml,b.sort_button,57,7,57,16),line(xml,b.sort_button,53,12,57,16),line(xml,b.sort_button,61,12,57,16)}
-        inv:Register(b.search, "trio_search_" .. bag)
-        inv:Register(b.clear_button, "trio_clear_" .. bag)
-        inv:Register(b.sort_button, "trio_weight_" .. bag)
-        inv:AddCallback("trio_search_" .. bag, ui_events.EDIT_TEXT_COMMIT, function()
-            if s.focus == bag then s.focus = nil end
-            if s.enabled then submit(inv,bag) end
-        end, inv)
-        inv:AddCallback("trio_clear_" .. bag, ui_events.BUTTON_CLICKED, function()
-            blur(inv)
-            b.search:SetText("") -- retain this bag's weight toggle and the other bag
-            submit(inv,bag)
-            b.placeholder:Show(true)
-        end, inv)
-        inv:AddCallback("trio_weight_" .. bag, ui_events.BUTTON_CLICKED, function()
-            blur(inv)
-            b.weighted = not b.weighted
-            paint(b)
-            submit(inv,bag)
-        end, inv)
-        local pos, down = cc.prof:GetWndPos(), cc.drag_down:GetWndPos()
-        local original = {x=pos.x,y=pos.y,w=cc.prof:GetWidth(),h=cc.prof:GetHeight(),
-            dx=down.x,dy=down.y,pw=cc.pad:GetWidth(),ph=cc.pad:GetHeight()}
-        b.geometry = function(enabled)
-            local offset = enabled and 28 or 0
-            cc:AdjustWnd(original.x,original.y+offset,original.w,original.h-offset)
-            cc.drag_down:SetWndPos(vector2():set(original.dx,original.dy-offset))
-            cc.pad:SetWndSize(vector2():set(original.pw,original.ph-offset))
+        if cc then
+            local parent = bag:sub(1,5) == "actor" and inv.player_dialog or inv.npc_dialog
+            local b = { weighted=false, query="", last_weighted=false }
+            s[bag] = b
+            b.panel = xml:InitStatic("row", parent)
+            b.field = xml:InitStatic("row:field", b.panel)
+            b.field:Enable(false)
+            xml:InitStatic("row:field:left", b.field)
+            xml:InitStatic("row:field:back", b.field)
+            xml:InitStatic("row:field:right", b.field)
+            b.search = xml:InitEditBox("row:search", b.panel)
+            b.placeholder = xml:InitTextWnd("row:placeholder", b.panel)
+            b.placeholder:Enable(false)
+            b.clear_button = xml:Init3tButton("row:clear", b.panel)
+            b.sort_button = xml:Init3tButton("row:sort", b.panel)
+            b.active = xml:InitStatic("row:active", b.sort_button)
+            b.active:Enable(false)
+            b.empty = xml:InitTextWnd("empty", cc.prof)
+            b.empty:Enable(false)
+            -- All line endpoints are LOCAL to the button they are attached to.
+            b.cross = {line(xml,b.clear_button,8,8,16,16),line(xml,b.clear_button,16,8,8,16)}
+            b.arrow = {line(xml,b.sort_button,57,7,57,16),line(xml,b.sort_button,53,12,57,16),line(xml,b.sort_button,61,12,57,16)}
+            inv:Register(b.search, "trio_search_" .. bag)
+            inv:Register(b.clear_button, "trio_clear_" .. bag)
+            inv:Register(b.sort_button, "trio_weight_" .. bag)
+            inv:AddCallback("trio_search_" .. bag, ui_events.EDIT_TEXT_COMMIT, function()
+                if s.focus == bag then s.focus = nil end
+                if s.enabled then submit(inv,bag) end
+            end, inv)
+            inv:AddCallback("trio_clear_" .. bag, ui_events.BUTTON_CLICKED, function()
+                blur(inv)
+                b.search:SetText("") -- retain this bag's weight toggle and the other bag
+                submit(inv,bag)
+                b.placeholder:Show(true)
+            end, inv)
+            inv:AddCallback("trio_weight_" .. bag, ui_events.BUTTON_CLICKED, function()
+                blur(inv)
+                b.weighted = not b.weighted
+                paint(b)
+                submit(inv,bag)
+            end, inv)
+            local pos, down = cc.prof:GetWndPos(), cc.drag_down:GetWndPos()
+            local original = {x=pos.x,y=pos.y,w=cc.prof:GetWidth(),h=cc.prof:GetHeight(),
+                dx=down.x,dy=down.y,pw=cc.pad:GetWidth(),ph=cc.pad:GetHeight()}
+            -- Anchor each row to its own native grid, including the lower trade grid.
+            b.panel:SetWndPos(vector2():set(original.x,original.y))
+            b.geometry = function(enabled)
+                local offset = enabled and 28 or 0
+                cc:AdjustWnd(original.x,original.y+offset,original.w,original.h-offset)
+                cc.drag_down:SetWndPos(vector2():set(original.dx,original.dy-offset))
+                cc.pad:SetWndSize(vector2():set(original.pw,original.ph-offset))
+            end
         end
     end
     close(inv)
@@ -258,19 +266,24 @@ function reset(inv, enabled)
     s.enabled = enabled == true
     for _, name in ipairs(bags) do
         local b = s[name]
-        b.visible = s.enabled and (name == "actor_bag" or inv.mode == "loot")
-        b.search:SetText("")
-        b.query, b.weighted, b.last_weighted = "", false, false
-        b.panel:Show(b.visible)
-        b.placeholder:Show(true)
-        b.geometry(b.visible)
-        paint(b)
+        if b then
+            b.visible = s.enabled and (inv.mode == "trade" and name:find("_trade_bag",1,true) ~= nil
+                or inv.mode ~= "trade" and (name == "actor_bag" or name == "npc_bag" and inv.mode == "loot"))
+            b.search:SetText("")
+            b.query, b.weighted, b.last_weighted = "", false, false
+            b.panel:Show(b.visible)
+            b.placeholder:Show(true)
+            b.geometry(b.visible)
+            paint(b)
+        end
     end
 end
 
 function counts(inv, actor_count, npc_count, actor_active, npc_active)
     local s = state(inv)
     if not s then return end
-    s.actor_bag.empty:Show(s.actor_bag.visible and actor_active == true and actor_count == 0)
-    s.npc_bag.empty:Show(s.npc_bag.visible and npc_active == true and npc_count == 0)
+    local actor = inv.mode == "trade" and "actor_trade_bag" or "actor_bag"
+    local npc = inv.mode == "trade" and "npc_trade_bag" or "npc_bag"
+    if s[actor] then s[actor].empty:Show(s[actor].visible and actor_active == true and actor_count == 0) end
+    if s[npc] then s[npc].empty:Show(s[npc].visible and npc_active == true and npc_count == 0) end
 end

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="ui_mcm_menu_lsz_ai_tweaks"><text>LSZ AI Tweaks</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_surrender"><text>Допрос раненых врагов</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_surrender_desc"><text>Подойдите с оружием к раненому врагу. Если он сдастся, заговорите с ним и спросите про схроны. Сдача и получение тайника зависят от случая.</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_finish"><text>NPC добивают раненых врагов</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_finish_desc"><text>Разрешить NPC подходить к раненым противникам и добивать их. Они могут успеть раньше вас.</text></string>
+    <string id="ui_mcm_lsz_ai_tweaks_note"><text>В кооперативе настройки действуют у хоста. Для допроса без добивания включите только первую опцию.</text></string>
+</string_table>

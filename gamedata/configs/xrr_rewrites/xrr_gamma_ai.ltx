@@ -1,0 +1,22 @@
+; GAMMA 0.9.5.1 AI Rework resets verification_npc unconditionally on hit.
+[xr_danger]
+; Corpse investigation, stage 2: the squad force_set_goodwill's the killer.
+from_1 = "st.stage >= 2 and killer and killer:id() == 0"
+to_1   = "st.stage >= 2 and killer and XrrIsPlayerId(killer:id())"
+
+; Corpse investigation, already-hostile killer: make_object_visible_somewhen.
+from_2 = "elseif (killer and killer:id() == 0"
+to_2   = "elseif (killer and XrrIsPlayerId(killer:id())"
+
+; Atmospherics 2.69 already preserves vision_memory for other targets.
+[visual_memory_manager]
+from_1 = "if shit.draftsman:id() == db.actor:id() then"
+to_1 = "if XrrIsPlayerId(shit.draftsman:id()) then"
+from_2 = "marked[npc:id()] = true"
+to_2 = "marked[XrrPeerCount > 0 and (npc:id() * 65536 + shit.draftsman:id()) or npc:id()] = true"
+from_3 = "marked[member:id()] = true"
+to_3 = "marked[XrrPeerCount > 0 and (member:id() * 65536 + shit.draftsman:id()) or member:id()] = true"
+from_4 = "if marked[npc:id()] then"
+to_4 = "if marked[XrrPeerCount > 0 and (npc:id() * 65536 + who:id()) or npc:id()] then"
+from_5 = "local memory_factor = 0"
+to_5 = "local memory_factor = 0 if XrrPeerCount > 0 then actor_marked = 0 end"

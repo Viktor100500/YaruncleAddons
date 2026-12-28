@@ -67,12 +67,63 @@ function UITrioStorageName:Update()
 end
 
 function UITrioStorageName:OnKeyboard(dik,action)
-    local res=CUIScriptWnd.OnKeyboard(self,dik,action)
-    if not res and action==ui_events.WINDOW_KEY_PRESSED and dik==DIK_keys.DIK_ESCAPE then
+    -- Cancel first: the focused field would take Esc to erase its own text.
+    if action==ui_events.WINDOW_KEY_PRESSED and dik==DIK_keys.DIK_ESCAPE then
         self:Close()
         return true
     end
-    return res
+    return CUIScriptWnd.OnKeyboard(self,dik,action)
+end
+
+-- While the window is open every keyboard key belongs to it. level_input runs
+-- before the actor's key callbacks and the global binds, which otherwise see the
+-- typed letters as hotkeys. A consumed key never reaches the engine UI either,
+-- so hand it to the window from here. Mouse buttons take their usual path.
+local held={} -- pressed into the window: the matching release stays here too
+local function typing()
+    return dialog and dialog:IsShown()
+end
+local function mouse(dik)
+    return dik==DIK_keys.MOUSE_1 or dik==DIK_keys.MOUSE_2 or dik==DIK_keys.MOUSE_3
+end
+-- Only the engine can repeat a held key in the edit box. Let it do so for the
+-- editing keys; a held letter is consumed so that it cannot act as a bind.
+local function editing(dik)
+    return dik==DIK_keys.DIK_BACK or dik==DIK_keys.DIK_DELETE
+        or dik==DIK_keys.DIK_LEFT or dik==DIK_keys.DIK_RIGHT
+end
+local guarded
+local function guard_input()
+    if guarded or not level_input then return end
+    guarded=true
+    local press=level_input.on_key_press
+    local release=level_input.on_key_release
+    local hold=level_input.on_key_hold
+    level_input.on_key_press=function(dik,bind,disabled,...)
+        if not disabled and not mouse(dik) and typing() then
+            held[dik]=true
+            dialog:OnKeyboard(dik,ui_events.WINDOW_KEY_PRESSED)
+            return true
+        end
+        held[dik]=nil
+        if press then return press(dik,bind,disabled,...) end
+    end
+    level_input.on_key_release=function(dik,...)
+        if held[dik] then
+            held[dik]=nil
+            if typing() then dialog:OnKeyboard(dik,ui_events.WINDOW_KEY_RELEASED) end
+            return true
+        end
+        -- Also keys held since before the window: the game must see them let go.
+        if release then return release(dik,...) end
+    end
+    level_input.on_key_hold=function(dik,...)
+        if not mouse(dik) then
+            if typing() then return not editing(dik) end
+            if held[dik] then return true end
+        end
+        if hold then return hold(dik,...) end
+    end
 end
 
 local function edit_after_close(target)
@@ -80,6 +131,8 @@ local function edit_after_close(target)
     -- on the next update, never during the wheel's own input dispatch.
     CreateTimeEvent("trio_nearby","rename",0,function()
         if Check_UI() or not trio_nearby_names.current(target) then return true end
+        -- Only now, so that every other level_input wrapper is already inside.
+        guard_input()
         local t=trio_nearby_names.capture(target.anchor)
         dialog=dialog or UITrioStorageName()
         dialog.target=t

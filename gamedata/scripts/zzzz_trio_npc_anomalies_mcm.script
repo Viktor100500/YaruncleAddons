@@ -1,0 +1,12 @@
+-- AMCM collects *mcm.script in filename order. Extend the existing page.
+function on_mcm_load(pages)
+    for _, page in ipairs(pages or {}) do
+        if page.id == "trio_pose" and page.gr then
+            for _, option in ipairs(page.gr) do
+                if option.id == "npc_anomalies" then return end
+            end
+            table.insert(page.gr, {id="npc_anomalies", type="check", val=1, def=true})
+            return
+        end
+    end
+end

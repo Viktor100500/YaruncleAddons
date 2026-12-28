@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="ui_mcm_trio_pose_npc_anomalies"><text>Stalkers trigger anomalies</text></string>
+    <string id="ui_mcm_trio_pose_npc_anomalies_desc"><text>N.D.A. helps stalkers avoid anomalies. They can still trigger them outside combat. Companions and story NPCs are protected. The host controls this in co-op. See NDA for advanced settings.</text></string>
+</string_table>

@@ -1,0 +1,256 @@
+-- Ordinary meet silence is timed locally; installed meet/Co-op condlists run exactly once.
+local PAUSE_MS, CADENCE_MS, MAX_GAP_MS = 15000, 500, 1500
+local contacts, pending, eligible_cache = {}, {}, {}
+local greeting_hint
+local context
+local cls_installed, update_wrapper, state_wrapper, sound_wrapper
+local function pack(...) return {n=select('#',...),...} end
+local function returned(t,first) return unpack(t,first or 1,t.n) end
+
+-- Stock xr_logic accepts both ALife .id numbers and game-object id methods.
+local function object_id(obj)
+    local kind=type(obj)
+    if kind~='table' and kind~='userdata' then return end
+    local ok,id=pcall(function()
+        local value=obj.id
+        return type(value)=='function' and value(obj) or value
+    end)
+    if ok and type(id)=='number' then return id end
+end
+
+local function ordinary(mm)
+    local a,n = mm.a,mm.npc
+    if not (a and n and n:alive()) or a.meet_section=='no_meet' or a.gtfo or a.commander_threat then return false end
+    if mm.startdialog and mm.startdialog~='' and mm.startdialog~='nil' then return false end
+    if get_object_story_id and get_object_story_id(n:id()) then return false end
+    local st=db.storage and db.storage[n:id()]
+    if st and st.ini and a.meet_section and a.meet_section~='nil' then
+        if st.ini:r_string_ex(a.meet_section,'far_snd')~=nil
+            or st.ini:r_string_ex(a.meet_section,'close_snd_hello')~=nil then return false end
+    end
+    return true
+end
+local function focus(mm)
+    if XrrHosting and XrrPeerCount and XrrPeerCount>0 and mm.xrr_focus_id then
+        return level.object_by_id(mm.xrr_focus_id)
+    end
+    return db.actor
+end
+local function is_speaking(who)
+    return trio_voice and type(trio_voice.is_speaking)=='function' and trio_voice.is_speaking(who:id())
+end
+local function remember_hello(mm,who)
+    local wish=pending[mm] and pending[mm][who]
+    if not wish then return end
+    wish.hello=false
+    wish.greeting={theme=sound_theme.theme.meet_hello,at=time_global()}
+    local s=contacts[mm]
+    if s and (s.who~=who or not rawequal(s.profile,mm.a)) then contacts[mm]=nil;s=nil end
+    if s then s.since,s.tick,s.reminded=time_global(),time_global(),false end
+end
+local function observe(mm,hello_radii)
+    -- Only a native selected hello may survive a continuous far -> close approach.
+    -- A far contact never earns silence or carries a deferred complaint.
+    if mm.current_distance~='close' and mm.current_distance~='far' then contacts[mm]=nil;pending[mm]=nil;return end
+    local p=pending[mm]
+    local far_wish
+    if p then
+        for _,wish in pairs(p) do
+            if wish.hello or wish.greeting then far_wish=wish;break end
+        end
+    end
+    if mm.current_distance=='far' and not (far_wish and (far_wish.hello or far_wish.greeting)) then
+        contacts[mm]=nil;pending[mm]=nil;return
+    end
+    local now=time_global()
+    local n,who=mm.npc,focus(mm)
+    if not (who and who:alive() and n:see(who)) or n:best_enemy()
+        or (xr_wounded and xr_wounded.is_wounded(n))
+        or state_mgr.is_npc_in_combat(n) then contacts[mm]=nil;pending[mm]=nil;return end
+    local wish=p and p[who:id()]
+    if p and (not wish or not rawequal(wish.profile,mm.a) or now<wish.tick or now-wish.tick>MAX_GAP_MS) then
+        pending[mm]=nil;p=nil;wish=nil
+    end
+    if wish then p={[who:id()]=wish};pending[mm]=p end
+    local hello_radius=hello_radii and hello_radii[who:id()]
+    if mm.current_distance=='far' then
+        contacts[mm]=nil
+        if not (wish and (wish.hello or wish.greeting) and hello_radius
+            and n:position():distance_to(who:position())<=hello_radius) then pending[mm]=nil;return end
+        wish.tick=now
+        if n:is_talking() or who:is_talking() or is_speaking(who) then return end
+        return nil,wish,who:id()
+    end
+    local s=contacts[mm]
+    if not s or s.who~=who:id() or not rawequal(s.profile,mm.a) or now<s.tick or now-s.tick>MAX_GAP_MS then
+        if s then pending[mm]=nil;p=nil;wish=nil end
+        s={who=who:id(),profile=mm.a,since=now,tick=now};contacts[mm]=s
+    end
+    s.tick=now
+    if wish then wish.tick=now end
+    if n:is_talking() or who:is_talking() or is_speaking(who) then
+        s.since,s.reminded,s.speaking=now,false,true;return
+    end
+    local greeting=wish and wish.greeting
+    if greeting then
+        -- Only this contact's accepted hello holds the clock. The initial
+        -- request can precede observe and the NPC's actual playback start.
+        local playing=now<=greeting.at
+        if not playing and rawequal(xr_sound.sound_table[n:id()],greeting.theme) then
+            local ok,value=pcall(function() return greeting.theme:is_playing(n:id()) end)
+            playing=not ok or value -- an unavailable observer must not admit an early complaint
+        end
+        s.since=now
+        if playing then return end
+        wish.greeting=nil -- first observation after the real greeting ended
+    end
+    if s.speaking then s.since,s.speaking=now,false end
+    return s,wish,s.who
+end
+local function accepted(id,theme,before)
+    local t=sound_theme and sound_theme.theme and sound_theme.theme[theme]
+    return t and not rawequal(before,t) and rawequal(xr_sound.sound_table[id],t)
+end
+local function request(mm,theme)
+    local id=mm.npc:id()
+    local t=sound_theme and sound_theme.theme and sound_theme.theme[theme]
+    if not t then return false end
+    local before=xr_sound.sound_table[id]
+    local delay=t.delay_sound
+    -- Native delay_sound=15000 is already measured as uninterrupted silence.
+    if theme=='meet_wait' then t.delay_sound=0 end
+    local result=pack(pcall(xr_sound.set_sound_play,id,theme))
+    t.delay_sound=delay
+    if not result[1] then error(result[2],0) end
+    return accepted(id,theme,before)
+end
+local function hello_available(npc)
+    local t=sound_theme and sound_theme.theme and sound_theme.theme.meet_hello
+    return t and t.npc and t.npc[npc:id()] ~= nil
+end
+local function update_contact(mm,hello_radii)
+    if not mm.current_distance and not contacts[mm] then return end
+    local _,wish,who=observe(mm,hello_radii)
+    if wish and wish.hello then
+        -- Retry a native greeting refused because another ordinary sound was busy.
+        if request(mm,'meet_hello') then remember_hello(mm,who) end
+        return
+    end
+
+end
+local function in_state(mm,original,...)
+    if XrrSessionActive and not XrrHosting then return original(mm,...) end
+    local previous=context
+    local ctx={mm=mm}
+    context=ctx
+    local result=pack(pcall(original,mm,...));context=previous
+    if not result[1] then error(result[2],0) end
+    -- Only a real installed meet action request can grant an ordinary reminder.
+    local s=contacts[mm]
+    if ctx.permitted and s and not s.reminded and time_global()-s.since>=PAUSE_MS then
+        local who=focus(mm)
+        if who and not mm.npc:is_talking() and not who:is_talking() and not is_speaking(who)
+            and not mm.npc:best_enemy() and not state_mgr.is_npc_in_combat(mm.npc) then
+            local wish=pending[mm] and pending[mm][s.who]
+            if not (wish and (wish.hello or wish.greeting)) then
+                local theme=wish and wish.stop and 'meet_stop' or (ctx.wait and 'meet_wait')
+                if theme and request(mm,theme) then s.reminded=true end
+            end
+        end
+    end
+    return returned(result,2)
+end
+
+function install()
+    local cls=xr_meet and xr_meet.Cmeet_manager
+    if not (cls and xr_sound and xr_logic) then return false end
+    if rawequal(cls_installed,cls) and cls.update==update_wrapper then return true end
+    local orig_update,orig_state,orig_sound=cls.update,cls.update_state,xr_sound.set_sound_play
+    if not (type(orig_update)=='function' and type(orig_state)=='function' and type(orig_sound)=='function') then return false end
+    update_wrapper=function(mm,...)
+        local now=time_global()
+        local active=not mm.__stimer or now>=mm.__stimer
+        if not active then return orig_update(mm,...) end
+        if XrrSessionActive and not XrrHosting then return orig_update(mm,...) end
+        local picker=xr_logic.pick_section_from_condlist
+        local hint_before=greeting_hint
+        local hello_radii={}
+        do
+            xr_logic.pick_section_from_condlist=function(who,npc,cond,...)
+                local result=pack(picker(who,npc,cond,...))
+                if mm.a.close_snd_distance and rawequal(cond,mm.a.close_snd_distance) then
+                    local who_id,npc_id=object_id(who),object_id(npc)
+                    if who_id and npc_id==object_id(mm.npc) then hello_radii[who_id]=tonumber(result[1]) end
+                end
+                if rawequal(cond,mm.a.close_snd_hello) then
+                    local who_id,npc_id=object_id(who),object_id(npc)
+                    if who_id and npc_id and npc_id==object_id(mm.npc) and ordinary(mm) then
+                        local snd=result[1]
+                        if snd=='meet_hello' or (snd=='meet_stop' and hello_available(mm.npc)) then
+                            local p=pending[mm] or {};pending[mm]=p
+                            local wish=p[who_id]
+                            if not wish or not rawequal(wish.profile,mm.a) or now<wish.tick or now-wish.tick>MAX_GAP_MS then
+                                wish={profile=mm.a,tick=now};p[who_id]=wish
+                            end
+                            wish.hello=true
+                            wish.greeting=nil
+                            greeting_hint={mm=mm,who=who_id}
+                            wish.stop=snd=='meet_stop'
+                            if wish.stop then result[1]='meet_hello' end
+                        end
+                    end
+                end
+                return returned(result)
+            end
+        end
+        local result=pack(pcall(orig_update,mm,...))
+        xr_logic.pick_section_from_condlist=picker
+        greeting_hint=hint_before
+        if not result[1] then error(result[2],0) end
+        if mm.current_distance or contacts[mm] then
+            eligible_cache[mm]=ordinary(mm)
+            if eligible_cache[mm] then update_contact(mm,hello_radii) else contacts[mm]=nil;pending[mm]=nil end
+        else eligible_cache[mm]=nil;pending[mm]=nil end
+        return returned(result,2)
+    end
+    state_wrapper=function(mm,...) return in_state(mm,orig_state,...) end
+    sound_wrapper=function(id,theme,...)
+        local ctx=context
+        local mm=ctx and ctx.mm
+        if mm and mm.npc:id()==id and theme=='meet_wait' then
+            -- Explicit/scripted profiles are excluded before even the far-range veto.
+            if eligible_cache[mm] then ctx.permitted,ctx.wait=true,true;return end
+        end
+        if mm and mm.npc:id()==id and theme=='meet_hide_weapon' and eligible_cache[mm] then
+            ctx.permitted=true
+        end
+        local before=xr_sound.sound_table[id]
+        local result=pack(orig_sound(id,theme,...))
+        if theme=='meet_hello' and accepted(id,theme,before) and greeting_hint then
+            local h=greeting_hint
+            if h.mm.npc:id()==id then
+                remember_hello(h.mm,h.who)
+            end
+        end
+        return returned(result)
+    end
+    cls.update,cls.update_state,xr_sound.set_sound_play=update_wrapper,state_wrapper,sound_wrapper
+    cls_installed=cls
+    return true
+end
+function reset()
+    contacts=setmetatable({}, {__mode='k'});pending=setmetatable({}, {__mode='k'});eligible_cache=setmetatable({}, {__mode='k'});context=nil;greeting_hint=nil
+end
+local function leave_dialog()
+    local now=time_global()
+    for _,s in pairs(contacts) do s.since,s.reminded=now,false end
+end
+function on_game_start()
+    reset()
+    RegisterScriptCallback('actor_on_first_update',install)
+    RegisterScriptCallback('actor_on_leave_dialog',leave_dialog)
+    RegisterScriptCallback('on_game_load',reset)
+    RegisterScriptCallback('actor_on_net_destroy',reset)
+    RegisterScriptCallback('on_before_level_changing',reset)
+    if type(_G.xrr_register_cleanup)=='function' then _G.xrr_register_cleanup(reset) end
+end

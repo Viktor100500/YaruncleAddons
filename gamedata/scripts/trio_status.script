@@ -1,0 +1,124 @@
+-- PT3 Minimalist HUD. BHS owns creation and removal of all its controls.
+-- Move existing windows out of the viewport instead of toggling BHS or
+-- forcing Show(true) on controls the player had already hidden.
+local names, saved = {}, {}
+local hidden, enabled = false, false
+local sid, brain, psy, target
+local sx, sy
+local function add(name)
+    for _, suffix in ipairs({"","_43","_1610"}) do
+        names[#names+1] = name .. suffix
+    end
+end
+add("body_health_system")
+for _, part in ipairs({"health","stamina","health_head","health_torso",
+                       "health_leftarm","health_rightarm","health_leftleg","health_rightleg"}) do
+    add("bhs_"..part.."_bar")
+    add("bhs_"..part.."_bar_bg")
+    if part:find("health_") then add("bhs_"..part.."_bar_green") end
+end
+
+local function place(w,x,y)
+    w:SetWndPos(vector2():set(x,y))
+end
+
+local function mask(key,w)
+    if not w then saved[key]=nil; return end
+    local pos=w:GetWndPos()
+    if hidden then
+        if pos.x~=-4096 then
+            saved[key]={pos.x,pos.y}
+            place(w,-4096,pos.y)
+        end
+    elseif saved[key] then
+        if pos.x==-4096 then place(w,unpack(saved[key])) end
+        saved[key]=nil
+    end
+end
+
+local function mask_status()
+    local hud=get_hud()
+    if not hud then return end
+    for _, name in ipairs(names) do
+        local cs=hud:GetCustomStatic(name)
+        mask(name,cs and cs:wnd())
+    end
+    local h=ui_sidhud_mcm and ui_sidhud_mcm.HUD
+    mask("rad",h and h.radhealthwindow)
+    if h and h==sid then
+        brain:Show(not hidden)
+        psy:Show(not hidden)
+    end
+end
+
+function treatment(open)
+    if hidden==open or (open and not enabled) then return end
+    hidden=open
+    mask_status()
+end
+
+-- Arszi reports remaining health (1 healthy), SidHUD accumulated dose (0 clean).
+local function tint(w,warning)
+    w:SetTextureColor(warning and GetARGB(255,237,183,74) or GetARGB(255,226,223,206))
+end
+
+local function update()
+    if not enabled or not db.actor then return end
+    local h=ui_sidhud_mcm and ui_sidhud_mcm.HUD
+    if h and h~=sid and h.radhealthwindow then
+        local xml=CScriptXmlInit()
+        xml:ParseFile("trio_status.xml")
+        local p=h.radhealthwindow:GetWndPos()
+        local x=saved.rad and saved.rad[1] or p.x
+        brain=xml:InitStatic("brain",h.dialog)
+        psy=xml:InitStatic("psy",h.dialog)
+        place(brain,x,p.y-17*sy)
+        brain:SetWndSize(vector2():set(15*sx,15*sy))
+        place(psy,x+24*sx,p.y-11.5*sy)
+        sid=h
+    end
+    if h and h==sid then
+        local health=arszi_psy and arszi_psy.get_psy_health() or 1
+        tint(brain,health<1)
+        tint(h.radhealthwindow,(db.actor.radiation or 0)>0)
+        psy:SetWndSize(vector2():set(162*sx*math.max(0,math.min(1,health)),4*sy))
+    end
+    if hidden then mask_status() end
+    -- Crook positions every child on each hit. Offset only the common root.
+    local id=factionid_hud_mcm and factionid_hud_mcm.HUD
+    if id and id~=target then
+        local function opt(name,default)
+            return tonumber(ui_mcm and ui_mcm.get("targetID/"..name) or default) or default
+        end
+        local top=opt("yo",665)+math.min(opt("yn",-14),opt("yp",0),opt("yr",0))
+        local left=opt("xo",108)+math.min(opt("xp",0)-9,opt("xn",16),opt("xr",16))
+        local shift=0
+        if top+48>768-229*sy and top<768-14*sy then
+            shift=math.max(0,232*sx-left)
+        end
+        place(id,shift,0)
+        target=id
+    end
+end
+
+local function reset()
+    saved,hidden,sid,brain,psy,target={},false,nil,nil,nil,nil
+end
+local function configure()
+    local d=device()
+    if not d or d.width<=0 or d.height<=0 then return end
+    sy=768/1117
+    sx=sy*(1024/768)*d.height/d.width
+    target=nil
+    enabled=not axr_main.config:r_value("mcm","body_health_system/TEXT_BASED_PATCH",1,false)
+end
+function on_game_start()
+    local fs=getFS()
+    if not (fs:exist("$game_textures$", [[ui\trio_status_brain.dds]])
+        and fs:exist("$game_config$", [[ui\ui_sidhud_component.xml]])) then return end
+    RegisterScriptCallback("actor_on_first_update",configure)
+    RegisterScriptCallback("on_screen_resolution_changed",configure)
+    RegisterScriptCallback("on_option_change",configure)
+    RegisterScriptCallback("actor_on_update",update)
+    RegisterScriptCallback("actor_on_net_destroy",reset)
+end

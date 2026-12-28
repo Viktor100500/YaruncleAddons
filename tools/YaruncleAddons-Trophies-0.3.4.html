@@ -1,0 +1,140 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'">
+<title>YaruncleAddons 0.3.4 · Чучела</title>
+<style>
+body{background:#131815;color:#edf1e6;font:17px/1.5 system-ui,sans-serif;max-width:720px;margin:6vh auto;padding:0 18px}
+h1{line-height:1.1;margin:12px 0}b,a,output{color:#c6e498}label{display:block;margin:1em 0;background:#222b25;padding:18px;border-radius:10px}
+code{overflow-wrap:anywhere;color:#d9ddbd}input,output{display:block;margin-top:12px;max-width:100%}input,button,a{font:inherit}
+button,a{background:#cee797;color:#152113;border:0;padding:10px 14px;border-radius:8px;cursor:pointer}button:disabled{opacity:.55}a:not([hidden]){display:inline-block;margin-top:1em}
+</style>
+<main><b>YaruncleAddons 0.3.4 · GAMMA 0.9.5.1</b><h1>Чучела мутантов</h1>
+<p>Соберите дополнение для семи локаций. Откройте этот файл в актуальном Chrome или Edge. Всё работает на вашем компьютере. Файлы игры останутся на месте. Если браузер предложит загрузить папку, он откроет её для чтения на этой странице. Доступ к сети отключён.</p>
+<label>1. Выберите папку <strong>levels</strong> из мода 442<br><code>GAMMA\mods\442- Expanded &amp; Fixed Maps - HailTheMonolith\gamedata\levels</code><input type="file" webkitdirectory multiple id="levels"></label>
+<label>2. Выберите файл <strong>textures_actors.db0</strong><br><code>Anomaly\db\textures\textures_actors.db0</code><input type="file" id="db"></label>
+<button id="make">Собрать ZIP</button>
+<output id="message" aria-live="polite"></output><a hidden id="download" download="YaruncleAddons-Trophies-0.3.4.zip">Скачать архив</a>
+<p>Откройте собранный ZIP через <b>Ctrl + M</b> в MO2 и установите отдельным модом ниже мода 442. Если ваши карты заменены другим пакетом, оставьте дополнение выключенным. При обновлении карт отключите его до проверки совместимости.</p></main>
+<script>
+"use strict";
+const spec={"maps": {"k00_marsh": ["ceea64eef1964d9058f78be1b30cf568ed8f2677b1c4e2a30323fbe70bcbd772", [[123, "act_himera", "act_himera_soc"], [130, "act_pseudodog", "act_pseudodog_soc"], [138, "act_pseudodog_fur", "ya9_pseudodog_fur"], [139, "act_pseudodog_fur", "ya9_pseudodog_fur"]]], "l02_garbage": ["22db7dcee2428a8b990ebc11a7726a95e862eae6b8ec80baccb0d06ca2a2ab62", [[453, "act_dogs_brown_soc", "ya9_dogs_brown_soc"], [465, "act_pseudodog_fur", "ya9_pseudodog_fur"]]], "l03_agroprom": ["79f2726e7395eac3179d3418e42d73df1c8906263ebbcaafaccbee15a50e50a7", [[55, "act_cat_soc", "ya9_cat_soc"], [74, "act_dogs_brown_soc", "ya9_dogs_brown_soc"], [232, "act_pseudodog_fur", "ya9_pseudodog_fur"]]], "l04_darkvalley": ["1d7ad4be3c578c99cc46822ef03040949e1e3378129aeb600275d5389aaf58a7", [[323, "act_pseudodog_fur", "ya9_pseudodog_fur"]]], "l05_bar": ["878a4f068c235635bea056007b08472e9b159a923a289bb18919aa7d1f0263fe", [[352, "act_cat_soc", "ya9_cat_soc"], [357, "act_pseudodog_fur", "ya9_pseudodog_fur"]]], "l07_military": ["0c31023f5f32b6e123c635780cb62c3226fe8438148d66b901cd15ad48a83d50", [[127, "act_pseudodog_fur", "ya9_pseudodog_fur"]]], "l10_red_forest": ["6c8d33017212622d6dcdffc97a9d47f57ed26a9fd691afd34c0b79355cc4e260", [[426, "act_krovosos_1", "act_krovosos_1_soc"]]]}, "textures": {"act_cat_soc.dds": [217142828, 699192, 549783, 1469558829], "act_cat_soc.thm": [213938450, 174, 174, 1173643371], "act_cat_bump#.dds": [216559103, 349680, 278984, 1103092105], "act_cat_bump.dds": [216838225, 349680, 304465, 1020395845], "act_dogs_brown_soc.dds": [248473489, 174904, 166323, 4175973951], "act_dogs_brown_soc.thm": [248639812, 185, 185, 3837992188], "act_pseudodog_fur.dds": [428082094, 43856, 27822, 1112716628], "act_pseudodog_fur.thm": [428109916, 138, 138, 1601435044]}, "output": {"levels/k00_marsh/level": "629a9571fc8565c6e323d4f990fa043ea721f62ba28dc4172b50bc86474f7590", "levels/l02_garbage/level": "b0a0de60131b13081f1c212b79357d5143228da1838888c9366c4fd4ad82de8c", "levels/l03_agroprom/level": "b80b69d7ed7a75ce725a875bf2a6fef70f6754ca433db0d1a576999114089887", "levels/l04_darkvalley/level": "3fb1f9f5fd939edbc305278501067a244f5340f25e812a3122af0d86b1d5bbb4", "levels/l05_bar/level": "c59816f7b619a722f20881def435e1714568048d2274a6a46940dd578497719e", "levels/l07_military/level": "d0d35a42db31f632f86d38f75b72fb9c03144d67e952d6e759b6ce3959c07d72", "levels/l10_red_forest/level": "e63a3252b8e02cd29ac3b1323ecffdbd7f885911e2964db5a5763e41753277eb", "textures/act/ya9_cat_bump#.dds": "d92a6ba57bbe36e8c405ee6c20747638993563a2747dccf888cd20999edc6e9b", "textures/act/ya9_cat_bump.dds": "6eabf785a546d8e33346658654b69aa630dd0e9bc63121ec198cffa034ec707b", "textures/act/ya9_cat_soc.dds": "08b7620b71a89d6ef9ad0babedcc578028f8e30cd230688702be789549f34fa0", "textures/act/ya9_cat_soc.thm": "3241fb40afdddc72eb686f65a21d2c8ab54576e87c1ac927c06b45dbc9d7422c", "textures/act/ya9_dogs_brown_soc.dds": "6683889129c587144d730c82b0ef0834adc9e8458ba586863c4a653a18424eed", "textures/act/ya9_dogs_brown_soc.thm": "c740c93eee45f36ceae4cd8189072d8e0071c9253aab585a3aab06b11434ac69", "textures/act/ya9_pseudodog_fur.dds": "9b1b6a5a07a386aaa44360b92568a023df7bee30f404a07930f0ebf2a590af06", "textures/act/ya9_pseudodog_fur.thm": "57c12af3624fc5d0deacbd69b6c0750950b7338a20c1467f0778315a4eed06e8"}};
+const enc=new TextEncoder();
+function check(ok,what){if(!ok)throw Error(what)}
+function join(parts){
+  const out=new Uint8Array(parts.reduce((s,v)=>s+v.length,0));let n=0;
+  for(const b of parts){out.set(b,n);n+=b.length}return out
+}
+async function hash(data){
+  const h=new Uint8Array(await crypto.subtle.digest("SHA-256",data));
+  return Array.from(h,b=>b.toString(16).padStart(2,"0")).join("")
+}
+function replaceOnce(data,before,after){
+  const a=enc.encode(before), b=enc.encode(after);let index=-1;
+  for(let i=data.indexOf(a[0]);i>=0;i=data.indexOf(a[0],i+1)){
+    if(a.every((x,k)=>data[i+k]===x)){check(index<0,"Повторная привязка");index=i}
+  }
+  check(index>=0,"Не найдена привязка "+before);
+  return join([data.subarray(0,index),b,data.subarray(index+a.length)])
+}
+async function level(area,data){
+  const [expected,slots]=spec.maps[area];
+  check(await hash(data)===expected,"Другая версия карты "+area+". Нужен мод 442 из GAMMA 0.9.5.1.");
+  const view=new DataView(data.buffer,data.byteOffset,data.length);
+  for(let p=0;p+8<=data.length;){
+    const code=view.getUint32(p,true),len=view.getUint32(p+4,true);p+=8;
+    check(p+len<=data.length,"Размер блока");
+    if(code!==2){p+=len;continue}
+    let chunk=data.slice(p,p+len);
+    for(const [i,oldName,newName] of slots){
+      let start=4;
+      for(let j=0;j<i;j++)start=chunk.indexOf(0,start)+1;
+      const end=chunk.indexOf(0,start);
+      check(start>=4&&end>start,"Запись материала");
+      const next=replaceOnce(chunk.slice(start,end),"act\\"+oldName,"act\\"+newName);
+      chunk=join([chunk.subarray(0,start),next,chunk.subarray(end)])
+    }
+    const head=data.slice(0,p);
+    new DataView(head.buffer).setUint32(p-4,chunk.length,true);
+    return join([head,chunk,data.subarray(p+len)])
+  }
+  throw Error("Нет материалов")
+}
+// LZO1X blocks in the local texture database. Check size and SHA before packaging.
+function decode(src,size){
+  const dst=new Uint8Array(size);
+  let p=0,q=0,state=0;
+  function byte(){check(p<src.length,"Неполный блок");return src[p++]}
+  function lit(n){check(p+n<=src.length&&q+n<=size,"Размер данных");dst.set(src.subarray(p,p+n),q);q+=n;p+=n}
+  function ext(mask){let t=mask;while(true){const b=byte();if(b)return t+b;t+=255}}
+  if(src[0]>17){let n=byte()-17;lit(n);state=Math.min(n,4)}
+  for(;;){
+    const t=byte();let n,d,tail;
+    if(t<16){
+      if(!state){lit(3+(t||ext(15)));state=4;continue}
+      d=1+(t>>2)+(byte()<<2)+(state===4?2048:0);n=state===4?3:2;tail=t&3
+    }else if(t>=64){
+      n=(t>>5)+1;d=1+((t>>2)&7)+(byte()<<3);tail=t&3
+    }else{
+      const mask=t>=32?31:7;
+      n=2+((t&mask)||ext(mask));
+      const v=byte()+(byte()<<8);tail=v&3;d=v>>2;
+      if(t>=32)d++;
+      else{
+        d+=(t&8)<<11;
+        if(d===0){check(q===size&&p===src.length,"Конец блока");return dst}
+        d+=16384
+      }
+    }
+    check(d<=q&&q+n<=size,"Другая версия базы текстур");
+    while(n--){dst[q]=dst[q-d];q++}
+    state=tail;lit(tail)
+  }
+}
+const crcTable=Array.from({length:256},(_,i)=>{for(let n=0;n<8;n++)i=(i>>>1)^((i&1)?0xedb88320:0);return i});
+function crc(data){let c=0xffffffff;for(const b of data)c=(c>>>8)^crcTable[(c^b)&255];return (c^0xffffffff)>>>0}
+function zip(files){
+  const pieces=[],dir=[];let pos=0;
+  const w=n=>[n&255,(n>>>8)&255], u=n=>[...w(n),...w(n>>>16)];
+  for(const [path,b] of files){
+    const name=enc.encode(path), h=[...w(20),0,0,0,0,0,0,...w(0x5d9c),...u(crc(b)),...u(b.length),...u(b.length),...w(name.length),0,0];
+    const local=new Uint8Array([80,75,3,4,...h,...name]);
+    pieces.push(local,b);
+    dir.push(new Uint8Array([80,75,1,2,20,0,...h,0,0,0,0,0,0,0,0,0,0,...u(pos),...name]));
+    pos+=local.length+b.length
+  }
+  const center=join(dir);
+  return new Blob([...pieces,center,new Uint8Array([80,75,5,6,0,0,0,0,...w(files.length),...w(files.length),...u(center.length),...u(pos),0,0])],{type:"application/zip"})
+}
+async function build(files,db){
+  const output=[];
+  async function add(name,bytes){
+    check(await hash(bytes)===spec.output[name],"Не совпала контрольная сумма "+name);
+    output.push(["gamedata/"+name,bytes])
+  }
+  check(db&&db.name.toLowerCase()==="textures_actors.db0","Выберите textures_actors.db0");
+  for(const area of Object.keys(spec.maps)){
+    const found=Array.from(files).filter(f=>f.webkitRelativePath.toLowerCase().endsWith("/"+area+"/level"));
+    check(found.length===1,"Проверьте папку levels. Нужна одна карта "+area);
+    await add("levels/"+area+"/level",await level(area,new Uint8Array(await found[0].arrayBuffer())))
+  }
+  for(const [name,[p,size,packed,sum]] of Object.entries(spec.textures)){
+    let data=new Uint8Array(await db.slice(p,p+packed).arrayBuffer());
+    if(size!==packed)data=decode(data,size);
+    check(crc(data)===sum,"Другая версия базы текстур");
+    if(name==="act_cat_soc.thm")data=replaceOnce(data,"act\\act_cat_bump\0","act\\ya9_cat_bump\0");
+    await add("textures/act/ya9_"+name.slice(4),data)
+  }
+  return zip(output)
+}
+const el=id=>document.getElementById(id);
+function reset(){const link=el("download");if(!link.hidden)URL.revokeObjectURL(link.href);link.hidden=true;el("message").textContent=""}
+el("levels").onchange=el("db").onchange=reset;
+el("make").onclick=async()=>{
+  reset();const msg=el("message"),controls=["levels","db","make"].map(el);
+  controls.forEach(c=>c.disabled=true);msg.textContent="Проверяю файлы…";
+  try{
+    const blob=await build(el("levels").files,el("db").files[0]);
+    const link=el("download");link.href=URL.createObjectURL(blob);link.hidden=false;
+    msg.textContent="Готово. Проверены 7 карт и 8 файлов текстур."
+  }catch(e){msg.textContent="Архив не собран. "+e.message}
+  finally{controls.forEach(c=>c.disabled=false)}
+};
+</script></html>

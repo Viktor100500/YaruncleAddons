@@ -1,0 +1,142 @@
+[
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\meet\\cs_hello_2",
+  "source": "ClearSky-ru-voiceover:characters_voice/human_01/killer/talk/use/yes_default_2.ogg",
+  "sha256": "24b1011204b9323674c5de0bf80640ae6a0459f0869ea4d6ca2e77d2589d6735"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\meet\\cs_hello_3",
+  "source": "ClearSky-ru-voiceover:characters_voice/human_01/killer/talk/use/yes_default_3.ogg",
+  "sha256": "f368b1e28c0fc31e0f038f852efad5d10e276a851453a6837950dfcb122cc783"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\meet\\cs_hello_4",
+  "source": "ClearSky-ru-voiceover:characters_voice/human_01/killer/talk/use/yes_default_4.ogg",
+  "sha256": "af40c4f2d7e4beb4c20f2df708f607f938f528f55e65a5040de75f9c7dbbde48"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\meet\\cs_hello_5",
+  "source": "ClearSky-ru-voiceover:characters_voice/human_01/killer/talk/use/yes_default_5.ogg",
+  "sha256": "2666f83c915fa431d2b10ea894177073ecba80d38624353385fe02fb7d4c783b"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_2",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_2.ogg",
+  "sha256": "be89b5067994596fbc94fc9c7d2166d4e4bd28e9868108f717939f1d108b81cf"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_3",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_3.ogg",
+  "sha256": "e84b26cc387e37660f6f55551dea3a2231a6180ef46ac973c2ed90b2b7abf85c"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_7",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_7.ogg",
+  "sha256": "e81c7620b5fa2cbdec1892d02f049c98676e0d2e4c7dbe1be01f1abb87fa8230"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_8",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_8.ogg",
+  "sha256": "99841c5ae71a7d4cddaeb5f767af9b2bea61b4aa21fe1925b0fb1ce8c4ce72f2"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_9",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_9.ogg",
+  "sha256": "b351d82f03d5198f95950240e569c2b115b8d3efa5fdaaf6ddd41689ff90117b"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_10",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_10.ogg",
+  "sha256": "afb4f2e3d44b2f99bc9ef8c9023bf80dc2a937281f982fc3cea5e8dd4d9a1154"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_11",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_11.ogg",
+  "sha256": "6c3ad623cc2a70514a3d835190d8a85bda51559207c89fb822562efbe5d91bc4"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_12",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_12.ogg",
+  "sha256": "d39402a544d4346c1c37d46c27c048eb7d329036e3d0ba8814e3d7cd47e33a04"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_29",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_29.ogg",
+  "sha256": "7ef045d844ee5c65ca479304896ebc21f3ffd3c73008dfc23c52bcbab225bd38"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_1\\states\\idle\\cop_idle_30",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_30.ogg",
+  "sha256": "b11a57070b30d03347ec8c28c5d5d8d513d02a9f9bb7e4063151715ee9b8f994"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\meet\\cs_hello_2",
+  "source": "ClearSky-ru-voiceover:characters_voice/human_01/killer/talk/use/yes_default_2.ogg",
+  "sha256": "24b1011204b9323674c5de0bf80640ae6a0459f0869ea4d6ca2e77d2589d6735"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\meet\\cs_hello_3",
+  "source": "ClearSky-ru-voiceover:characters_voice/human_01/killer/talk/use/yes_default_3.ogg",
+  "sha256": "f368b1e28c0fc31e0f038f852efad5d10e276a851453a6837950dfcb122cc783"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\meet\\cs_hello_4",
+  "source": "ClearSky-ru-voiceover:characters_voice/human_01/killer/talk/use/yes_default_4.ogg",
+  "sha256": "af40c4f2d7e4beb4c20f2df708f607f938f528f55e65a5040de75f9c7dbbde48"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\meet\\cs_hello_5",
+  "source": "ClearSky-ru-voiceover:characters_voice/human_01/killer/talk/use/yes_default_5.ogg",
+  "sha256": "2666f83c915fa431d2b10ea894177073ecba80d38624353385fe02fb7d4c783b"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_2",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_2.ogg",
+  "sha256": "be89b5067994596fbc94fc9c7d2166d4e4bd28e9868108f717939f1d108b81cf"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_3",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_3.ogg",
+  "sha256": "e84b26cc387e37660f6f55551dea3a2231a6180ef46ac973c2ed90b2b7abf85c"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_7",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_7.ogg",
+  "sha256": "e81c7620b5fa2cbdec1892d02f049c98676e0d2e4c7dbe1be01f1abb87fa8230"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_8",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_8.ogg",
+  "sha256": "99841c5ae71a7d4cddaeb5f767af9b2bea61b4aa21fe1925b0fb1ce8c4ce72f2"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_9",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_9.ogg",
+  "sha256": "b351d82f03d5198f95950240e569c2b115b8d3efa5fdaaf6ddd41689ff90117b"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_10",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_10.ogg",
+  "sha256": "afb4f2e3d44b2f99bc9ef8c9023bf80dc2a937281f982fc3cea5e8dd4d9a1154"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_11",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_11.ogg",
+  "sha256": "6c3ad623cc2a70514a3d835190d8a85bda51559207c89fb822562efbe5d91bc4"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_12",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_12.ogg",
+  "sha256": "d39402a544d4346c1c37d46c27c048eb7d329036e3d0ba8814e3d7cd47e33a04"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_29",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_29.ogg",
+  "sha256": "7ef045d844ee5c65ca479304896ebc21f3ffd3c73008dfc23c52bcbab225bd38"
+ },
+ {
+  "path": "characters_voice\\trio_voice_ru\\killer_3\\states\\idle\\cop_idle_30",
+  "source": "CallOfPripyat-ru-voiceover:human_01/killer/states/idle/idle_30.ogg",
+  "sha256": "b11a57070b30d03347ec8c28c5d5d8d513d02a9f9bb7e4063151715ee9b8f994"
+ }
+]

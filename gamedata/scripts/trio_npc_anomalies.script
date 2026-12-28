@@ -1,0 +1,18 @@
+-- Single master switch for Priler NDA. Its own handlers own all zone effects.
+function enabled()
+    return axr_main.config:r_value("mcm", "trio_pose/npc_anomalies", 1, true)
+end
+
+function owns_world()
+    if XrrPeerWorldOrphaned or XrrOwnsWorld == false then return false end
+    return not XrrSessionActive or XrrOwnsWorld == true
+end
+
+function stalker(npc)
+    if not owns_world() or not npc then return false end
+    local c = npc:clsid()
+    if c ~= clsid.script_stalker and c ~= clsid.stalker then return false end
+    local id = npc:id()
+    if id == AC_ID or id == 65535 then return false end
+    return not XrrSessionActive or not XrrPlayers():IsPlayerDummy(id)
+end

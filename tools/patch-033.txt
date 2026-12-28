@@ -1,0 +1,3 @@
+gamedata/configs/xrr_rewrites/xrr_gamma_ai.ltx
+gamedata/scripts/zzzz_trio_gift.script
+gamedata/yaruncle-version.txt

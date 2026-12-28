@@ -33,7 +33,7 @@ local ENTER_SEC, IDLE_SEC, EXIT_SEC = 2.37, 10.03, 2.37
 
 local TICK_SLACK_MS = 100
 
--- local playback state: nil, or { phase, t0 (ms) }
+-- local playback state: nil, or { phase, name, t0 (ms) }
 local loc = nil
 
 local function now_ms()
@@ -63,8 +63,8 @@ function phase_at(elapsed_s)
     return "idle"
 end
 
--- true, or false + a short reason. Only what Lua can see: the actor, a co-op session, the network
--- facade and the actor's visual. Whether the visual really carries the clips cannot be asked from
+-- true, or false + a short reason. Only what Lua can see: the actor, the network
+-- facade (in co-op only) and the actor's visual. Whether the visual really carries the clips cannot be asked from
 -- Lua; every actor_visual of GAMMA (201 of 201) lists stalker_scripts_animation in its motion refs
 -- and an avatar takes the sender's visual over the wire.
 function available()
@@ -74,14 +74,16 @@ function available()
 
     local hosted = XrrIsHosted and XrrIsHosted()
     local connected = XrrIsConnected and XrrIsConnected()
-    if not (hosted or connected or XrrSessionActive) then return false, "no co-op session" end
-
-    if not XrrPlayers then return false, "no XrrPlayers" end
-    local ok, players = pcall(XrrPlayers)
-    if not ok or not players then return false, "no XrrPlayers" end
-    local has_send
-    ok, has_send = pcall(function() return players.SendPeerAnim end)
-    if not (ok and has_send) then return false, "no SendPeerAnim" end
+    if hosted or connected then
+        if not XrrPlayers then return false, "no XrrPlayers" end
+        local ok, players = pcall(XrrPlayers)
+        if not ok or not players then return false, "no XrrPlayers" end
+        local has_send
+        ok, has_send = pcall(function() return players.SendPeerAnim end)
+        if not (ok and has_send) then return false, "no SendPeerAnim" end
+    elseif not actor.play_cycle then
+        return false, "no local play_cycle"
+    end
 
     local vname = actor.get_visual_name and actor:get_visual_name()
     if not vname or vname == "" then return false, "no actor visual" end
@@ -95,52 +97,64 @@ function available()
     return true
 end
 
-local function play(name)
+local function play(name, blend_compatible)
     local actor = db and db.actor
     if not actor then return false, "no actor" end
-    local ok, err = pcall(function() actor:play_cycle(name, true) end)
+    -- These NPC cycles own every partition. Fading previous partitions can
+    -- mix a weapon torso into the next action while its legs have switched.
+    -- Only blend within the same full-body stance or instrument performance.
+    local mix = loc ~= nil and (loc.name == name or blend_compatible==true)
+    local ok, err = pcall(function() actor:play_cycle(name, mix) end)
     if not ok then return false, tostring(err) end
     return true
 end
 
 -- Start a clip on the local body. phase: "enter" | "idle" | "exit"; nil starts at "enter"
 -- (c.enter is optional and falls back to idle). Returns true, or false + reason.
-function play_local(c, phase)
+function play_local(c, phase, blend_compatible)
     c = c or clips()
-    phase = phase or (c.enter and "enter" or "idle")
+    phase = phase or (c.enter_before and "enter_before" or c.enter and "enter" or "idle")
     local name = c[phase]
     if not name then return false, "no clip for " .. tostring(phase) end
-    local ok, err = play(name)
+    local ok, err = play(name,blend_compatible and loc and loc.phase==phase)
     if not ok then return false, err end
-    loc = { phase = phase, t0 = now_ms() }
+    loc = { phase = phase, name = name, t0 = now_ms() }
     return true
 end
 
 -- Call it from a periodic update: enter -> idle after the in clip, idle replayed when it ends
 -- (a stop-at-end clip would freeze on its last frame). Returns the running phase or nil.
-function tick_local(c)
+function tick_local(c, controlled)
     local s = loc
     if not s then return nil end
     c = c or clips()
     local age = now_ms() - s.t0
-    if s.phase == "enter" then
+    -- Shared lifecycle owns phase timing; only idle repetition is local.
+    if controlled and s.phase ~= "idle" then return s.phase end
+    if s.phase == "enter_before" then
+        if age >= c.enter_before_sec * 1000 - TICK_SLACK_MS then play_local(c, "enter") end
+    elseif s.phase == "enter" then
         if age >= (c.enter_sec or ENTER_SEC) * 1000 - TICK_SLACK_MS then play_local(c, "idle") end
     elseif s.phase == "idle" then
         if age >= (c.idle_sec or IDLE_SEC) * 1000 - TICK_SLACK_MS then play_local(c, "idle") end
     elseif s.phase == "exit" then
-        if age >= (c.exit_sec or EXIT_SEC) * 1000 then loc = nil end
+        if age >= (c.exit_sec or EXIT_SEC) * 1000 then
+            if c.exit_after then play_local(c, "exit_after") else loc = nil end
+        end
+    elseif s.phase == "exit_after" then
+        if age >= c.exit_after_sec * 1000 then loc = nil end
     end
     return loc and loc.phase or nil
 end
 
 -- Play the out clip on the local body and forget the pose. Safe to repeat.
-function stop_local(c)
+function stop_local(c, phase)
     local s = loc
     if not s then return false end
-    if s.phase == "exit" then return true end
+    if s.phase == "exit" or s.phase == "exit_after" then return true end
     c = c or clips()
     local ok = true
-    if c.exit then ok = play_local(c, "exit") end
+    if c.exit then ok = play_local(c, phase or "exit") end
     if not ok then loc = nil end
     return ok
 end

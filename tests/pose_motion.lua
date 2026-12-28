@@ -68,17 +68,22 @@ do
     local env = getfenv(E2.available)
     env.XrrIsHosted = function() return false end
     env.XrrIsConnected = function() return false end
+    env.XrrPlayers = nil
     ok, why = E2.available()
-    check("not available without a session", ok == false and why == "no co-op session", why)
+    check("local playback without a session or peer facade", ok == true, why)
     env.XrrSessionActive = true
     ok = E2.available()
-    check("XrrSessionActive alone is enough", ok == true)
+    check("stale flag does not require peer playback", ok == true)
+    env.XrrIsConnected = function() return true end
+    check("connected still requires peer facade", not E2.available())
+    env.XrrPlayers = function() return {} end
+    check("connected still requires SendPeerAnim", not E2.available())
 end
 
 -- local play
 M = load_module()
 played = {}
-check("play_local default is enter", M.play_local() == true and played[1][1] == "idle_0_to_sit_2" and played[1][2] == true)
+check("enter replaces weapon partitions", M.play_local() == true and played[1][1] == "idle_0_to_sit_2" and played[1][2] == false)
 check("is_playing_local", M.is_playing_local())
 check("tick before the in clip ends keeps enter", M.tick_local() == "enter" and #played == 1)
 clock = clock + 2300
@@ -88,12 +93,18 @@ M.tick_local()
 check("idle is not replayed early", #played == 2)
 clock = clock + 5000
 M.tick_local()
-check("idle is replayed when it ends", #played == 3 and played[3][1] == "sit_2_idle_0")
+check("idle is replayed when it ends", #played == 3 and played[3][1] == "sit_2_idle_0" and played[3][2] == true)
 check("stop_local plays out", M.stop_local() == true and played[4][1] == "sit_2_to_idle_0")
 check("stop_local twice is safe", M.stop_local() == true and #played == 4)
 clock = clock + 2400
 check("state cleared after out", M.tick_local() == nil and not M.is_playing_local())
 check("stop_local with nothing playing", M.stop_local() == false and #played == 4)
+for _, step in ipairs({{"idle","sit_2_idle_0"},{"action","item_2_attack_0"},{"idle","sit_2_idle_0"},
+                       {"idle","idle_0_idle_2"},{"action","stoya_kurit_2"},{"idle","idle_0_idle_2"}}) do
+    check("replace without mixing "..step[2], M.play_local({[step[1]]=step[2]},step[1]) and
+        played[#played][1]==step[2] and played[#played][2]==false)
+end
+M.reset_local()
 check("no network calls", net_calls == 0)
 
 -- a failing play_cycle must not throw

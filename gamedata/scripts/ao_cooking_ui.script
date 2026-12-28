@@ -1,0 +1,57 @@
+-- YaruncleAddons: tooltips for Tronex's G.A.M.M.A. cooking dialog.
+-- Keep the legacy filename so MO2 exposes one script even with AO 1.0.1/1.1.0.
+-- Slot 0 is the dish, slot 1 is fuel, the rest index ingredients.
+local function hovered(widget)
+    -- X-Ray can keep a stale cursor flag after a control disappears.
+    return widget and widget:IsShown() and widget:IsCursorOverWindow()
+end
+
+local function hit_slot(dialog)
+    if hovered(dialog.ci_cook) then return 0 end
+    for slot = 1, 3 do
+        if hovered(dialog.ingre_ico[slot]) then return slot end
+    end
+end
+
+local function tooltip_section(recipe, slot)
+    if slot == 1 then return "tch_fuel_" .. recipe.fuel_tier .. "_ico" end
+    local entry = slot == 0 and recipe or recipe[slot - 1]
+    return entry and entry.sec
+end
+
+local function update_dialog(dialog)
+    CUIScriptWnd.Update(dialog)
+    local until_ms = dialog.msg_wnd_timer
+    if until_ms and until_ms < time_global() then
+        dialog.msg_wnd_timer = nil
+        dialog.msg_wnd:Show(false)
+    end
+
+    local info = dialog.item_info
+    local slot = hit_slot(dialog)
+    if slot == nil then
+        if dialog.CC:Update(info) then return end
+    else
+        local recipe = dialog:GetSelectedMeal()
+        if not recipe then return end
+        local section = tooltip_section(recipe, slot)
+        if section then
+            info:Update(nil, section)
+            return
+        end
+    end
+    info:Update()
+end
+
+-- axr_main runs this after loading the script namespaces, before the first dialog.
+local installed
+function on_game_start()
+    local class = item_cooking and item_cooking.UICook
+    if not class or installed == class then return end
+    if not class.Update or not class.GetSelectedMeal then
+        printf("! YaruncleAddons: unsupported UICook, skipping tooltip fix")
+        return
+    end
+    class.Update = update_dialog
+    installed = class
+end

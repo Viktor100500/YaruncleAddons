@@ -19,6 +19,8 @@ local function window()
  function w:SetWndPos(p) self.pos=p end
  function w:SetWndSize(s) self.w,self.h=s.x,s.y end
  function w:GetWidth() return 10 end
+ function w:GetHeight() return self.h end
+ function w:AdjustHeightToText() self.h=math.ceil(#self.text*8/self.w)*16 end
  function w:SetTextColor(v) self.color=v end
  function w:SetTextureColor(v) self.tint=v end
  function w:SetEllipsis() end
@@ -60,7 +62,7 @@ game={translate_string=function(key) if key=='st_trio_disassembly_decimal' then 
 ui_item={get_sec_name=function(sec) return 'Name '..sec end}
 ini_sys={r_float_ex=function() return 3.3 end}
 utils_item={is_degradable=function() return false end}
-utils_xml={set_icon=function(sec,_,_,image) image.sec=sec;image:Show(true) end}
+utils_xml={get_color_con=function(x) return x end,set_icon=function(sec,_,_,image) image.sec=sec;image:Show(true) end}
 db={actor={id=function() return 0 end}}
 local world={}
 level={object_by_id=function(id) return world[id] end}
@@ -114,7 +116,7 @@ end
 local hint
 utils_ui={UICellContainer=container,UIHint=function() hint={Update=function(self,t) self.text=t end};return hint end}
 
-local owner=window();owner.dialog=window()
+local owner=window();owner.dialog=window();owner.xml=CScriptXmlInit()
 local spent,strips,backs={},{},0
 local env=setmetatable({},{__index=_G})
 setfenv(assert(loadfile('gamedata/scripts/trio_bench_disassembly.script')),env)()
@@ -165,13 +167,13 @@ worn[1]=true;view:choose(2);check(view.item.source.text=='actor','backpack sourc
 worn[2]=true;view:render();check(view.item.source.text=='equipped','worn source')
 view:choose(1)
 local cells=view.parts.cells
-check(cells[1].name.text=='Name barrel' and cells[2].bar.to==.6 and cells[3].bar.hidden and cells[3].amount.shown==false,'parts: bars and gone part')
+check(cells[1].name.text=='Name barrel' and cells[2].amount.text=='60%' and cells[1].bg.shown and cells[3].amount.shown==false,'parts: percentages and gone part')
 check(cells[4].amount.shown and cells[4].amount.text=='0-3' and cells[5].name.shown==false,'random amount, rest hidden')
-check(cells[4].amount.pos.x>cells[4].name.pos.x and math.abs(cells[4].amount.pos.y+9-(cells[4].name.pos.y+cells[4].name.h/2))<=1,'amount beside the name')
-check(cells[1].hit.pos.y==6 and cells[3].hit.pos.y-cells[1].hit.pos.y==52,'few parts spread out')
-ui_item.get_sec_name=function(sec) return 'Supercharger with Hammer from Double-barreled shotgun '..sec end
+check(made['workshop:repair:pic_item_1_b']==14 and cells[4].amount.pos.y+cells[4].amount.h<=cells[4].name.pos.y,'native slot, quantity separate from name')
+check(cells[1].name.pos.y+cells[1].name.h<=cells[3].hit.pos.y,'caption fits before next row')
+ui_item.get_sec_name=function(sec) return 'Supercharger with Hammer from Double-barreled shotgun and especially long localized name '..sec end
 view:render()
-check(#cells[1].name.text==44 and cells[1].name.text:sub(-2)=='..' and cells[1].name.h==30,'long name: two lines, then cut')
+check(cells[1].name.text:sub(-2)=='..' and math.ceil(#cells[1].name.text*8/cells[1].name.w)*16<=cells[1].name.h,'measured name fits')
 ui_item.get_sec_name=function(sec) return 'Name '..sec end
 view:render()
 check(view.tool.name.text=='Name grooming' and view.tool.change.shown,'first fitting kit')
@@ -236,9 +238,8 @@ check(hint.text:find('Name bolt\\ncondition: 60 %\\nchance: 80 %\\nhave: 1\\ncli
 view.parts.cells[2].hit.hover=false;view.parts.cells[1].hit.hover=true;view:update()
 check(hint.text:find('barrel',1,true) and hint.text:find('click_find',1,true),'barrel only by full disassembly')
 view.parts.cells[1].hit.hover=false;view:choose(2)
-local cell=view.parts.cells[2];view:choose(1);view:choose(6);cell.bar.value,cell.bar.to=0,0;cell.bar.hidden=false
-view:render();clock=100;view:update();check(math.abs(cell.bar.value-.3)<1e-9,'bar slides')
-clock=200;view:update();check(cell.bar.value==.6 and cell.bar.fill.w==124*.6,'bar arrives in 0.2 s')
+view:choose(1);view:choose(6);view:render()
+check(cells[2].amount.text=='60%' and cells[2].amount.color==60,'uses repair condition colour')
 view:choose(6);view.marks={};view:set_category('weapon');view.parts.cells[1].hit.hover=false
 world[6].sec='vest';view.rows[6].details,view.rows[6].fit=nil,nil;view:render()
 check(view.tool.note.text=='need_tool','no kit at all')

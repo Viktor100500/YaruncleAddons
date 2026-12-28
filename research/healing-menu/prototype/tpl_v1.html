@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GAMMA · меню лечения · прототип</title>
+<meta name="claude:search" content="Интерактивный прототип боевого меню лечения для S.T.A.L.K.E.R. Anomaly GAMMA. Окно в стиле инвентаря раскрывается из силуэта HUD: шесть частей тела, лекарства, прогноз при наведении и очередь применения. Тёмный металлический интерфейс поверх игрового кадра.">
+<style>
+@font-face{font-family:Tac;src:url({{tac.woff2}}) format('woff2')}
+:root{--bone:#cfc9bc;--amber:#b98d2c;--hurt:#70362f;--txt:#cfcabd;--dim:#8b887e;--k:1;
+ --plate:url({{plate.png}});--slot:url({{slot.png}});--boff:url({{boff.png}});--bon:url({{bon.png}});--ruler:url({{ruler.png}});--glow:url({{glow.png}});--accept:url({{accept.png}})}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#0b0c0b;color:var(--txt);font:14px/1.15 Tac,sans-serif;user-select:none;-webkit-user-select:none;cursor:default}
+button{font:inherit;color:inherit;background:none;border:0;cursor:inherit}
+[hidden]{display:none!important}
+#world{position:fixed;inset:0;background:url({{bg.jpg}}) 0 100%/cover;transition:filter .5s}
+.night #world{filter:brightness(.34) saturate(.6) contrast(1.1)}
+#hurt{position:fixed;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 190px 50px #6a1410}
+#hurt.on{animation:hurt .7s}@keyframes hurt{0%{opacity:.9}}
+/* scaled game layer, anchored bottom left like the HUD */
+#game{position:fixed;left:0;bottom:0;transform:scale(var(--k));transform-origin:0 100%;width:0;height:0}
+
+/* ---- HUD ---- */
+#hud{position:absolute;left:8px;bottom:12px;width:112px;transition:opacity .16s .1s}
+#hud svg{display:block;width:112px;overflow:visible;filter:drop-shadow(0 0 1.5px #000c)}
+.open #hud{opacity:0;pointer-events:none;transition:opacity .06s}
+#run{position:absolute;left:128px;bottom:16px;display:flex;gap:3px}
+.open #run{left:592px;bottom:12px;flex-direction:column-reverse}
+.rs{position:relative;width:40px;height:40px;background:var(--slot) 0 0/100% 100%;opacity:.55}
+.rs img{position:absolute;inset:3px;width:34px;height:34px}
+.rs.now{opacity:1}
+.rs.now::after{content:"";position:absolute;left:4px;bottom:3px;height:2px;background:var(--bone);animation:prog var(--t) linear both}
+@keyframes prog{from{width:0}to{width:32px}}
+.rs.now img{animation:use var(--t) ease-in-out both}
+@keyframes use{0%{transform:translateY(5px);opacity:.4}18%{transform:none;opacity:1}80%{opacity:1;filter:none}100%{opacity:0;filter:brightness(2.2)}}
+
+/* ---- window ---- */
+#win{position:absolute;left:8px;bottom:8px;width:576px;visibility:hidden;clip-path:inset(56% 80% 0 0);opacity:0;transform-origin:0 100%;transition:clip-path .17s cubic-bezier(.5,0,.8,.4),opacity .1s .08s,visibility 0s .18s}
+.open #win{visibility:visible;clip-path:inset(-4px -4px -4px -4px);opacity:1;transition:clip-path .27s cubic-bezier(.15,.75,.25,1),opacity .07s}
+.steel{position:relative;background:#0a0b0a8c;padding:4px 6px 0;border-radius:3px 3px 0 0}
+#frame{position:relative;height:348px;border:22px solid transparent;border-image:url({{frame.png}}) 60 fill stretch;border-image-width:30px}
+#frame>*{position:absolute}
+#head{display:flex;gap:4px;height:54px;background:#0a0b0a}
+.plate{position:relative;background:var(--plate) 0 0/100% 100%;display:flex;align-items:center}
+.plate.a{flex:1;padding:0 14px 0 9px}.plate.b{width:190px;padding:0 12px 0 7px}
+.ic{display:inline-block;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;width:20px;height:20px;flex:none}
+.plate .ic{width:27px;height:27px;margin-right:7px}.plate.b .ic{width:18px;height:18px}
+.plate b{font-weight:400;font-size:23px;width:41px;color:#ece7da;text-align:right;margin-left:9px}
+.plate.b b{font-size:17px;width:27px;margin-left:7px;color:var(--txt)}
+.ruler{position:relative;flex:1;height:17px;-webkit-mask:var(--ruler) 0 0/auto 100% repeat-x;mask:var(--ruler) 0 0/auto 100% repeat-x;background:#34312e}
+.b .ruler{height:10px}
+.ruler i,.bar i{position:absolute;top:0;bottom:0;left:0}
+.v{background:var(--bone)}.up{background:#fff;animation:pulse 1.1s infinite}.dn{background:#b0382c;animation:pulse 1.1s infinite}
+@keyframes pulse{50%{opacity:.38}}
+#tabs{display:flex;gap:2px;height:33px;padding-top:4px}
+#tabs button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;color:#77756d;background:var(--boff) 0 0/100% 100%;font-size:15px}
+#tabs button:hover{color:#b9b5a8}#tabs button.on{background-image:var(--bon);color:#ebe5d6}
+#tabs .ic{width:16px;height:16px}
+
+/* queue: the five quick slots of the inventory, turned upright */
+#queue{left:-12px;top:-11px;width:54px;height:326px;overflow-y:auto;scrollbar-width:none}
+#queue::-webkit-scrollbar{display:none}
+.q{position:relative;width:54px;height:54px;margin-bottom:.8px;background:var(--slot) 0 0/100% 100%;flex:none}
+.q img{position:absolute;left:5px;top:5px;width:44px;height:44px}
+.q button{position:absolute;right:3px;top:3px;width:16px;height:16px;color:#9b978b;background:#0b0c0bd0}
+.q button::before,.q button::after{content:"";position:absolute;left:3px;top:7px;width:10px;height:1.5px;background:currentColor;transform:rotate(45deg)}.q button::after{transform:rotate(-45deg)}
+.q button:hover{color:#e2564a}
+.q.new img{animation:drop .2s}@keyframes drop{from{transform:scale(1.5);opacity:0}}
+
+#body{left:40px;top:-14px;width:300px;height:332px;background:var(--glow) center/150% 104%;-webkit-mask:radial-gradient(closest-side,#000 25%,transparent 98%);mask:radial-gradient(closest-side,#000 25%,transparent 98%);opacity:.6}
+#man{transform-origin:0 0;left:40px;top:-8px;width:300px;height:320px;overflow:visible}
+#man text{font:13px Tac;fill:var(--txt)}
+#man .n{fill:#a19d91}#man .n.ch{fill:#fff}
+#man .z{outline:none}
+#man .limb{stroke:#0b0c0b;stroke-width:1.6;paint-order:stroke}
+#man .z:hover .limb,#man .z:focus-visible .limb{stroke:#8b8779;stroke-width:3}
+#man .sel .limb{stroke:#e9e2d2!important;stroke-width:3.4}
+#man .off{opacity:.42}
+#man .z:hover.off{opacity:.8}
+#man .lead{stroke:#6e6b62;stroke-width:1;fill:none;opacity:0}#man .z:hover .lead,#man .sel .lead{opacity:1}#man .sel .lead{stroke:#cfc9ba}
+#man .sel text{fill:#fff}
+.nw{animation:pulse 1.1s infinite}
+#wire{left:-22px;top:-22px;width:560px;height:348px;pointer-events:none;overflow:visible}
+#wire path{fill:none;stroke-width:1.2;stroke-dasharray:900;animation:wire .28s ease-out both}@keyframes wire{from{stroke-dashoffset:900}}
+
+/* item grid: icons lie straight on the weave, as in the backpack */
+#store{left:350px;top:-12px;width:180px;height:328px;display:flex;flex-direction:column;gap:7px}
+.grp{flex:1 1 0;min-height:0;display:flex;flex-direction:column;position:relative}
+.grp h3{font-weight:400;font-size:14px;height:21px;padding:1px 0 0 8px;border-bottom:1px solid var(--c);margin-bottom:3px;color:#e4dfd1}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,56px);align-content:start;overflow-y:auto;min-height:0;flex:1;scrollbar-width:thin;scrollbar-color:#55534c #0c0d0c}
+.grid::-webkit-scrollbar{width:7px}
+.it{position:relative;width:56px;height:56px;outline:none}
+.it img{position:absolute;inset:3px;width:50px;height:50px;pointer-events:none}
+.it small{position:absolute;left:3px;top:2px;font-size:12px;line-height:13px;padding:0 3px;color:#d8d3a6;background:#0d100dd9;border-radius:2px}
+.it:hover,.it:focus-visible{background:#8f8c801f}
+.it:hover::before,.it:focus-visible::before{content:"";position:absolute;inset:1px;--y:#cfd03a;background:
+ linear-gradient(var(--y),var(--y)) 0 0/9px 1.5px,linear-gradient(var(--y),var(--y)) 0 0/1.5px 9px,linear-gradient(var(--y),var(--y)) 100% 0/9px 1.5px,linear-gradient(var(--y),var(--y)) 100% 0/1.5px 9px,
+ linear-gradient(var(--y),var(--y)) 0 100%/9px 1.5px,linear-gradient(var(--y),var(--y)) 0 100%/1.5px 9px,linear-gradient(var(--y),var(--y)) 100% 100%/9px 1.5px,linear-gradient(var(--y),var(--y)) 100% 100%/1.5px 9px;background-repeat:no-repeat}
+.it:active img{transform:scale(.93)}
+.none{color:#5f5d56;padding:10px 8px}
+
+#rows{left:50px;top:-12px;width:482px;height:328px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#55534c #0c0d0c}
+.row{display:flex;min-height:var(--h);border-bottom:1px solid #000;box-shadow:0 1px #2b2d2a;padding:5px 0 4px}
+.row:last-child{border:0;box-shadow:none}
+.row .st{width:142px;flex:none;padding:5px 10px 0 6px}
+.row .st>div:first-child{display:flex;align-items:center;gap:8px;font-size:14px;color:#e4dfd1}
+.row .st .ic{width:21px;height:21px}
+.row .grid{overflow:visible}
+.row .val{font-size:21px;margin:7px 0 5px;color:#ece7da}.row .val em{font-style:normal;font-size:14px;color:var(--dim)}
+.bar{position:relative;height:5px;background:#050605;box-shadow:0 0 0 1px #3a3833}
+.act{color:var(--dim);margin-top:7px;font-size:13px}
+
+#low{height:37px;display:flex;background:#0d0f0e;border:1px solid #000;box-shadow:inset 0 0 0 1px #252725,inset 0 0 14px #000;margin-top:2px}
+#low div{flex:1;display:flex;align-items:center;gap:8px;padding:0 11px}
+#low .ic{width:20px;height:20px;color:#c9c5b9}#low .bar{flex:1}#low span{width:22px;text-align:right}
+#foot{height:39px;margin:0 22px;background:#0a0b0a;padding:0 0 3px;border-radius:0 0 3px 3px}
+#go{width:100%;height:36px;background:var(--accept) 0 0/100% 100%;font-size:17px;color:#6b6961;text-shadow:0 1px 1px #000}
+#go:hover{color:#cfcabd}#hud:hover{filter:brightness(1.35)}button,.z,#hud{cursor:pointer}#go.on{color:#f0ead9;filter:brightness(1.35)}#go.on:hover{filter:brightness(1.75)}
+
+/* native item card */
+#tip{position:absolute;width:286px;background:#0b0c0be8;border:1px solid #000;box-shadow:0 0 0 1px #34363299;padding:9px 0 7px;pointer-events:none;z-index:5}
+#tip h4{font-weight:400;font-size:16px;color:#ece7da;padding:0 11px 7px}
+#tip p{display:flex;align-items:center;height:25px;margin:0 8px 1px;padding-right:6px;background:#1a1c1a99}
+#tip .t{width:24px;height:24px;margin-right:8px;display:grid;place-items:center;background:#1d3b4b;box-shadow:inset 0 0 0 1px #3d7590;color:#79bddb}
+#tip .bad .t{background:#451818;box-shadow:inset 0 0 0 1px #87302c;color:#e0574c}
+#tip .t .ic{width:17px;height:17px}#tip p span:not(.t):not(.ic){flex:1}#tip p .t{flex:none}#tip p em{font-style:normal;color:#9c998e}#tip .bad em{color:#cf4a40}
+#tip .dots{display:block;height:auto;background:none;padding:5px 3px 1px;color:#a5a196}
+#tip .dots u{text-decoration:none;display:flex;justify-content:space-between;margin-top:3px;color:#77746b}#tip .dots u span{flex:none}
+#tip .dots i{display:inline-block;width:4px;height:4px;border-radius:50%;background:var(--c);margin-left:2px;vertical-align:2px}
+#tip .dots .me{color:#fff}
+
+#demo{position:fixed;right:14px;top:12px;display:flex;gap:6px;font-size:13px}
+#demo button{padding:5px 9px;background:#0b0c0bb8;color:#a9a598}#demo button:hover{color:#fff}#demo b{font-weight:400;color:#e4dfd1;margin-right:5px}
+@media (prefers-reduced-motion:reduce){.up,.dn,.nw{animation:none}}
+</style></head><body>
+<div id="world"></div><div id="hurt"></div>
+<div id="game">
+ <div id="hud"></div><div id="run"></div>
+ <div id="win" role="dialog" aria-label="Лечение">
+  <div class="steel">
+   <div id="head"></div><div id="tabs"></div>
+   <div id="frame"><div id="queue"></div><div id="body"></div><svg id="man" viewBox="0 0 300 320"></svg><div id="store"></div><svg id="wire"></svg><div id="rows"></div></div>
+   <div id="low"></div>
+  </div>
+  <div id="foot"><button id="go">Принять</button></div>
+ </div>
+ <div id="tip" hidden></div>
+</div>
+<div id="demo"><button data-d="F8"><b>F8</b>открыть / закрыть</button><button data-d="KeyH"><b>H</b>ранение</button><button data-d="KeyT"><b>T</b>+1 минута</button><button data-d="KeyN"><b>N</b>ночь</button><button data-d="KeyR"><b>R</b>сброс</button></div>
+<script>
+const IMG={{ICONS}},UI={{UI}},BODY={{BODY}};
+for(const k in UI)document.documentElement.style.setProperty('--i-'+k,`url(${UI[k]})`);
+const $=s=>document.querySelector(s),ic=k=>`<span class="ic" style="--m:var(--i-${k})"></span>`;
+// name, count, first aid [head,torso,arm,leg], post-heal, effects. Values: 7.1.1 research of the active GAMMA build
+const I={
+ai:['Аптечка АИ-2',3,[5,5,2,2],0,{hp:[.003,33.4],rad:[.00065,33.4],d:{thirst:1}}],
+mil:['Армейская аптечка',2,[7,7,3,3],0,{hp:[.005,33.4],d:{thirst:1}}],
+sci:['Научная аптечка',1,[9,9,4,4],0,{hp:[.005,33.4],d:{thirst:1},rad:[.002,33.4],def:['rad'],dur:33.4}],
+surv:['Набор выживания',1,[0,11,3,3],[5,5,3,3],{hp:[.006,45],rad:[.005,45],d:{thirst:1}}],
+stim:['Стимулятор',2,[5,5,3,3],0,{hp:[.007,12],d:{thirst:1,sleep:.88}}],
+army:['Армейский стимулятор',1,[5,7,3,3],[2,2,1,1],{hp:[.01,15],d:{thirst:1,sleep:1.08}}],
+stimS:['Научный стимулятор',1,[6,9,4,4],[4,4,1,1],{hp:[.01,15],d:{thirst:1,sleep:1.4},rad:[.003,15]}],
+morph:['Морфин',2,[8,5,4,4],0,{def:['phys'],dur:300,d:{hp:15}}],
+sal:['Салициловая кислота',1,[2,2,2,2],0,{def:['phys'],dur:300,d:{hp:10}}],
+anal:['Анальгетик',2,[4,4,2,2],0,{def:['phys'],dur:300,d:{hp:5}}],
+aqua:['Акватабс',1,0,[0,0,4,4],{hp:[.0004,36],d:{food:-12.5,thirst:2}}],
+tet:['Противостолбнячная сыворотка',1,0,[3,3,3,3],{hp:[.000102,434],d:{hp:-.9,food:-12.5,thirst:1}}],
+band:['Бинт',3,[0,3,3,3],0,{bleed:[.004,25]}],
+tourn:['Жгут',1,[0,5,5,5],0,{bleed:[.05,10]}],
+chlor:['Левомицетин',3,0,[0,0,1,0],{def:['chem'],dur:899}],
+anti:['Антидот',2,0,[3,3,0,0],{def:['chem'],dur:296,d:{thirst:2}}],
+sulfa:['Сульфадиметоксин',2,0,[0,0,0,1],{def:['chem'],dur:899,d:{hp:-1.55}}],
+coag:['Коагулянт',1,0,[0,4,0,0],{bleed:[.00042,136],d:{thirst:2}}],
+anab:['Анабиотик',1,0,[11,11,11,11],{full:1,d:{thirst:2}}],
+cyst:['Цистамин',2,0,0,{def:['rad'],dur:400,d:{food:-3.5,sleep:.84}}],
+prot:['Радиопротектор',1,0,0,{def:['rad'],dur:500,d:{food:-3.5,thirst:1,sleep:1.38}}],
+block:['Пси-блокада',2,0,0,{def:['psy'],dur:1248,reg:1,d:{thirst:2}}],
+clean:['Антирад',2,0,0,{rad:[.008,10],d:{hp:-2,thirst:2}}],
+kal:['Йодистый калий',1,0,0,{rad:[.0012,120],d:{hp:-2}}],
+sausage:['Колбаса',1,0,0,{d:{food:32.5,thirst:4,hp:-1.2}}],
+meat:['Мясо кровососа',1,0,0,{def:['rad'],dur:3800,d:{food:45.4,sleep:.46}}],
+bread:['Хлеб',2,0,0,{d:{food:10.9,thirst:1.6}}],
+can:['Консервы',1,0,0,{d:{food:11.4,thirst:4}}],
+tea:['Чай',1,0,0,{d:{thirst:-40},rad:[.00128,38]}],
+mineral:['Минеральная вода',2,0,0,{d:{thirst:-30},rad:[.00066,34]}],
+water:['Вода',3,0,0,{d:{thirst:-28.9},rad:[.00042,32]}],
+flask:['Фляга',2,0,0,{d:{thirst:-25},rad:[.00028,31]}]};
+const K=Object.keys(I),Z=['Голова','Торс','Пр. рука','Лев. рука','Пр. нога','Лев. нога'],MAX=[11,11,5,5,5,5],G=[0,1,2,2,3,3];
+const TABS=[['heart','Лечение'],['rad','Состояния'],['food','Питание'],['vest','Защита']];
+const NAME={hp:'Здоровье',st:'Выносливость',food:'Сытость',thirst:'Жажда',psy:'Пси-здоровье',sleep:'Сонливость',rad:'Радиация',bleed:'Кровотечение'};
+const ICO={hp:'heart',st:'bolt',food:'food',thirst:'water',psy:'psy',sleep:'bed',rad:'rad',bleed:'drop',chem:'bio',phys:'vest'};
+const BADUP={thirst:1,sleep:1,rad:1,bleed:1};
+const cl=(v,m=100)=>Math.max(0,Math.min(m,v)),num=n=>String(Math.round(n*10)/10).replace('.',',');
+let S,stock,draft,jobs,open=false,tab,zone,hov,last,busy,gen=0,uid=0,sig='';
+function reset(){gen++;S={hp:44,st:67,food:61,thirst:42,psy:63,sleep:17,rad:18,bleed:9,l:[[11,0],[7,1],[1,0],[1,1],[5,0],[2,1]],prot:{}};
+ stock=Object.fromEntries(K.map(k=>[k,I[k][1]]));draft=[];jobs=[];tab=0;zone=-1;hov=null;last=0;busy=false;draw()}
+// first aid adds temporary points up to the maximum, then post-heal turns temporary into permanent
+function limb([b,t],k,z){const a=I[k],add=Math.min(MAX[z]-b-t,a[2]?a[2][G[z]]:0),fix=Math.min(t+add,a[3]?a[3][G[z]]:0);return{p:[b+fix,t+add-fix],add,fix}}
+function take(s,k){const e=I[k][4];s.l=s.l.map((p,z)=>limb(p,k,z).p);
+ for(const i in e.d||{})s[i]=cl(s[i]+e.d[i]);if(e.hp)s.hp=cl(s.hp+e.hp[0]*e.hp[1]*100);
+ for(const i of['rad','bleed'])if(e[i])s[i]=cl(s[i]-e[i][0]*e[i][1]*100);if(e.full)s.psy=100;
+ for(const d of e.def||[])s.prot[d]=Math.max(s.prot[d]||0,e.dur);return s}
+const copy=s=>({...s,l:s.l.map(a=>[...a]),prot:{...s.prot}});
+const planned=x=>{const s=copy(S);for(const j of jobs)take(s,j.k);for(const d of draft)take(s,d.k);if(x)take(s,x);return s};
+const left=k=>stock[k]-jobs.filter(j=>j.k===k).length-draft.filter(j=>j.k===k).length;
+
+function strip(v,f,cls,inv){v=cl(v);f=cl(f);const a=Math.min(v,f),b=Math.abs(v-f);return`<div class="${cls}"><i class="v" style="width:${a}%"></i>${b>.4?`<i class="${(f>v)!==!!inv?'up':'dn'}" style="left:${a}%;width:${b}%"></i>`:''}</div>`}
+const R=[[4,46,0],[216,46,1],[4,134,0],[216,134,1],[4,228,0],[216,228,1]],BW=80;
+const JOIN=[[139,38],[165,82],[102,130],[198,130],[119,204],[178,204]];
+function segs(x,y,w,h,now,to,z){let o=`<rect x="${x-1}" y="${y-1}" width="${w+2}" height="${h+2}" fill="#0a0b0a"/>`;const m=MAX[z],s=w/m,[b,t]=to,cur=now[0]+now[1];
+ for(let i=0;i<m;i++){const c=i<b?'var(--bone)':i<b+t?'var(--amber)':'var(--hurt)',nw=(i>=cur&&i<b+t)||(i>=now[0]&&i<b);o+=`<rect x="${(x+i*s).toFixed(2)}" y="${y}" width="${(s-1).toFixed(2)}" height="${h}" fill="${c}"${nw?' class="nw"':''}/>`}return o}
+function figure(to,id){let o='<defs><pattern id="'+id+'g" width="150" height="150" patternUnits="userSpaceOnUse"><image href="{{grime.png}}" width="150" height="150"/></pattern>';
+ BODY.p.forEach((d,z)=>{const [b,t]=to.l[z],m=MAX[z],A=b/m,B=(b+t)/m;o+=`<linearGradient id="${id}${z}" x1="0" y1="1" x2="0" y2="0">`+[[0,'bone'],[A,'bone'],[A,'amber'],[B,'amber'],[B,'hurt'],[1,'hurt']].map(([p,c])=>`<stop offset="${p}" style="stop-color:var(--${c})"/>`).join('')+'</linearGradient>'});return o+'</defs>'}
+const mask='<g pointer-events="none"><path d="M59.5 31h22" stroke="#111311" stroke-width="1.3"/><circle cx="65.6" cy="32" r="4.1" fill="#111311"/><circle cx="75.8" cy="32" r="4.1" fill="#111311"/><path d="M63.4 31.2a2.6 2.6 0 0 1 2-1.7M73.6 31.2a2.6 2.6 0 0 1 2-1.7" stroke="#8d897e" fill="none"/><circle cx="70.7" cy="44" r="5.4" fill="#a8a396" stroke="#111311" stroke-width="1.7"/><path d="M67.8 42.3h5.8M67.3 44.2h6.8M67.9 46h5.6" stroke="#22241f" stroke-width=".9"/></g>';
+function man(to,ch){let o=figure(to,'b');
+ for(let z=0;z<6;z++){const [x,y,r]=R[z],n=S.l[z],a=n[0]+n[1],b=to.l[z][0]+to.l[z][1],c=a!==b||n[0]!==to.l[z][0],[jx,jy]=JOIN[z];
+ o+=`<g class="z ${zone===z?'sel':zone>=0?'off':''}" data-z="${z}" tabindex="0" role="button" aria-label="${Z[z]} ${a} из ${MAX[z]}"><rect x="${x-4}" y="${y-22}" width="88" height="36" fill="transparent"/>
+ ${zone===z&&!r?"":`<path class="lead" d="M${r?x-2:x+BW+2} ${y+3}L${jx} ${jy}"/>`}<g transform="translate(80.5 8)"><path d="${BODY.p[z]}" fill="transparent" stroke="transparent" stroke-width="9"/><path class="limb" d="${BODY.p[z]}" fill="url(#b${z})"/><path d="${BODY.p[z]}" fill="url(#bg)" pointer-events="none"/>${z?'':mask}</g>
+ <text x="${x}" y="${y-6}">${Z[z]}</text><text class="n ${c?'ch':''}" x="${x+BW}" y="${y-6}" text-anchor="end">${a!==b?a+'›'+b:a+'/'+MAX[z]}</text>${segs(x,y,BW,6,n,to.l[z],z)}</g>`}
+ return o}
+function hud(){let o='<svg viewBox="0 0 180 178">'+figure(S,'h'),L=['H','T','RA','LA','RL','LL'];
+ for(let i=0;i<18;i++)o+=`<rect x="${20+i*7.8}" y="2" width="4.4" height="8" fill="${i/18<S.psy/100?'#e4dfd6':'#3a3733'}"/>`;
+ o+='<g transform="translate(47 14) scale(.52)">'+BODY.p.map((d,z)=>`<path class="limb" d="${d}" fill="url(#h${z})"/>`).join('')+'</g>';
+ for(let z=0;z<6;z++){const r=z%2,x=r?126:20,y=[34,82,128][z>>1],m=MAX[z],[b,t]=S.l[z],w=40;
+ o+=`<rect x="${x}" y="${y}" width="${w}" height="3.4" fill="var(--hurt)"/><rect x="${x}" y="${y}" width="${w*(b+t)/m}" height="3.4" fill="var(--amber)"/><rect x="${x}" y="${y}" width="${w*b/m}" height="3.4" fill="var(--bone)"/><text x="${r?169:16}" y="${y+5}" text-anchor="${r?'start':'end'}" font-size="10" fill="#a7a49b">${L[z]}</text>`}
+ $('#hud').innerHTML=o+`<rect x="20" y="172" width="146" height="2.6" fill="#33312d"/><rect x="20" y="172" width="${1.46*S.st}" height="2.6" fill="#e4dfd6"/></svg>`}
+const cell=k=>`<button class="it" data-k="${k}" aria-label="${I[k][0]}"><img src="${IMG[k]}" alt="">${left(k)>1?`<small>${left(k)}</small>`:''}</button>`;
+const grid=ks=>`<div class="grid">${ks.filter(k=>left(k)>0).map(cell).join('')||'<span class="none">пусто</span>'}</div>`;
+function lists(p){if(zone<0)return[['',K.filter(k=>I[k][4].hp||(I[k][4].d?.hp>0))]];
+ return[['Временно',K.filter(k=>I[k][2]&&I[k][2][G[zone]]&&limb(p.l[zone],k,zone).add),'--amber'],['Закрепить',K.filter(k=>I[k][3]&&I[k][3][G[zone]]&&limb(p.l[zone],k,zone).fix),'--bone']]}
+function rows(p){const T=[0,[['rad',['clean','kal','surv','stimS','sci','ai','tea','mineral','water','flask']],['psy',['anab','block']],['bleed',['band','tourn','coag']]],
+ [['food',['sausage','meat','bread','can']],['thirst',['tea','mineral','water','flask']]],
+ [['rad','Радиация'],['psy','Пси'],['chem','Химия'],['phys','Физ. урон']].map(([d,n])=>[d,K.filter(k=>I[k][4].def?.includes(d)),n])][tab];
+ return T.map(([s,ks,n])=>{const g=n?(p.prot[s]?`<div class="act">${num(p.prot[s])} с</div>`:''):`<div class="val">${Math.round(S[s])}${Math.round(p[s])!==Math.round(S[s])?`<em> › ${Math.round(p[s])}</em>`:''}</div>${strip(S[s],p[s],'bar',BADUP[s])}`;
+ return`<div class="row" style="--h:${Math.floor(326/T.length)}px"><div class="st"><div>${ic(ICO[s])}${n||(s==='thirst'?'Вода':s==='food'?'Еда':s==='psy'?'Пси':NAME[s])}</div>${g}</div>${grid(ks)}</div>`}).join('')}
+function forecast(){const p=planned(hov);
+ $('#head').innerHTML=`<div class="plate a" title="Здоровье">${ic('heart')}${strip(S.hp,p.hp,'ruler')}<b>${Math.round(p.hp)}</b></div><div class="plate b" title="Выносливость">${ic('bolt')}${strip(S.st,p.st,'ruler')}<b>${Math.round(p.st)}</b></div>`;
+ $('#low').innerHTML=['food','thirst','psy','sleep'].map(k=>`<div title="${NAME[k]}">${ic(ICO[k])}${strip(S[k],p[k],'bar',BADUP[k])}<span>${Math.round(p[k])}</span></div>`).join('');
+ if(!tab)$('#man').innerHTML=man(p);
+ else document.querySelectorAll('.row').forEach((r,i)=>{const d=document.createElement('div');d.innerHTML=rows(p);r.firstChild.replaceWith(d.children[i].firstChild)});}
+function wire(){const w=$('#wire');if(tab||zone<0){w.innerHTML='';sig='';return}
+ const q=zone+'';const k=+getComputedStyle(document.documentElement).getPropertyValue('--k'),o=$('#frame').getBoundingClientRect();
+ const hs=[...document.querySelectorAll('.grp h3')].map(h=>{const r=h.getBoundingClientRect();return[(r.left-o.left)/k,(r.bottom-o.top)/k]});
+ const [x,y,r]=R[zone],bx=62,by=14+y+3; // frame coordinates of the condition bar
+ const out=bx+x+BW+1,[b,t]=S.l[zone],X=363;
+ w.innerHTML=hs.map(([hx,hy],i)=>`<path stroke="${i?'var(--bone)':'var(--amber)'}" d="M${out} ${by-1.5+i*3}${r?'':`H${bx+x+BW+(i?6:10)}V${i?6:10}`}H${X+i*4}V${hy-.5}H${hx+2}"/>`).join('');
+ if(sig===q)w.querySelectorAll('path').forEach(e=>e.style.animation='none');sig=q}
+function draw(){tip();hud();run();if(!open)return;const p=planned();
+ $('#tabs').innerHTML=TABS.map(([i,n],t)=>`<button data-t="${t}" class="${t===tab?'on':''}">${ic(i)}${n}</button>`).join('');
+ let q=$('#queue'),y=q.scrollTop;q.innerHTML=draft.map(d=>`<div class="q ${d.id===last?'new':''}" data-q="${d.k}"><img src="${IMG[d.k]}" alt="${I[d.k][0]}"><button data-x="${d.id}" aria-label="Убрать ${I[d.k][0]}"></button></div>`).join('')+'<div class="q"></div>'.repeat(Math.max(draft.length>5?0:6-draft.length,0));q.scrollTop=last?1e4:y;last=0;
+ for(const e of['#body','#man','#store','#wire'])$(e).style.display=tab?'none':'';$('#rows').hidden=!tab;
+ if(!tab){const old=[...document.querySelectorAll('#store .grid')].map(e=>e.scrollTop);$('#store').innerHTML=lists(p).map(([n,ks,c])=>`<div class="grp" style="--c:var(${c||'--bone'})">${n?`<h3>${n}</h3>`:''}${grid(ks)}</div>`).join('');document.querySelectorAll('#store .grid').forEach((e,i)=>e.scrollTop=old[i]||0)}
+ else{const y=$('#rows').scrollTop;$('#rows').innerHTML=rows(p);$('#rows').scrollTop=y}
+ $('#go').className=draft.length?'on':'';$('#go').textContent=draft.length?'Принять  '+draft.length:'Закрыть';forecast();wire()}
+function tip(el,k){const t=$('#tip');if(!el){t.hidden=true;return}
+ const [n,,a,f,e]=I[k],r=[],add=(i,l,v,bad)=>r.push(`<p class="${bad?'bad':''}"><span class="t">${ic(i)}</span><span>${l}</span><em>${v}</em></p>`),sg=v=>(v>0?'+':'−')+num(Math.abs(v))+' %';
+ if(e.hp)add('heart','Здоровье',sg(e.hp[0]*e.hp[1]*100));if(e.full)add('psy','Пси-здоровье','100 %');
+ for(const i of['rad','bleed'])if(e[i])add(ICO[i],NAME[i],sg(-Math.min(100,e[i][0]*e[i][1]*100)));
+ if(e.reg)add('psy','Пси-регенерация','быстрее');for(const d of e.def||[])add(ICO[d],'Защита: '+{rad:'радиация',psy:'пси',chem:'химия',phys:'физ. урон'}[d],num(e.dur)+' с');
+ for(const i in e.d||{})add(ICO[i],NAME[i],sg(e.d[i]),BADUP[i]?e.d[i]>0:e.d[i]<0);
+ const dots=(v,l,c)=>v?`<div class="dots" style="--c:var(${c});margin:0 8px">${l}<u>${['Голова','Торс','Руки','Ноги'].map((z,i)=>`<span class="${zone>=0&&G[zone]===i?'me':''}">${v[i]?z:''}${'<i></i>'.repeat(v[i])}</span>`).join('')}</u></div>`:'';
+ t.innerHTML=`<h4>${n}</h4>${r.join('')}${dots(a,'Временно','--amber')}${dots(f,'Закрепляет','--bone')}`;t.hidden=false;
+ const s=+getComputedStyle(document.documentElement).getPropertyValue('--k'),b=el.getBoundingClientRect();
+ t.style.left='592px';t.style.bottom=Math.max(10,Math.min((innerHeight-b.bottom)/s-10,innerHeight/s*.55-t.offsetHeight))+'px';
+ if((592+294)*s>innerWidth){t.style.left='8px';t.style.bottom=Math.max(0,Math.min($('#win').offsetHeight+14,innerHeight/s-t.offsetHeight-4))+'px'}}
+function show(){if(open)return;open=true;draft=[];tab=0;zone=-1;hov=null;document.body.classList.add('open');draw();if(!matchMedia('(prefers-reduced-motion:reduce)').matches)$('#man').animate([{transform:'translate(-88px,150px) scale(.37)'},{transform:'none'}],{duration:260,easing:'cubic-bezier(.2,.7,.2,1)'})}
+function hide(){if(!open)return;open=false;hov=null;draft.forEach(d=>jobs.push(d));draft=[];document.body.classList.remove('open');tip();hud();run();setTimeout(next,220)}
+const TIME=k=>I[k][4].d?.thirst<0?1900:1600;
+function run(){const h=jobs.map((j,i)=>`<div class="rs ${busy&&!i?'now':''}" data-j="${j.id}" style="--t:${TIME(j.k)}ms"><img src="${IMG[j.k]}" alt=""></div>`).join(''),r=$('#run'),s=jobs.map(j=>j.id)+'|'+busy;if(r.dataset.s!==s){r.dataset.s=s;r.innerHTML=h}}
+function next(){if(busy||!jobs.length)return;busy=true;run();const g=gen,j=jobs[0];setTimeout(()=>{if(g!==gen)return;jobs.shift();stock[j.k]--;take(S,j.k);busy=false;const h=hov;draw();hov=h;if(jobs.length)setTimeout(next,120)},TIME(j.k))}
+const act={F8:()=>open?hide():show(),Escape:hide,KeyR:()=>{reset();open||show()},KeyN:()=>document.body.classList.toggle('night'),
+ KeyT(){S.l.forEach(p=>p[1]=Math.max(0,p[1]-1));for(const d in S.prot)if((S.prot[d]-=60)<=0)delete S.prot[d];draw()},
+ KeyH(){const h=[3,5,1][Math.random()*3|0],p=S.l[h];p[1]?p[1]--:p[0]=Math.max(h===1?1:0,p[0]-1);S.hp=cl(S.hp-9);S.bleed=cl(S.bleed+6);const e=$('#hurt');e.className='';void e.offsetWidth;e.className='on';draw()}};
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;const z=e.target.closest?.('.z');if(z&&(e.code==='Enter'||e.code==='Space')){e.preventDefault();pick(+z.dataset.z);return}if(act[e.code]){e.preventDefault();act[e.code]()}});
+function pick(z){zone=zone===z?-1:z;hov=null;draw()}
+addEventListener('click',e=>{const t=e.target,q=s=>t.closest(s);let x;
+ if(x=q('[data-d]')){x.blur();act[x.dataset.d]()}
+ else if(q('#hud'))show();
+ else if(x=q('[data-x]')){draft=draft.filter(d=>d.id!=x.dataset.x);draw()}
+ else if(x=q('.it')){const k=x.dataset.k;if(left(k)<1)return;draft.push({k,id:last=++uid});hov=null;draw()}
+ else if(x=q('[data-t]')){tab=+x.dataset.t;zone=-1;hov=null;draw()}
+ else if(x=q('.z'))pick(+x.dataset.z);
+ else if(q('#man')&&zone>=0)pick(zone);
+ else if(q('#go'))hide()});
+const enter=e=>{if(!open)return;const x=e.target.closest?.('.it'),q=e.target.closest?.('.q[data-q]');
+ if(x){if(hov!==x.dataset.k){hov=x.dataset.k;forecast()}tip(x,hov)}else{if(hov){hov=null;forecast()}q?tip(q,q.dataset.q):tip()}};
+addEventListener('mouseover',enter);addEventListener('focusin',enter);
+function fit(){document.documentElement.style.setProperty('--k',Math.max(Math.min(innerWidth/1280,innerHeight/800),Math.min(1,innerWidth/594,(innerHeight-52)/536)).toFixed(3))}
+addEventListener('resize',()=>{fit();draw()});fit();reset();if(location.hash!=='#hud')show();
+</script></body></html>

@@ -1,0 +1,294 @@
+-- Optional, read-only observer for ID 5.1; NOT part of shipped gamedata.
+-- Copy manually into an isolated test mod's gamedata/scripts on H, A and B.
+-- H is host; A (disassembler) and B (late opener) are separate peers.
+-- A/B labels belong to the test record, never inferred from local ids.
+-- Choose exactly one outfit-part section shared by target and control.
+-- Identical file on H/A/B; observe this section without changing any item.
+local SECTION = "prt_o_fabrics_2"
+-- With nil, H must open the chosen corpse once BEFORE A disassembles it.
+-- A opens that corpse next; B opens it only after disassembly.
+-- This binds H/A observers without inferring cross-machine identity.
+-- A registration before binding is intentionally not attributed.
+local CORPSE_ID = nil
+-- Optional LOCAL ids, only labels. They do not establish cross-machine identity.
+local TARGET_ID, CONTROL_ID = nil, nil
+
+local corpse, tracked, jobs, opens, focus_key = CORPSE_ID, {}, {}, 0, nil
+local enabled, overflow = false, false
+local failed = {}
+local flags_logged = false
+
+local function role()
+    if XrrIsConnected and XrrIsConnected() and not XrrIsHost() then return "peer" end
+    if XrrIsHosted and XrrIsHosted() then return "host" end
+    return "solo"
+end
+
+local function log(phase, text)
+    printf("[YA5] role=%s t=%s phase=%s id_scope=local mapping=unverified %s",
+        role(), tostring(time_global()), phase, text)
+end
+
+local function flag(read)
+    local ok,value = pcall(read)
+    if not ok then return "unavailable","error" end
+    if value == nil then return "unavailable","missing_or_nil" end
+    return tostring(value ~= false),"ok"
+end
+
+local function eligibility(id)
+    if flags_logged then return end
+    flags_logged = true
+    local cond,cond_status = flag(function()
+        if not ini_sys or not ini_sys.r_bool_ex then return nil end
+        return ini_sys:r_bool_ex(SECTION,"cond_part")
+    end)
+    local dis,dis_status = flag(function()
+        if type(IsItem) ~= "function" then return nil end
+        return not not IsItem("disassemble",SECTION)
+    end)
+    log("eligibility",string.format("section=%s id=%s cond_part=%s cond_part_status=%s disassemble=%s disassemble_status=%s",
+        SECTION,tostring(id),cond,cond_status,dis,dis_status))
+end
+
+local function parent_id(obj)
+    local parent = obj:parent()
+    return parent and parent:id() or -1
+end
+
+local function accepts(obj)
+    if not obj or obj:section() ~= SECTION then return false end
+    local id = obj:id()
+    if tracked[id] or id == TARGET_ID or id == CONTROL_ID then tracked[id] = true; return true end
+    if corpse and parent_id(obj) == corpse then tracked[id] = true; return true end
+    return false
+end
+
+local function se_state(id)
+    local found, se = pcall(alife_object,id)
+    if not found or not se or se:section_name() ~= SECTION then return "unavailable", "unavailable" end
+    local ok, data = pcall(utils_stpk.get_item_data, se)
+    local condition = ok and data and data.condition
+    return tostring(se.parent_id), type(condition) == "number" and tostring(condition) or "unavailable"
+end
+
+-- Only the two m_data tables; deliberately no binder-owned fallback.
+local function m_saved(id)
+    local ok,item,device = pcall(function()
+        if not alife_storage_manager or type(alife_storage_manager.get_state) ~= "function" then return end
+        local m = alife_storage_manager.get_state()
+        if not m then return end
+        return m.item_condition and m.item_condition[id], m.device_condition and m.device_condition[id]
+    end)
+    if not ok then return "unavailable","unavailable" end
+    return type(item) == "number" and tostring(item) or "unavailable",
+        type(device) == "number" and tostring(device) or "unavailable"
+end
+
+local function live(phase, obj, extra)
+    if not accepts(obj) then return end
+    local id, parent = obj:id(), parent_id(obj)
+    eligibility(id)
+    local saved
+    if xrr_item_saved_condition then
+        local ok, value = pcall(xrr_item_saved_condition,id)
+        if ok then saved = value end
+    end
+    local se_parent, se_raw = se_state(id)
+    local m_item, m_device = m_saved(id)
+    local tag = id == TARGET_ID and "target" or (id == CONTROL_ID and "control" or "candidate")
+    log(phase, string.format("section=%s id=%s tag=%s parent=%s raw=%.9g saved=%s m_item=%s m_device=%s se_parent=%s se_raw=%s actor_owned=%s %s",
+        SECTION, tostring(id), tag, tostring(parent), obj:condition(), type(saved) == "number" and tostring(saved) or "unavailable", m_item, m_device, se_parent, se_raw,
+        tostring(db.actor ~= nil and parent == db.actor:id()), extra or ""))
+end
+
+local function live_id(phase,id,extra)
+    local obj = level.object_by_id(id)
+    if obj and obj:section() == SECTION then
+        live(phase,obj,extra)
+    else
+        local se_parent, se_raw = se_state(id)
+        log(phase,string.format("section=%s id=%s live=unavailable se_parent=%s se_raw=%s ownership=unconfirmed %s",
+            SECTION,tostring(id),se_parent,se_raw,extra or ""))
+    end
+end
+
+local function gui()
+    local inv = ui_inventory and ui_inventory.GUI
+    return inv and inv:IsShown() and inv or nil
+end
+
+local function snapshot(phase)
+    local inv = gui()
+    if not inv then return end
+    for _, bag in ipairs({"npc_bag", "picker", "actor_bag"}) do
+        local cc = inv.CC and inv.CC[bag]
+        if cc and cc:IsShown() then
+            for idx, ci in pairs(cc.cell or {}) do
+                if ci.ID and ci.section == SECTION and ci:IsShown() then
+                    local top = level.object_by_id(ci.ID)
+                    local watched = accepts(top) or tracked[ci.ID]
+                    for id in pairs(ci.childs or {}) do watched = watched or tracked[id] end
+                    if watched then
+                        -- Include the representative even when only a child was watched.
+                        -- This is a structural stack relation, not network identity.
+                        tracked[ci.ID] = true
+                        local p = cc.parent
+                        local meta = string.format("bag=%s cell=%s top=%s ui_parent_bag=%s ui_parent_cell=%s stack_all=%s",
+                            bag, tostring(idx), tostring(ci.ID), tostring(p and p.bag),
+                            tostring(p and p.idx), tostring(cc.stack_all))
+                        live_id(phase, ci.ID, meta .. " member=top")
+                        for id in pairs(ci.childs or {}) do
+                            tracked[id] = true
+                            live_id(phase, id, meta .. " member=child")
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Bounded, event-triggered delayed reads; no permanent inventory scan.
+local function later(phase, id)
+    for _, delay in ipairs({400, 1500}) do
+        if #jobs < 16 then
+            jobs[#jobs + 1] = {at=time_global()+delay, phase=phase.."_"..delay, id=id}
+        elseif not overflow then
+            overflow = true
+            log("queue_overflow","limit=16 delayed_observations_incomplete=true")
+        end
+    end
+end
+
+local function update()
+    if #jobs == 0 then overflow = false; return end
+    local now = time_global()
+    for i=#jobs,1,-1 do
+        local job = jobs[i]
+        if now >= job.at then
+            table.remove(jobs,i)
+            if job.id then live_id(job.phase,job.id) end
+            snapshot(job.phase)
+        end
+    end
+end
+
+local function show(name)
+    if name ~= "UIInventory" then return end
+    local inv = gui()
+    if not inv or inv.mode ~= "loot" then return end
+    local owner = inv.npc_id and level.object_by_id(inv.npc_id)
+    if not owner or not IsStalker(owner) or owner:alive() then return end
+    if not corpse then corpse = owner:id() end
+    if corpse ~= owner:id() then return end
+    focus_key = nil
+    opens = opens + 1
+    local phase = opens == 1 and "first_open" or "reopen"
+    -- One narrow iterator per opening: includes items hidden by search/filter.
+    local ids, count = {}, 0
+    owner:iterate_inventory(function(_, obj)
+        if obj and obj:section() == SECTION and not ids[obj:id()] then
+            ids[obj:id()], count = true, count + 1
+            live(phase,obj,"source=corpse_iterator")
+        end
+    end,nil)
+    log(phase, "corpse="..tostring(corpse).." open="..tostring(opens).." unique_count="..count)
+    snapshot(phase)
+    later(phase)
+end
+
+local function register(se)
+    if not corpse or not se or se:section_name() ~= SECTION or se.parent_id ~= corpse then return end
+    tracked[se.id] = true
+    local ok, data = pcall(utils_stpk.get_item_data, se)
+    log("register", string.format("section=%s id=%s parent=%s se_raw=%s",
+        SECTION, tostring(se.id), tostring(se.parent_id),
+        type(ok and data and data.condition) == "number" and tostring(data.condition) or "unavailable"))
+    later("register", se.id)
+end
+
+local function spawn(obj)
+    if accepts(obj) then live("net_spawn", obj); later("net_spawn", obj:id()) end
+end
+
+local function npc_take(npc, obj)
+    if corpse and npc and npc:id() == corpse and obj and obj:section() == SECTION then
+        tracked[obj:id()] = true
+        live("corpse_take_callback",obj)
+        later("corpse_take",obj:id())
+    end
+end
+
+local function npc_drop(npc,obj)
+    if corpse and npc and npc:id() == corpse and accepts(obj) then
+        live("corpse_drop_callback",obj)
+        later("corpse_drop",obj:id())
+    end
+end
+
+local function actor_take(obj)
+    if accepts(obj) then
+        live("actor_take_callback",obj)
+        later("actor_take",obj:id())
+    end
+end
+
+local function focus(obj)
+    if not accepts(obj) then return end
+    local key = tostring(obj:id())..":"..tostring(obj:condition())..":"..tostring(parent_id(obj))
+    if key == focus_key then return end
+    focus_key = key
+    live("focus",obj)
+    snapshot("focus")
+end
+
+local function clear()
+    corpse, tracked, jobs, opens, focus_key = CORPSE_ID, {}, {}, 0, nil
+    failed, overflow, flags_logged = {}, false, false
+end
+
+local function unregister(se)
+    local id = se and se.id
+    if type(id) ~= "number" then return end
+    if tracked[id] then log("unregister","section="..SECTION.." id="..tostring(id).." ownership=unconfirmed") end
+    tracked[id] = nil
+    focus_key = nil
+    for i=#jobs,1,-1 do
+        if jobs[i].id == id then table.remove(jobs,i) end
+    end
+    if id == corpse then clear() end
+end
+
+local function guard(name,fn)
+    return function(...)
+        if not enabled or failed[name] then return end
+        local ok = pcall(fn,...)
+        if not ok then
+            -- Isolate this observer; no paths or arbitrary error text in logs.
+            failed[name] = true
+            log("probe_error","observer="..name.." disabled=true")
+        end
+    end
+end
+
+function on_game_start()
+    clear()
+    enabled = SECTION ~= "" and string.match(SECTION,"^prt_o_[%w_]+$") ~= nil
+    if not enabled then
+        log("disabled","set_one_outfit_part_section=true")
+        return
+    end
+    log("armed","section="..SECTION.." corpse="..tostring(corpse))
+    RegisterScriptCallback("GUI_on_show",guard("show",show))
+    RegisterScriptCallback("server_entity_on_register",guard("register",register))
+    RegisterScriptCallback("game_object_on_net_spawn",guard("spawn",spawn))
+    RegisterScriptCallback("npc_on_item_take",guard("npc_take",npc_take))
+    RegisterScriptCallback("npc_on_item_drop",guard("npc_drop",npc_drop))
+    RegisterScriptCallback("actor_on_item_take",guard("actor_take",actor_take))
+    RegisterScriptCallback("ActorMenu_on_item_focus_receive",guard("focus",focus))
+    RegisterScriptCallback("actor_on_update",guard("update",update))
+    RegisterScriptCallback("server_entity_on_unregister",guard("unregister",unregister))
+    RegisterScriptCallback("actor_on_net_destroy",clear)
+    if xrr_register_cleanup then xrr_register_cleanup(clear) end
+end

@@ -2,7 +2,7 @@
 local root = arg[1] or "."
 ui_events = {WINDOW_KEY_PRESSED=1,WINDOW_KEY_RELEASED=2,EDIT_TEXT_COMMIT=4,BUTTON_CLICKED=6}
 DIK_keys = {MOUSE_1=100,MOUSE_2=101,MOUSE_3=102,DIK_RETURN=28,DIK_ESCAPE=1,
-    DIK_TAB=15,DIK_O=24,DIK_Z=44,DIK_LSHIFT=42,DIK_LCONTROL=29,DIK_GRAVE=41,DIK_Q=16,DIK_W=17,DIK_E=18,
+    DIK_TAB=15,DIK_6=7,DIK_O=24,DIK_Z=44,DIK_LSHIFT=42,DIK_LCONTROL=29,DIK_GRAVE=41,DIK_Q=16,DIK_W=17,DIK_E=18,
     DIK_RSHIFT=54,DIK_RCONTROL=157,DIK_LMENU=56,DIK_RMENU=184}
 GetARGB = function(a,r,g,b) return {a,r,g,b} end
 vector2 = function() return {set=function(_,x,y) return {x=x,y=y} end} end
@@ -111,6 +111,34 @@ assert(a.visible and not n.visible and inv.CC.npc_bag.prof.h==575)
 ui.reset(inv,true);assert(inv.CC.actor_bag.prof.pos.y==147 and inv.CC.actor_bag.prof.h==582)
 ui.reset(inv,false);assert(not s.enabled and inv.CC.actor_bag.prof.h==610)
 print("PASS actual minimal search UI: independent bags/clear/weight, local icon geometry, native-only dispatch, focus/release, empty state, exact viewport restore")
+
+-- Trade-only and ordinary-only callers need no dummy containers for the other mode.
+local trade={mode="trade",CC={actor_trade_bag=cc(390),npc_trade_bag=cc(390)},callbacks={}}
+trade.Register,trade.AddCallback=inv.Register,inv.AddCallback
+for _,name in ipairs({"actor_trade_bag","npc_trade_bag"}) do trade.CC[name].prof.pos.y=337 end
+ui.init(trade,function()end);ui.reset(trade,true)
+local ts=trade._trio_search_ui
+local ta,tn=ts.actor_trade_bag,ts.npc_trade_bag
+assert(ta.visible and tn.visible and not ts.actor_bag and not ts.npc_bag)
+for _,name in ipairs({"actor_trade_bag","npc_trade_bag"}) do
+    local b=ts[name]
+    assert(b.panel.pos.x==14 and b.panel.pos.y==337)
+    assert(trade.CC[name].prof.pos.y==365 and trade.CC[name].prof.h==362)
+end
+ta.search.value="actor query";tn.search.value="npc query";ui.update(trade)
+assert(ta.query=="actor query" and tn.query=="npc query")
+ta.search.over=true
+ui.block_key(trade,DIK_keys.MOUSE_1,1)
+assert(ts.focus=="actor_trade_bag")
+local called=#native_calls
+ui.keyboard(trade,DIK_keys.DIK_6,1);ui.keyboard(trade,DIK_keys.DIK_6,2)
+assert(#native_calls==called+2 and native_calls[called+1][1]==7)
+ui.keyboard(trade,DIK_keys.DIK_TAB,1);assert(ts.focus=="npc_trade_bag")
+trade.callbacks.trio_clear_actor_trade_bag6()
+assert(ta.search.value=="" and tn.search.value=="npc query")
+ui.close(trade)
+assert(trade.CC.actor_trade_bag.prof.pos.y==337 and trade.CC.actor_trade_bag.prof.h==390)
+print("PASS trade search UI: independent lower grids, native 6 dispatch, Tab, clear, exact restore, optional containers")
 
 -- Native insertion fixtures exercise the actual GRAVE helper, without an editor simulator.
 local physical={}
