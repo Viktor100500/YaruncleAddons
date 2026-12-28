@@ -1,0 +1,29 @@
+-- xrRazom 1.6 / Modded Exes: spairs(t, custom_order) delegates to hspairs.
+-- A peer may see an item before its associated table is available. Treat
+-- a missing list as empty for this draw only. Never cache it on the item.
+local installed = false
+local reports = 0
+
+function on_game_start()
+    local original = rawget(_G, "hspairs")
+    if installed or type(original) ~= "function" then return end
+    installed = true
+    _G.hspairs = function(t, order)
+        if t == nil and order and XrrIsConnected and XrrIsConnected() then
+            local inv = ui_inventory and ui_inventory.GUI
+            if inv and inv.mode == "loot" and inv:IsShown() then
+                if reports < 3 then
+                    reports = reports + 1
+                    local info = debug and debug.getinfo and type(order) == "function"
+                        and debug.getinfo(order, "S")
+                    local trace = debug and debug.traceback and debug.traceback("", 2) or ""
+                    printf("[YA][peer-loot] missing list, container=%s sort=%s:%s%s",
+                        tostring(inv.npc_id), info and info.short_src or "?",
+                        tostring(info and info.linedefined or "?"), trace)
+                end
+                return original({}, order)
+            end
+        end
+        return original(t, order)
+    end
+end

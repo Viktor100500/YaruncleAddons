@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="ui_mcm_trio_pose_npc_anomalies"><text>Аномалии реагируют на сталкеров</text></string>
+    <string id="ui_mcm_trio_pose_npc_anomalies_desc"><text>N.D.A. помогает сталкерам обходить аномалии. Опасность сохраняется и вне боя. Напарники и сюжетные персонажи защищены. В кооперативе действует настройка хоста. Подробные настройки в разделе NDA.</text></string>
+</string_table>

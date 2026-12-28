@@ -335,7 +335,16 @@ for _,field in ipairs({"wounded","session","talking","alive_v"}) do
     if field=="session" or field=="alive_v" then actor[field]=false else actor[field]=true end
     w:Update()
     check(field.." closes",not W.GUI)
-    check(field.." blocks opening",not W.open_wheel())
+    if field=="session" then
+        check("local wheel offers only sit and cancel", W.open_wheel() and kinds(W.GUI)=="sit,cancel")
+        click("cancel")
+        active_kind,active_phase,active_id="ground","idle","sit_2_idle_0"
+        check("offline seated wheel offers exit", W.open_wheel() and kinds(W.GUI)=="exit,cancel")
+        click("cancel")
+        active_kind,active_phase,active_id=nil,nil,nil
+    else
+        check(field.." blocks opening",not W.open_wheel())
+    end
     actor[field]=(field=="session" or field=="alive_v") and true or false
 end
 W.open_wheel();actor.wounded=true
@@ -357,5 +366,17 @@ check("mode failure returned",W.select_mode("sit")==false)
 actor.reject=false
 before=#selected
 check("invalid mode fails closed",W.select_mode("rest")==false and #selected==before)
+local claims=0
+G.trio_actions_hud={claim_pose_click=function() claims=claims+1 end}
+actor.session=false
+check("offline picker opens on foot",W.open_wheel())
+W.GUI.hovered_idx=1
+W.GUI:OnKeyboard(G.DIK_keys.MOUSE_1,G.ui_events.WINDOW_KEY_PRESSED)
+check("offline sit click claimed",not W.GUI and claims==1 and selected[#selected]=="sit")
+active_kind,active_phase,active_id="ground","idle","sit_1_idle_0"
+check("offline picker opens when seated",W.open_wheel())
+W.GUI.hovered_idx=1
+W.GUI:OnKeyboard(G.DIK_keys.MOUSE_1,G.ui_events.WINDOW_KEY_PRESSED)
+check("offline exit click claimed",not W.GUI and claims==2 and exits==2)
 print(string.format("%s: %d/%d pose and exercise wheel checks (stub UI; no game/network)",fails==0 and "PASS" or "FAIL",total-fails,total))
 os.exit(fails==0 and 0 or 1)

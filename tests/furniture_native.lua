@@ -334,3 +334,26 @@ connected=false;target=bag
 E.bind_physic_object.generic_physics_binder.use_callback(binder,bag,E.db.actor)
 assert(use_count==2)
 print('PASS native offline: original sleep handler retained')
+
+-- Offline menu routes: same mouse-down ownership, no change to native sleep.
+local seen={}
+E.trio_furniture_pose.request=function(o,kind)
+ seen[#seen+1]=o:section().."/"..kind
+ return true
+end
+local old_claims=claims
+local sofa=obj(32,"placeable_couch1")
+for _,o in ipairs({chair,sofa,bed,bench}) do
+ target=o
+ local native=rawequal(o,bench)
+ hf.open_interact_gui(native and hf.get_wrapper_at_crosshair() or hf_wrapper(o))
+ local dialog=hf.RadialGUI
+ local index=native and 1 or 6
+ dialog:OnButtonHover(index)
+ local kind=rawequal(o,bed) and "bed" or "chair"
+ assert(dialog.title.text==(kind=="bed" and "st_trio_furniture_lie" or "st_trio_furniture_sit"))
+ assert(dialog:OnKeyboard(E.DIK_keys.MOUSE_1,E.ui_events.WINDOW_KEY_PRESSED))
+ assert(not dialog:IsShown() and seen[#seen]==o:section().."/"..kind)
+end
+assert(#seen==4 and claims==old_claims+4)
+print("PASS offline HF/arm menu labels, routes and claims: chair, couch, bed, bench")

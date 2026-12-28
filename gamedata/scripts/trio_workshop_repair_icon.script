@@ -1,0 +1,95 @@
+-- GAMMA 0.9.5.1. Match only verified bad upgrade crops in the repair tab.
+-- Several other weapons use the same rectangle legitimately (e.g. AUG).
+local weapons = [[ui\ui_actor_weapons]]
+local bad = {}
+local function register(path, x, y, w, h, ...)
+    local crop = {path=path, x=x, y=y, w=w, h=h}
+    for _, name in ipairs({...}) do bad["wpn_" .. name] = crop end
+end
+
+-- Repair supplies, mixed sprites, or a different type of weapon.
+register(weapons, 750,1850,150,100, "kiparis","kiparis_ots2_upgr_kit","m24","vz61","vz61_alt")
+register(weapons, 0,100,350,150, "gauss")
+register(weapons, 1450,1200,300,100, "hk417")
+register(weapons, 50,100,300,100, "benelli_m1014")
+register(weapons, 0,800,300,101, "dtmdr","dtmdr_sup")
+register(weapons, 600,1300,300,100, "m60")
+register(weapons, 1450,1150,300,50, "protecta","protecta_aim","protecta_camo","protecta_custom","protecta_nimble")
+register(weapons, 1450,550,300,50, "toz34_obrez","toz106","toz106_m1")
+register(weapons, 1450,600,300,100, "bm16_full","bm16_full_alt_23")
+register([[ui\iconsks23yes]], 300,100,300,200, "ks23_kaban_kab_up")
+
+-- Empty, degenerate or clipped to a single row of pixels.
+register([[ui\iconsks23yes]], 300,100,0,200, "ks23_kaban")
+register([[ui\iconsks23yes]], 350,100,0,300, "ks23_vorkuta")
+register([[ui\ui_icon_ppp]], 1150,1100,150,100, "colt1911_anarchy")
+register([[ui\mp5_kmack_icons_kurtz]], 900,1800,250,100, "mp5_kurtz")
+register([[ui\ui_icon_sr25new]], 250,400,300,100, "sr25")
+register([[ui\ui_icon_mk23]], 1150,1000,150,100, "usp")
+register([[ui\car15_icons]], 600,300,300,100, "xm4","xm4_bd")
+register([[ui\ui_icon_rpk16_tcwp]], 150,1250,350,150, "rpk74_16_drum")
+register([[ui\mosin_trio_icon]], 0,500,250,50, "mosin")
+
+-- RAX scales this 400x200 sprite to 222x111 on 21:9, beyond the
+-- 174x111 frame. Keep the upgrade texture and fit both axes together.
+local mk47 = {path=[[ui\ui_icon_mk47_tcwp]], x=0, y=200, w=400, h=200}
+bad.wpn_mk47, bad.wpn_mk47_sup = mk47, mk47
+
+local function fit_mk47(box, frame, selected)
+    local pos = frame:GetWndPos()
+    local width, height = frame:GetWidth(), frame:GetHeight()
+    local aspect = mk47.w / mk47.h * utils_xml.screen_ratio()
+    local h = math.min(height, width / aspect)
+    local w = h * aspect
+    box:SetWndSize(vector2():set(w, h))
+    box:SetWndPos(vector2():set(pos.x + (width-w)/2, pos.y + (height-h)/2))
+    trio_favorites_ui.icon(box, selected)
+end
+
+local function refresh(self)
+    local obj = self.CC.inventory:GetCell_Selected(true)
+    if not obj or not IsWeapon(obj) then return end
+    local selected = obj:section()
+    local parent = ini_sys:r_string_ex(selected, "parent_section") or selected
+    local crop = bad[parent]
+    if not crop then return end
+
+    -- Keep explicit RAX overrides and future corrected LTX entries.
+    local rax = rawget(_G, "aaa_rax_icon_override_mcm")
+    local overrides = rax and rax.icon_override
+    if overrides and overrides:section_exist(parent) then return end
+    local path = ini_sys:r_string_ex(parent, "upgr_icon_path") or weapons
+    if path:lower() ~= crop.path
+        or ini_sys:r_float_ex(parent, "upgr_icon_x") ~= crop.x
+        or ini_sys:r_float_ex(parent, "upgr_icon_y") ~= crop.y
+        or ini_sys:r_float_ex(parent, "upgr_icon_width") ~= crop.w
+        or ini_sys:r_float_ex(parent, "upgr_icon_height") ~= crop.h then return end
+
+    if crop == mk47 then
+        return fit_mk47(self.itm_ico_r, self.itm_ico_temp_r, selected)
+    end
+
+    -- Use the selected variant's own grid and the original, unscaled frame.
+    local grid = utils_xml.get_item_axis(selected)
+    if grid and grid.w > 0 and grid.h > 0 then
+        utils_xml.set_icon(selected, nil, self.itm_ico_temp_r, self.itm_ico_r)
+    end
+end
+
+local installed
+local function install()
+    local repair = ui_workshop and ui_workshop.UIWorkshopRepair
+    if installed or not repair or not repair.ListPartScheme then return end
+    local previous = repair.ListPartScheme
+    installed = true
+    repair.ListPartScheme = function(self, ...)
+        local result = previous(self, ...)
+        refresh(self)
+        return result
+    end
+end
+
+function on_game_start()
+    -- Craft From Stashes replaces ListPartScheme during on_game_start.
+    RegisterScriptCallback("actor_on_first_update", install)
+end

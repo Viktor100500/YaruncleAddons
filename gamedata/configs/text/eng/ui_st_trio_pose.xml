@@ -7,10 +7,10 @@
         <text>Pose key</text>
     </string>
     <string id="ui_mcm_trio_pose_keybind_desc">
-        <text>Tap or hold to open the wheel. Sitting and Standing start a random pose. In Exercises, choose a movement to repeat. Select Leave pose to stop. Esc and RMB close the wheel. Co-op only.</text>
+        <text>Tap or hold to open the wheel. Sitting picks a random pose and works offline. Co-op also offers Standing and Exercises. Select Leave pose to get up. Esc or RMB closes the wheel.</text>
     </string>
     <string id="st_trio_pose_no_session">
-        <text>Sitting works only in a co-op session.</text>
+        <text>This action requires a co-op session.</text>
     </string>
     <string id="st_trio_pose_wounded">
         <text>You cannot sit while wounded.</text>

@@ -15,12 +15,16 @@ local function other_ui()
     for name in pairs(_GUIs or {}) do if name ~= UI_NAME then return true end end
     return false
 end
+local function in_session()
+    return (XrrIsHosted and XrrIsHosted()) or (XrrIsConnected and XrrIsConnected()) or false
+end
 local function actor_ok()
     local actor = db and db.actor
     if not actor or not actor:alive() or actor:is_talking() then return false end
-    if not ((XrrIsHosted and XrrIsHosted()) or (XrrIsConnected and XrrIsConnected())) then return false end
-    local ok, wounded = pcall(function() return XrrPlayers():IsLocalWounded() end)
-    if ok and wounded then return false end
+    if in_session() then
+        local ok, wounded = pcall(function() return XrrPlayers():IsLocalWounded() end)
+        if ok and wounded then return false end
+    end
     if actor.get_attached_vehicle and actor:get_attached_vehicle() then return false end
     return true
 end
@@ -52,6 +56,7 @@ local function context()
 end
 local modes={sit="seated",stand="standing",exercise="exercise"}
 local function choices(mode)
+    if mode ~= "sit" and not in_session() then return {} end
     local source=posed() and trio_pose.current_pose_id() or nil
     return trio_pose_catalog.choices(modes[mode],source)
 end
@@ -134,10 +139,16 @@ local function ensure_classes()
         self:DrawOptions()
     end
     function TrioPoseWheel:UpdateCallback()
-        if not actor_ok() or other_ui() then self:Close()
+        if self.online ~= in_session() or not actor_ok() or other_ui() then self:Close()
         elseif self.pose_context ~= context() then self:SetPage(nil) end
     end
     function TrioPoseWheel:OnKeyboardCallback(dik, action)
+        -- Haru dispatches on mouse-down and can pass the click through.
+        -- Keep ownership until release, even if the pose fails or ends early.
+        if not self.online and action == ui_events.WINDOW_KEY_PRESSED and dik == DIK_keys.MOUSE_1
+            and trio_actions_hud and trio_actions_hud.claim_pose_click then
+            trio_actions_hud.claim_pose_click()
+        end
         if action == ui_events.WINDOW_KEY_PRESSED and
            (dik == DIK_keys.MOUSE_2 or dik == DIK_keys.DIK_ESCAPE) then
             self:Close()
@@ -176,7 +187,7 @@ local function ensure_classes()
     function TrioPoseWheelOption:OnClick()
         local s=self.sector
         -- A phase/pose change can happen between the last UI tick and a click.
-        if not GUI or self.page~=GUI.page or self.pose_context ~= context() or not actor_ok() or other_ui() then
+        if not GUI or GUI.online ~= in_session() or self.page~=GUI.page or self.pose_context ~= context() or not actor_ok() or other_ui() then
             close_wheel(); return false
         end
         if s.kind=="sit" or s.kind=="stand" then return select_mode(s.kind)
@@ -199,6 +210,7 @@ function open_wheel()
     if not (trio_pose and trio_pose.select_mode and trio_pose.current_pose_id and trio_pose_catalog
         and trio_pose_catalog.get) or not ensure_classes() then hint(); return false end
     local w=TrioPoseWheel(XML_NAME)
+    w.online = in_session()
     w:SetPage(nil)
     GUI=w
     w:ShowDialog(true)

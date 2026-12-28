@@ -121,12 +121,17 @@ local function build(ids)
     get_hud():AddDialogToRender(root)
 end
 
--- Side panels leave the actor and the normal camera view unobstructed. Sizes
--- are logical 1024x768 units; the same aspect correction as the action strip.
+-- Mode panels only. Keep the lower HUD clear (ammo starts at y=610,
+-- BHS at 635). The 16:9/10 map starts at y=520 on the right; the 4:3
+-- and 21:9 maps are at top left. Keep equal mouse travel on both sides.
 function mode_geometry(width, height)
     local ratio = (height / width) / .75
-    return {ratio=ratio, w=250*ratio, left=24*ratio,
-        right=1024-274*ratio, bottom=722, y=734}
+    local w = 216*ratio
+    local inset = math.max(24*ratio, 512-480*ratio)
+    if width >= 2*height then inset = 248 end
+    local bottom = width/height < 1.5 and 600 or 504
+    return {ratio=ratio, w=w, left=inset, right=1024-inset-w,
+        bottom=bottom, y=548, pad=4*ratio, header=24, row=29, gap=2, panel_gap=6}
 end
 
 local function build_mode(ids, pose, category)
@@ -137,27 +142,29 @@ local function build_mode(ids, pose, category)
     local g = mode_geometry(device().width,device().height)
     local buttons, panels = {}, {}
     local function panel(title, entries, x, bottom)
-        local h = 32 + math.max(1,#entries)*36
+        local stride = g.row + g.gap
+        local h = g.header + math.max(1,#entries)*stride + g.gap
+        local bx, bw = x+g.pad, g.w-2*g.pad
         local y = bottom-h
         local background = xml:InitStatic('panel',root)
         background:SetWndPos(v(x,y)); background:SetWndSize(v(g.w,h))
         local heading = xml:InitTextWnd('heading',background)
-        heading:SetWndPos(v(6*g.ratio,2)); heading:SetWndSize(v(g.w-12*g.ratio,26))
+        heading:SetWndPos(v(g.pad,1)); heading:SetWndSize(v(bw,g.header-2))
         heading:SetText(tr(title))
         panels[#panels+1] = {x=x,y=y,w=g.w,h=h,title=title}
         if #entries==0 then
             local empty = xml:InitTextWnd('label',background)
-            empty:SetWndPos(v(6*g.ratio,28)); empty:SetWndSize(v(g.w-12*g.ratio,32))
+            empty:SetWndPos(v(g.pad,g.header)); empty:SetWndSize(v(bw,g.row))
             empty:SetText(tr('st_trio_actions_empty'))
         end
         for i,e in ipairs(entries) do
-            local bx,by,bw = x+6*g.ratio,y+28+(i-1)*36,g.w-12*g.ratio
+            local by = y+g.header+(i-1)*stride
             local button = xml:InitStatic('button',root)
-            button:SetWndPos(v(bx,by)); button:SetWndSize(v(bw,32))
+            button:SetWndPos(v(bx,by)); button:SetWndSize(v(bw,g.row))
             local label = xml:InitTextWnd('label',button)
-            label:SetWndPos(v(6*g.ratio,0)); label:SetWndSize(v(bw-12*g.ratio,32))
+            label:SetWndPos(v(g.pad,0)); label:SetWndSize(v(bw-2*g.pad,g.row))
             label:SetText((e.active and '> ' or '')..tr(e.label))
-            buttons[#buttons+1] = {id=e.id,wnd=button,x=bx,y=by,w=bw,h=32,
+            buttons[#buttons+1] = {id=e.id,wnd=button,x=bx,y=by,w=bw,h=g.row,
                 kind=e.kind,target=e.target,active=e.active,label=e.label}
         end
         return y
@@ -177,13 +184,14 @@ local function build_mode(ids, pose, category)
             if first then groups[#groups+1]={id='category:'..cat,kind='category',
                 target=first.id,label=labels[cat],active=cat==category} end
         end
-        panel('st_trio_actions_position',groups,g.left,top-10)
+        panel('st_trio_actions_position',groups,g.left,top-g.panel_gap)
     end
     local actions = {}
     for _,id in ipairs(ids) do actions[#actions+1]={id=id,kind='action',target=id,label='st_trio_actions_'..id} end
     panel('st_trio_actions_actions',actions,g.right,g.bottom)
     local hint = xml:InitTextWnd('hint',root)
-    hint:SetWndPos(v((1024-440*g.ratio)/2,g.y)); hint:SetWndSize(v(440*g.ratio,24))
+    local hint_width = 464*g.ratio
+    hint:SetWndPos(v((1024-hint_width)/2,g.y)); hint:SetWndSize(v(hint_width,24))
     hint:SetText(tr('st_trio_actions_hint'))
     local cursor = xml:InitStatic('cursor',root)
     cursor:SetWndSize(v(8*g.ratio,8));cursor:Show(false)
@@ -215,7 +223,11 @@ local function repaint()
         HUD.hover_id,HUD.active_id=id,active
     end
     HUD.cursor:Show(choosing)
-    if choosing then HUD.cursor:SetWndPos(v(cursor_x,cursor_y)) end
+    if choosing then
+        -- The centre of the mode marker is the point tested by hovered().
+        local radius = HUD.mode and 4 or 0
+        HUD.cursor:SetWndPos(v(cursor_x-radius*HUD.geometry.ratio,cursor_y-radius))
+    end
 end
 
 function update()

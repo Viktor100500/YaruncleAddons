@@ -63,8 +63,8 @@ function phase_at(elapsed_s)
     return "idle"
 end
 
--- true, or false + a short reason. Only what Lua can see: the actor, a co-op session, the network
--- facade and the actor's visual. Whether the visual really carries the clips cannot be asked from
+-- true, or false + a short reason. Only what Lua can see: the actor, the network
+-- facade (in co-op only) and the actor's visual. Whether the visual really carries the clips cannot be asked from
 -- Lua; every actor_visual of GAMMA (201 of 201) lists stalker_scripts_animation in its motion refs
 -- and an avatar takes the sender's visual over the wire.
 function available()
@@ -74,14 +74,16 @@ function available()
 
     local hosted = XrrIsHosted and XrrIsHosted()
     local connected = XrrIsConnected and XrrIsConnected()
-    if not (hosted or connected or XrrSessionActive) then return false, "no co-op session" end
-
-    if not XrrPlayers then return false, "no XrrPlayers" end
-    local ok, players = pcall(XrrPlayers)
-    if not ok or not players then return false, "no XrrPlayers" end
-    local has_send
-    ok, has_send = pcall(function() return players.SendPeerAnim end)
-    if not (ok and has_send) then return false, "no SendPeerAnim" end
+    if hosted or connected then
+        if not XrrPlayers then return false, "no XrrPlayers" end
+        local ok, players = pcall(XrrPlayers)
+        if not ok or not players then return false, "no XrrPlayers" end
+        local has_send
+        ok, has_send = pcall(function() return players.SendPeerAnim end)
+        if not (ok and has_send) then return false, "no SendPeerAnim" end
+    elseif not actor.play_cycle then
+        return false, "no local play_cycle"
+    end
 
     local vname = actor.get_visual_name and actor:get_visual_name()
     if not vname or vname == "" then return false, "no actor visual" end

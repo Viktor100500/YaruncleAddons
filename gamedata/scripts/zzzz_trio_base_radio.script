@@ -1,0 +1,244 @@
+-- Anomaly Radio Extended uses ph_sound, independently of Zone FM.
+-- Only handle its world playlists. No PDA, RF, furniture or sr_idle hooks.
+local EVENT = "trio:base_radio"
+local THEMES = {
+    mar_smart_terrain_base_radio=true, esc_sidorovich_radio=true,
+    bar_visitors_radio=true, red_forester_radio=true, zat_a2_ph_rupor=true,
+    val_smart_terrain_7_3_radio=true, yan_bunker_radio=true,
+    gar_smart_terrain_3_5_radio=true, pri_monolith_radio=true, pri_monolith_antenna=true
+}
+local sources, catalogues = {}, {}
+local playlist, installed
+local serial = 0
+local function catalogue(theme)
+    if catalogues[theme] then return catalogues[theme] end
+    playlist = playlist or ini_file([[plugins\xr_sound.ltx]])
+    local list = { paths = {} }
+    for _, path in ipairs(utils_data.collect_section(playlist, theme)) do
+        -- Never construct an asset path from a received value.
+        local name = path:lower():match("^anomaly_radio_addon\\[%w_]+\\([%w_]+)$")
+        if name then
+            list.extended = true
+            if not list.paths[name] and getFS():exist("$game_sounds$", path..".ogg") then
+                list[#list+1], list.paths[name] = name, path
+            end
+        end
+    end
+    catalogues[theme] = list
+    return list
+end
+
+local function stop(action)
+    if action.played_sound then
+        action.played_sound:stop()
+        action.played_sound = nil
+    end
+end
+
+local function send(target, data)
+    return xrr_script_event.send(EVENT, target, data)
+end
+
+-- Q | source | client send time
+-- S | source | echo or "-" | host now | generation | host start | local clip key
+-- The echo estimates the clock offset. Never compare raw clocks between PCs.
+local function publish(r, target, echo)
+    send(target, table.concat({"S",r.key,echo or "-",time_global(),r.seq,r.start,r.clip}, "|"))
+end
+
+local function release(action, notify)
+    local r = action.trio_radio
+    if not r then return end
+    stop(action)
+    action.trio_radio = nil
+    action.st.sound_set, action.st.pause_time = true, 0
+    if sources[r.key] ~= r then return end
+    sources[r.key] = nil
+    if notify and r.host and XrrHosting then
+        serial = serial + 1
+        r.seq, r.start, r.clip = serial, time_global(), "-"
+        publish(r)
+    end
+end
+
+local function clear()
+    for _, r in pairs(sources) do release(r.action, false) end
+    sources = {}
+end
+
+local function receive(data, sender)
+    if not XrrSessionActive or type(data) ~= "string" or #data > 320 then return end
+    local now = time_global()
+    if XrrHosting then
+        if type(sender) ~= "string" or not sender:match("^%d+$") then return end
+        local key, echo = data:match("^Q|([^|]+)|(%d+)$")
+        local r = sources[key]
+        if not r or not r.host or not r.clip or #echo > 12 then return end
+        if now < (r.replies[sender] or 0) then return end
+        r.replies[sender] = now + 350
+        return publish(r, sender, echo)
+    end
+    if sender ~= "host" then return end
+    local key, echo, sent, seq, start, clip =
+        data:match("^S|([^|]+)|([^|]+)|(%d+)|(%d+)|(%d+)|([%w_%-]+)$")
+    local r = sources[key]
+    if not r or r.host or #sent > 12 or #seq > 12 or #start > 12 then return end
+    sent, seq, start = tonumber(sent), tonumber(seq), tonumber(start)
+    if seq < r.seq or start > sent + 2000 then return end
+    if echo ~= "-" then
+        if not r.query or echo ~= tostring(r.query) then return end
+        local rtt = now - r.query
+        r.query = nil
+        if rtt < 0 or rtt > 2000 then return end
+        r.offset = sent + math.floor(rtt / 2) - now
+        r.refresh = now + 15000
+        -- A broadcast may win the race with our first clock reply. Correct
+        -- its pending start only while no audio has been submitted.
+        if seq == r.seq and r.applied ~= seq and r.start then
+            r.local_start = r.start - r.offset
+            r.wait_clock = nil
+        end
+    end
+    if seq == r.seq then return end
+    r.seq, r.clip, r.start = seq, clip, start
+    r.local_start = start - (r.offset or (sent - now))
+    r.wait_clock = not r.offset and start > sent and math.min(now + 200, r.local_start) or nil
+    if r.wait_clock and (not r.query or now - r.query > 200) then r.refresh = now end
+    if clip == "-" then r.refresh = now + 1000 end
+end
+
+local function request(r, now)
+    if now < r.refresh then return end
+    r.query, r.refresh = now, now + 2000
+    send("host", table.concat({"Q",r.key,now}, "|"))
+end
+
+local function open(action, now)
+    -- Static spawn names are shared. Numeric object ids are local to each VM.
+    local key = table.concat({level.name(),action.object:name(),action.st.theme}, "/")
+    local previous = sources[key]
+    if previous then release(previous.action, false) end
+    local r = { key=key, action=action, list=catalogue(action.st.theme), host=XrrHosting,
+                seq=0, refresh=now, replies={} }
+    sources[key], action.trio_radio = r, r
+    -- A host may open co-op during an offline song. Adopt only a verified
+    -- native handle. xr_sound caches the index, but exposes no audio cursor.
+    local snd = action.played_sound
+    local cache = snd and xr_sound.sound_object_by_theme
+    local entry = cache and cache[action.st.theme]
+    local paths = entry and xr_sound.ph_snd_themes and xr_sound.ph_snd_themes[action.st.theme]
+    local path = paths and paths[entry.last_id]
+    if r.host and type(path) == "string" and rawequal(snd, entry[entry.last_id]) and snd:playing() then
+        for i, name in ipairs(r.list) do
+            if r.list.paths[name] == path then
+                serial = serial + 1
+                r.index, r.clip, r.seq, r.applied = i, name, serial, serial
+                r.start, r.duration = now, 0
+                publish(r)
+                return r
+            end
+        end
+    end
+    stop(action)
+    return r
+end
+
+local function choose(r, now)
+    local n = #r.list
+    if n == 0 then return end
+    local st = r.action.st
+    local skip = n > 1 and r.index
+    local index = math.random(1, skip and n - 1 or n)
+    if skip and index >= skip then index = index + 1 end
+    -- Use the station's normal silent interval as advance notice for peers.
+    local delay = r.index and math.random(st.pause_min, st.pause_max) or 350
+    serial = serial + 1
+    r.seq, r.index, r.clip = serial, index, r.list[index]
+    r.start, r.local_start = now + delay, now + delay
+    publish(r)
+end
+
+local function apply(r, now)
+    local action = r.action
+    stop(action)
+    r.applied, r.adjust = r.seq, nil
+    if r.clip == "-" then return end
+    local path = r.list.paths[r.clip]
+    if not path then
+        printf("[trio_radio] missing %s #%s %s", r.key, r.seq, r.clip)
+        return
+    end
+    -- play_at_pos takes a delay in seconds, NOT a seek offset. Late joins
+    -- start at zero once and cut over at the host's next generation.
+    local delay = math.max(0, r.local_start - now)
+    local snd = sound_object(path)
+    snd:play_at_pos(action.object, action.object:position(), delay / 1000, sound_object.s3d)
+    action.played_sound = snd
+    action.first_sound, action.st.sound_set = false, false
+    r.duration = snd:length() or 0
+    printf("[trio_radio] %s %s #%s %s host_ms=%s local_ms=%s late_ms=%s len_ms=%s",
+        r.host and "host" or "peer", r.key, r.seq, r.clip, r.start, now + delay,
+        math.max(0, now - r.local_start), r.duration)
+end
+
+local function update(action)
+    if action.destructed or not db.actor then return release(action, true) end
+    if xr_logic.try_switch_to_another_section(action.object, action.st, db.actor) then return end
+    local now = time_global()
+    local r = action.trio_radio or open(action, now)
+    if r.host then
+        if not r.clip then
+            choose(r, now)
+        elseif now >= r.start + math.max(500, r.duration or 0) then
+            local snd = action.played_sound
+            if not snd or not snd:playing() or (r.duration > 0 and now > r.start + r.duration + 2000) then
+                action.st.signals.sound_end = true
+                choose(r, now)
+            end
+        end
+    else
+        request(r, now)
+    end
+    if not r.clip then return end
+    if r.wait_clock and now < r.wait_clock and r.list.paths[r.clip] then return end
+    if r.applied ~= r.seq then apply(r, now) end
+    local snd = action.played_sound
+    if not snd then return end
+    if r.adjust and now < r.adjust then return end
+    r.adjust = now + 50
+    -- Keep the clock running even with world radio muted on the host.
+    local enabled = not (axr_main and axr_main.config) or ui_options.get("sound/radio/zone") == true
+    local volume = enabled and xr_logic.pick_section_from_condlist(db.actor, action.object, action.st.volume)
+    snd.volume = enabled and (tonumber(volume) or 1) or 0
+    if snd:playing() then snd:set_position(action.object:position()) end
+end
+
+function on_game_start()
+    if installed or not _G.xrr_register_cleanup or not xrr_script_event then return end
+    local cls = ph_sound and ph_sound.snd_source
+    if not cls or not cls.update then return end
+    installed = true
+    xrr_script_event.register(EVENT, receive)
+    RegisterScriptCallback("actor_on_net_destroy", clear)
+    RegisterScriptCallback("on_before_level_changing", clear)
+    xrr_register_cleanup(clear)
+
+    local original = cls.update
+    cls.update = function(action, delta)
+        local r = action.trio_radio
+        if r and (not XrrSessionActive or r.host ~= XrrHosting) then release(action, false) end
+        if not XrrSessionActive or not THEMES[action.st.theme] or not action.st.random
+            or not catalogue(action.st.theme).extended then
+            release(action, true)
+            return original(action, delta)
+        end
+        return update(action)
+    end
+    for _, name in ipairs({"reset_scheme", "deactivate", "net_destroy"}) do
+        local native = cls[name]
+        cls[name] = function(action, ...)
+            release(action, true)
+            if native then return native(action, ...) end
+        end
+    end
+end

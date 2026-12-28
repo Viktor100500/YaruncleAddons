@@ -482,13 +482,13 @@ trio_pose_wheel.open_wheel=function() wheels=wheels+1;return false end
 tap(207)
 check("unavailable picker never falls back to sitting",wheels==6 and not is_posed())
 reset({session=false});tap(207)
-check("offline input refused without fallback",wheels==6 and not is_posed())
+check("offline input opens picker without fallback",wheels==7 and not is_posed())
 reset();start("furniture",{idle="rest",idle_sec=6});tap(207)
-check("End on furniture opens picker and preserves reservation",wheels==7 and kind()=="furniture" and phase()=="idle")
+check("End on furniture opens picker and preserves reservation",wheels==8 and kind()=="furniture" and phase()=="idle")
 stop("cancel")
 motion.api="anim"
 reset();start();tap(207)
-check("End during entry preserves pose",wheels==8 and phase()=="enter")
+check("End during entry preserves pose",wheels==9 and phase()=="enter")
 stop("cancel")
 
 local catalogue = {

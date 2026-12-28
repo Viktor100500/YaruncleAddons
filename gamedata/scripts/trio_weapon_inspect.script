@@ -1,0 +1,88 @@
+-- Page Up in the game world only. Leave all engine and UI events untouched.
+local held = false
+local manual_id, pending_first
+
+local function release()
+    held = false
+end
+
+local function reset()
+    release()
+    manual_id, pending_first = nil, nil
+end
+
+local function reconcile(inspect)
+    if not manual_id then return end
+    -- Grok has one shared flag. Both start_inspect and the missing-motion
+    -- timeout clear it, even if a different weapon was waiting in a slot.
+    if inspect.arm_id == manual_id then
+        pending_first = inspect.flag_weapon_id or pending_first
+        return
+    end
+    if pending_first and not inspect.flag_weapon_id and not inspect.arm_id then
+        inspect.flag_weapon_id = pending_first
+        inspect.launch_timer = 1
+    end
+    manual_id, pending_first = nil, nil
+end
+
+local function update()
+    -- A modal dialog can consume the physical release.
+    if held and key_state(DIK_keys.DIK_PRIOR) == 0 then release() end
+    if manual_id then reconcile(grok_doom_weapons_inspect) end
+end
+
+local function can_inspect(actor)
+    if not actor or not actor:alive() or actor:is_talking() or actor:get_attached_vehicle() then return false end
+    if device():is_paused() or level.is_input_captured() or not actor_menu.is_hud_free() then return false end
+    if XrrSessionActive and XrrPlayers():IsLocalWounded() then return false end
+    if trio_pose and trio_pose.is_posed() then return false end
+    if trio_health and trio_health.animating() then return false end
+    if axr_main.weapon_is_zoomed or IsMoveState("mcSprint") then return false end
+    if (key_state(DIK_keys.MOUSE_1) or 0) ~= 0 or (key_state(DIK_keys.MOUSE_2) or 0) ~= 0 then return false end
+    return game.hud_motion_allowed()
+end
+
+local function press(key)
+    if key ~= DIK_keys.DIK_PRIOR or held then return end
+    held = true
+    if dik_to_bind(key) ~= dik_to_bind(1000) then return end
+    -- Query as a prospective binding so even one existing MCM owner wins.
+    if ui_mcm and ui_mcm.get_conflict and ui_mcm.get_conflict("trio_weapon_inspect/page_up", key) then return end
+    local inspect = grok_doom_weapons_inspect
+    if not inspect or not inspect.play_anim then return end
+    -- Grok may have cancelled the arm after our last actor update.
+    reconcile(inspect)
+    if inspect.arm_id or inspect.inspect_id or inspect.block_repeat or not can_inspect(db.actor) then return end
+    local wpn = db.actor:active_item()
+    if not wpn or not IsWeapon(wpn) or wpn:get_state() ~= 0 then return end
+    if inspect.flag_weapon_id == wpn:id() then return end -- auto-inspect owns this draw
+
+    -- No timer, synthetic input or history edits. Grok alone confirms two
+    -- consecutive bore frames, plays the comment and handles completion.
+    manual_id, pending_first = wpn:id(), inspect.flag_weapon_id
+    inspect.play_anim(wpn)
+end
+
+local function key_up(key)
+    if key == DIK_keys.DIK_PRIOR then release() end
+end
+
+local function inspect_voice()
+    -- VAR requests 13, but RU/EN, plain and muffled each only ship 1..11.
+    local va = agdd_voiced_actor
+    local line = va.get_shuffled_line("grok\\doom", 11, "grok\\<m>actor_<n><l>")
+    va.actor_speak_with_priority(line, 1.0, 3000, 100)
+end
+
+function on_game_start()
+    local inspect = grok_doom_weapons_inspect
+    if not inspect or not inspect.play_anim then return end
+    if agdd_voiced_actor and agdd_voiced_actor.get_shuffled_line and agdd_voiced_actor.actor_speak_with_priority then
+        inspect.play_anim_voice_over = inspect_voice
+    end
+    RegisterScriptCallback("on_key_press", press)
+    RegisterScriptCallback("on_key_release", key_up)
+    RegisterScriptCallback("actor_on_update", update)
+    RegisterScriptCallback("actor_on_net_destroy", reset)
+end

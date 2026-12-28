@@ -56,6 +56,7 @@ local function in_session()
 end
 
 local function is_wounded()
+    if not in_session() then return false end
     local ok, res = pcall(function() return XrrPlayers():IsLocalWounded() end)
     return ok and res and true or false
 end
@@ -131,7 +132,7 @@ local function refusal(entering_chair)
     local actor = db.actor
     if not actor or not actor:alive() then return "st_trio_pose_dead" end
     if is_wounded() then return "st_trio_pose_wounded" end
-    if not in_session() then return "st_trio_pose_no_session" end
+    if st and st.online ~= in_session() then return "st_trio_pose_busy" end
     if actor:get_attached_vehicle() then return "st_trio_pose_vehicle" end
     if actor:is_talking() then return "st_trio_pose_busy" end
     -- A burst started outside the pose still needs its original trigger-up.
@@ -283,8 +284,8 @@ end
 -- Transitions: the only place that calls the network / phase API
 
 -- Peer side of the anim api: one non-phased set. duration 0 shortens a running clip to 0.2 s.
-local function peer_clip(name, seconds)
-    if name then XrrPlayers():SendPeerAnim(name, seconds, "") end
+local function peer_clip(online, name, seconds)
+    if online and name and in_session() then XrrPlayers():SendPeerAnim(name, seconds, "") end
 end
 
 local function motion_call(fn, ...)
@@ -297,12 +298,12 @@ local function motion_call(fn, ...)
     return false
 end
 
-local function send_enter(c)
+local function send_enter(c, online)
     if c.api == "anim" then
         local first = c.enter_before or c.enter or c.idle
-        peer_clip(first, c.enter_before and c.enter_before_sec or c.enter and (c.enter_sec or DEFAULT_ENTER_S) or ANIM_LIFE_S)
+        peer_clip(online, first, c.enter_before and c.enter_before_sec or c.enter and (c.enter_sec or DEFAULT_ENTER_S) or ANIM_LIFE_S)
         if not motion_call("play_local", c) then
-            peer_clip(first, 0)
+            peer_clip(online, first, 0)
             return false
         end
     else
@@ -317,20 +318,20 @@ local function send_exit(s, forced)
         local c = s.clips
         if forced then
             -- An action already shortened its own clip and item deadlines.
-            if s.change then peer_clip(s.change.steps[s.change.index].clip, 0)
-            elseif s.phase ~= "action" then peer_clip(c[s.stage or s.phase] or c.idle, 0) end
+            if s.change then peer_clip(s.online, s.change.steps[s.change.index].clip, 0)
+            elseif s.phase ~= "action" then peer_clip(s.online, c[s.stage or s.phase] or c.idle, 0) end
             motion_call("reset_local")
         elseif c.exit then
             local early = s.stage == "enter_before" and c.exit_after
             s.stage = early and "exit_after" or "exit"
             s.exit_duration = early and c.exit_after_sec or ((c.exit_sec or DEFAULT_EXIT_S) + (c.exit_after_sec or 0))
-            peer_clip(c[s.stage], c[s.stage .. "_sec"] or DEFAULT_EXIT_S)
+            peer_clip(s.online, c[s.stage], c[s.stage .. "_sec"] or DEFAULT_EXIT_S)
             motion_call("stop_local", c, s.stage)
         else
-            peer_clip(c.idle, 0)
+            peer_clip(s.online, c.idle, 0)
             motion_call("reset_local")
         end
-    else
+    elseif s.online and in_session() then
         XrrPlayers():SendPeerGesture(s.base, EDGE_EXIT)
     end
 end
@@ -399,6 +400,7 @@ end
 function stop(reason)
     local s = st
     if not s then return false end
+    if reason == "command" and s.online ~= in_session() then reason = "disconnect" end
     if s.clips.exercise and reason=="command" and s.phase~="exit" and not s.at_boundary then
         -- Both push-up exits start at the top. Don't pop up from a lowered
         -- position or start another repetition after Leave was selected.
@@ -490,6 +492,12 @@ start_pose = function(pose_kind, clips, on_end)
         return false
     end
     c.api = c.api or "gesture"
+    -- A local cycle owns no peer state. Never promote it to a live session.
+    local online = in_session()
+    if not online and c.api ~= "anim" then
+        tip("st_trio_pose_no_session")
+        return false
+    end
     local base = c.base or (trio_pose_motion and trio_pose_motion.BASE)
     if c.api == "gesture" and not base then
         log_pose("no motion: no base")
@@ -499,7 +507,7 @@ start_pose = function(pose_kind, clips, on_end)
     c.base = base
 
     local view = prepare_view(c)
-    local ok, started = pcall(send_enter, c)
+    local ok, started = pcall(send_enter, c, online)
     if not ok or not started then
         if c.api == "anim" then motion_call("reset_local") end
         restore_view(view)
@@ -509,7 +517,7 @@ start_pose = function(pose_kind, clips, on_end)
     end
 
     local now = time_global()
-    st = { actor=db.actor, kind = pose_kind, api = c.api, base = base, clips = c, cam_prev = view.mode, view = view, view_owned = true,
+    st = { actor=db.actor, online=online, kind = pose_kind, api = c.api, base = base, clips = c, cam_prev = view.mode, view = view, view_owned = true,
            phase = c.enter and "enter" or "idle", stage = c.enter_before and "enter_before" or c.enter and "enter" or "idle", t0 = now, stage_t0 = now, next_hb = now + HEARTBEAT_MS }
     local camera_ok, camera_error = pcall(begin_orbit, st)
     if not camera_ok then
@@ -567,7 +575,7 @@ local function advance_change(s, now)
     local clip=step and step.clip or t.target.idle
     local blend=not step and s.clips.stance and t.target.stance
     local ok=motion_call("play_local",step and {change=clip} or t.target,step and "change" or "idle",blend)
-    if ok then ok=pcall(peer_clip,clip,step and step.seconds or ANIM_LIFE_S) end
+    if ok then ok=pcall(peer_clip, s.online, clip,step and step.seconds or ANIM_LIFE_S) end
     if ok and step then
         s.phase,s.stage,s.stage_t0="change","change",now
         t.until_ms=now+step.seconds*1000
@@ -581,7 +589,7 @@ local function advance_change(s, now)
     else
         log_pose("transition failed at "..clip)
         if not motion_call("play_local",s.clips,"idle") then stop("cancel"); return false end
-        pcall(peer_clip,s.clips.idle,ANIM_LIFE_S)
+        pcall(peer_clip, s.online, s.clips.idle,ANIM_LIFE_S)
     end
     if t.leave then stop("command") end
     return ok
@@ -591,7 +599,7 @@ function select_pose(id)
     if type(id) ~= "string" or other_ui() or refusal() then return false end
     if st and not ground_idle() then return false end
     local c = catalogue_clips(id)
-    if not c then return false end
+    if not c or (not in_session() and (c.stance or c.exercise)) then return false end
     if st then
         if st.clips.pose_id == id then return true end
         if trio_pose_catalog.transition and st.clips.pose_id then
@@ -656,6 +664,7 @@ end
 -- While an action owns the seat, its original choices stay on screen.
 -- Only idle can offer a new command, and it always rechecks availability.
 function action_ids(for_display)
+    if not st or not st.online or not in_session() then return {} end
     local showing = for_display and current_action_id()
     if not showing and not action_idle() then return {} end
     local allowed=st.clips.actions
@@ -745,7 +754,7 @@ resume_action_idle=function(s, now, interrupted)
     if not finish_action(s, interrupted) then stop("cancel"); return end
     s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
     motion_call("play_local", s.clips, "idle")
-    pcall(peer_clip, s.clips.idle, ANIM_LIFE_S)
+    pcall(peer_clip, s.online, s.clips.idle, ANIM_LIFE_S)
 end
 
 local function update_action(s, now)
@@ -839,7 +848,7 @@ local function on_update()
     if not rawequal(actor,s.actor) then s.view_owned=false; return stop("load") end
     if not actor or not actor:alive() then return stop("death") end
     if is_wounded() then return stop("wounded") end
-    if not in_session() then return stop("disconnect") end
+    if s.online ~= in_session() then return stop("disconnect") end
     if actor:get_attached_vehicle() then return stop("vehicle") end
     -- the C++ pose lets go on movement by itself; this keeps the camera and state in step
     -- Drop movement left over from approaching the chair, then let the next
@@ -890,7 +899,7 @@ local function on_update()
                 if s.stage == "exit" and c.exit_after then
                     s.stage, s.stage_t0 = "exit_after", now
                     motion_call("play_local", c, s.stage)
-                    pcall(peer_clip, c[s.stage], c[s.stage .. "_sec"])
+                    pcall(peer_clip, s.online, c[s.stage], c[s.stage .. "_sec"])
                 else
                     motion_call("reset_local")
                     return stop("complete")
@@ -904,12 +913,12 @@ local function on_update()
             if s.stage == "enter_before" then
                 s.stage, s.stage_t0 = "enter", now
                 motion_call("play_local", c, "enter")
-                pcall(peer_clip, c.enter, c.enter_sec)
+                pcall(peer_clip, s.online, c.enter, c.enter_sec)
             else
                 s.stage, s.stage_t0 = "idle", now
                 s.phase, s.t0, s.next_hb = "idle", now, now + HEARTBEAT_MS
                 if not motion_call("play_local", c, "idle") and s.ignition then return stop("cancel") end
-                pcall(peer_clip, c.idle, ANIM_LIFE_S)
+                pcall(peer_clip, s.online, c.idle, ANIM_LIFE_S)
             end
         elseif s.phase == "idle" then
             if c.exercise then
@@ -926,9 +935,9 @@ local function on_update()
             else
                 motion_call("tick_local", c, true)
             end
-            if now >= s.next_hb then
+            if s.online and now >= s.next_hb then
                 s.next_hb = now + HEARTBEAT_MS
-                pcall(peer_clip, c.idle, ANIM_LIFE_S)
+                pcall(peer_clip, s.online, c.idle, ANIM_LIFE_S)
             end
         end
     end

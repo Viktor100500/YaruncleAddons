@@ -68,11 +68,16 @@ do
     local env = getfenv(E2.available)
     env.XrrIsHosted = function() return false end
     env.XrrIsConnected = function() return false end
+    env.XrrPlayers = nil
     ok, why = E2.available()
-    check("not available without a session", ok == false and why == "no co-op session", why)
+    check("local playback without a session or peer facade", ok == true, why)
     env.XrrSessionActive = true
     ok = E2.available()
-    check("XrrSessionActive alone is enough", ok == true)
+    check("stale flag does not require peer playback", ok == true)
+    env.XrrIsConnected = function() return true end
+    check("connected still requires peer facade", not E2.available())
+    env.XrrPlayers = function() return {} end
+    check("connected still requires SendPeerAnim", not E2.available())
 end
 
 -- local play

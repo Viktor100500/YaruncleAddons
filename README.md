@@ -1,19 +1,19 @@
-# YaruncleAddons 0.3.3
+# YaruncleAddons 0.3.4
 
-**[Скачать полный мод 0.3.3](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.3/YaruncleAddons-0.3.3.zip)** · [Патч 0.3.2 → 0.3.3](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.3/YaruncleAddons-Patch-0.3.2-to-0.3.3.zip) · [Что нового в 0.3.3](docs/changes/0.3.3.md)
+**[Скачать полный мод 0.3.4](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.4/YaruncleAddons-0.3.4.zip)** · [Патч 0.3.3 → 0.3.4](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.4/YaruncleAddons-Patch-0.3.3-to-0.3.4.zip) · [Ченчлог с 0.3.1](docs/changes/0.3.4.md)
 
-Поддерживается только **GAMMA 0.9.5.1**. Для кооператива у всех игроков должен быть **xrRazom 1.6**.
+Поддерживается только **GAMMA 0.9.5.1**. Для кооператива у всех игроков должны быть **xrRazom 1.6** и **YaruncleAddons 0.3.4**.
 
 ## Установка и обновление
 
-Если установлена **0.3.2**, вместо полного мода можно поставить патч через **Ctrl + M** под прежним именем и выбрать **«Объединить»**. Если уже поставили патч, обновляться повторно не нужно. Отключите отдельный **YA Compatibility xrRazom 1.6**.
+Если установлена **0.3.3**, можно поставить только патч через **Ctrl + M** под прежним именем и выбрать **«Объединить»**. Отключите отдельные Client Loot Fix, YA Compatibility xrRazom 1.6 и N.D.A., если они были установлены. Для 0.3.1 и 0.3.2 скачайте полный мод.
 
-**📦 Полная версия 0.3.3**
+**📦 Полная версия 0.3.4**
 
 1. Закройте игру. Обновите GAMMA до **0.9.5.1**. Если у вас ещё нет [Anomaly Optimization 1.1.0](https://github.com/Viktor100500/Anomaly-Optimization/releases/download/v1.1.0/Anomaly-Optimization-1.1.0.zip), установите её отдельно.
-2. Скачайте **YaruncleAddons-0.3.3.zip** из вложений к выпуску и откройте через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
+2. Скачайте **YaruncleAddons-0.3.4.zip** из вложений к выпуску и откройте через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
 3. Установите мод. При обновлении выберите имя прежнего мода и нажмите **«Заменить»**.
-4. Оставьте включённой одну версию YaruncleAddons. **Отключите отдельные YA Compatibility xrRazom 1.6, YaruncleAddonsRazborkaExp, YaruncleHelmets, Bandana, FieldAid AutoInjector и YAR Field Kit, если ставили их раньше.** Отключите и старые тестовые сборки рук YAR 0.6, HandStudy Samples, Coffee, Coffee-Campfire и Smoking r1.
+4. Оставьте включённой одну версию YaruncleAddons. **Отключите отдельные Client Loot Fix, N.D.A., YA Compatibility xrRazom 1.6, YaruncleAddonsRazborkaExp, YaruncleHelmets, Bandana, FieldAid AutoInjector и YAR Field Kit, если ставили их раньше.** Отключите и старые тестовые сборки рук YAR 0.6, HandStudy Samples, Coffee, Coffee-Campfire и Smoking r1.
 5. Штатные **FDDA**, **FDDA Enhanced Animations**, **FDDA Redone**, **Coffee in the Zone**, **Better Cigarettes Animations** и **Items Model Drop After Usage** оставьте включёнными.
 6. Внизу левой панели MO2 сверху вниз должны идти **YaruncleAddons**, затем **Anomaly Optimization**. YaruncleAddons должен стоять ниже xrRazom Co-op и штатных модов на анимации рук.
 
@@ -27,7 +27,15 @@
 
 Файл `scripts/ao_cooking_ui.script` сохранил имя для совместимости с AO 1.0.1 и 1.1.0. При таком сочетании MO2 показывает конфликт, но загружает только одну копию с одинаковой логикой. В AO 1.1.1 скрипт удалён. Другие моды, меняющие `UICook:Update`, могут конфликтовать с исправлением.
 
-## Управление в кооперативе
+## Чучела мутантов на семи картах
+
+[Скачайте локальный сборщик](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.4/YaruncleAddons-Trophies-0.3.4.html) и откройте его в Chrome или Edge. Выберите папку `GAMMA/mods/442- Expanded & Fixed Maps - HailTheMonolith/gamedata/levels` и файл `Anomaly/db/textures/textures_actors.db0`. Сборщик проверит совместимость и создаст отдельный ZIP из ваших файлов без отправки в сеть. Установите этот архив в MO2 отдельным модом ниже 442. Если у вас другой набор карт, не включайте это дополнение. После обновления карт отключите его до повторной проверки.
+
+## Управление
+
+- **Page Up** — повторить осмотр оружия с комментарием, если клавиша свободна.
+- В одиночной игре тоже можно сидеть на земле и на мебели и лежать на кровати.
+
 
 - В меню лечения дважды нажмите на лекарство, чтобы добавить одну дозу в очередь.
 
@@ -37,6 +45,8 @@
 
 ## Настройки MCM
 
+В **MCM → ! YaruncleAddons** можно отключить реакцию аномалий на сталкеров. По умолчанию она включена. В кооперативе эту настройку меняет хост. Обход, защиту и ограничения смертей можно настроить в **NDA**. В сборку включена адаптация [N.D.A. от Priler](https://github.com/Priler/Anomaly_NDA/tree/30a3778a73bd1245edad670037793fbf8ca286d2) на основе MAI от AllC0r3 ([MIT](gamedata/NDA-LICENSE.txt)).
+
 В **LSZ AI Tweaks** хост может отдельно включить допрос раненых и добивание другими NPC. Для допроса без добивания включите только первую галочку и нажмите «Применить».
 
 Откройте **MCM → YaruncleAddons**. Здесь можно выбрать лицо, голос круга реплик и назначить клавишу «Сесть / встать». Доступны 19 голосов NPC и «Авто (по группировке)». По умолчанию включён режим «Авто», а для посадки используется **End**. Клавиша открытия круга настраивается в Voiced Actor Refined.
@@ -45,14 +55,12 @@
 
 При обновлении сохраняются прежние значения `trio_voice/voice` и `trio_pose/keybind` в `axr_options.ltx`. Переносить их вручную не нужно.
 
-## Сборка версии 0.3.3 из исходников (ветка release/0.3.3)
+## Сборка версии 0.3.4 из исходников
 
-В Git хранятся скрипты, конфиги, [описание ресурсов Field Kit](docs/fieldkit/CREDITS.md), [список вариантов](docs/fieldkit/SECTIONS.tsv) и [контрольные суммы крупных файлов](tools/assets-032.sha256). Модели, анимации и текстуры для сборки берутся из полного ZIP выпуска на GitHub. Архив Source code не подходит для установки в MO2.
-
-Для сборки из чистой рабочей копии нужны Git, Python 3.11+ и пустой каталог вывода `dist/0.3.3`. Передайте путь к скачанному полному архиву.
+Ветка `release/0.3.4`. Понадобятся Git, Python 3.11+, чистая рабочая копия и пустой каталог вывода `dist/0.3.4`. Скрипты и конфиги хранятся в Git. Модели, анимации и текстуры берутся из полного архива 0.3.3 или 0.3.4 и сверяются по [контрольным суммам](tools/assets-032.sha256). Для установки в MO2 нужен собранный ZIP из вложений к выпуску.
 
 ```sh
-python3 tools/package_033.py /path/to/YaruncleAddons-0.3.3.zip
+python3 tools/package_034.py /path/to/YaruncleAddons-0.3.4.zip
 ```
 
-Чтобы собрать и патч для 0.3.2, добавьте к команде флаг `--patch`. Список изменённых файлов хранится в `tools/patch-033.txt`.
+Для сборки обоих архивов используйте оригинальную полную версию 0.3.3 и добавьте флаг `--patch`. [Сборщик чучел](tools/YaruncleAddons-Trophies-0.3.4.html) работает отдельно на локальных ресурсах GAMMA.

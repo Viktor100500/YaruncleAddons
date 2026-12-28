@@ -10,11 +10,15 @@ local function restore(s)
     for _,r in ipairs(s.original or {}) do
         r.wnd:SetWndPos(point(r.x,r.y));r.wnd:SetWndSize(point(r.w,r.h))
     end
+    if s.wrapped then
+        s.wrapped:SetTextComplexMode(false)
+        s.wrapped=nil
+    end
     if s.fulltext then s.desc:SetText(s.fulltext) end
 end
 local function capture(self,s)
     s.original={}
-    for _,name in ipairs({'frame','desc','stats_dialog','ammo','parts','parts_txt','recipes','recipes_txt','cooking','cooking_txt'}) do
+    for _,name in ipairs({'frame','name','weight','value','note','desc','stats_dialog','ammo','parts','parts_txt','recipes','recipes_txt','cooking','cooking_txt'}) do
         if self[name] then s.original[#s.original+1]=rect(self[name]) end
     end
     for _,name in ipairs({'part','recipes','cooking'}) do
@@ -206,17 +210,112 @@ local function pack(self,s,gap)
     self.frame:SetWndSize(point(self.frame:GetWidth(),y))
     return y
 end
+local function shift(w,dy)
+    if w and dy>0 then
+        local p=w:GetWndPos()
+        w:SetWndPos(point(p.x,p.y+dy))
+    end
+end
+
+-- Measure the final localized string with GAMMA's own single-line font.
+-- Keep short names untouched. For wrapping, let the engine break words at
+-- spaces and report its rendered height, including the actual line spacing.
+local function header(self,s)
+    local name=self.name
+    if not name then return end
+    local r=rect(name)
+    local inset=math.max(12,r.x,self.desc:GetWndPos().x)
+    local width=math.min(r.w,self.frame:GetWidth()-2*inset)
+    name:AdjustWidthToText()
+    local measured=name:GetWidth()
+    name:SetWndSize(point(r.w,r.h))
+    local dy=0
+    if measured>width then
+        -- A single long token cannot wrap at spaces. Give this card alone
+        -- enough room for it, within the viewport. Restore before native Update.
+        local text=name:GetText()
+        if s.title~=text or s.measured~=measured then
+            s.title,s.measured,s.longest=text,measured,0
+            for word in text:gmatch('%S+') do
+                name:SetText(word)
+                name:AdjustWidthToText()
+                s.longest=math.max(s.longest,name:GetWidth())
+            end
+        end
+        width=math.min(W-2*(PAD+inset),math.max(width,math.ceil(s.longest)+2))
+        if width+2*inset>self.frame:GetWidth() then
+            self.frame:SetWndSize(point(width+2*inset,self.frame:GetHeight()))
+        end
+        name:SetWndPos(point((self.frame:GetWidth()-width)/2,r.y))
+        name:SetWndSize(point(width,r.h))
+        name:SetTextComplexMode(true)
+        s.wrapped=name
+        name:SetText(text)
+        name:AdjustHeightToText()
+        local height=math.max(r.h,math.ceil(name:GetHeight()))
+        name:SetWndSize(point(width,height))
+        dy=height-r.h
+    end
+    shift(self.weight,dy)
+    shift(self.value,dy)
+    shift(self.note,dy)
+    -- A nearby-loot source can add another line to the trade note.
+    if self.note and self.note:IsShown() then
+        self.note:AdjustHeightToText()
+        dy=math.max(dy,self.note:GetWndPos().y+self.note:GetHeight()-self.desc:GetWndPos().y)
+    end
+    shift(self.desc,dy)
+    local p=self.desc:GetWndPos()
+    local available=self.frame:GetWidth()-p.x-math.max(12,p.x)
+    if self.desc:GetWidth()>available then
+        self.desc:SetWndSize(point(available,self.desc:GetHeight()))
+    end
+end
+
+-- PgDn may reveal more prose than fits at the stock width. Try a wider
+-- description before letting the full card extend past the screen. Do not
+-- reinitialize grids or shorten technical lines to make the card fit.
+local function fit_height(self,s,height,gap)
+    if height<=H-2*PAD then return height end
+    local frame,desc=self.frame,self.desc
+    local w,d=frame:GetWidth(),desc:GetWidth()
+    local lines_before=desc:GetHeight()
+    local best,lines=w,lines_before
+    for _,width in ipairs({math.ceil(w*1.5),w*2,W-2*PAD}) do
+        if width>w and width<=W-2*PAD then
+            desc:SetWndSize(point(d+width-w,desc:GetHeight()))
+            desc:AdjustHeightToText()
+            if desc:GetHeight()<lines then
+                best,lines=width,desc:GetHeight()
+                if height-lines_before+lines<=H-2*PAD then break end
+            end
+        end
+    end
+    desc:SetWndSize(point(d+best-w,lines))
+    desc:AdjustHeightToText()
+    if best==w then return height end
+    frame:SetWndSize(point(best,height))
+    if self.name then
+        local title=self.name
+        title:SetWndPos(point((best-title:GetWidth())/2,title:GetWndPos().y))
+    end
+    return pack(self,s,gap)
+end
+
 function layout(self)
     local s=self._trio_tooltip
     if not s or not self:IsShown() then return end
     restore(s)
+    header(self,s)
     self.desc:SetText(s.fulltext);self.desc:AdjustHeightToText()
     local fullheight=pack(self,s)
     s.overflow=fullheight>H-PAD*2 and s.shorttext~=s.fulltext
     if s.overflow and not s.expanded then
-        restore(s);self.desc:SetText(s.shorttext);self.desc:AdjustHeightToText()
+        self.desc:SetText(s.shorttext);self.desc:AdjustHeightToText()
         s.height=pack(self,s)
-        if s.height>H-PAD*2 then s.height=pack(self,s,2) end
+        if s.height>H-PAD*2 then s.height=fit_height(self,s,pack(self,s,2),2) end
+    elseif fullheight>H-PAD*2 then
+        s.height=fit_height(self,s,fullheight,GAP)
     else s.height=fullheight end
     local c=GetCursorPosition()
     local w=self.frame:GetWidth()
@@ -261,6 +360,14 @@ function install()
     if move_right then
         class.MovePartsRightVertical=function(self,...)
             if not self._trio_tooltip then return move_right(self,...) end
+        end
+    end
+    -- The craft hook has the same vertical fallback. Its right-column x
+    -- would leave a negative caption width in our single-column pack().
+    local move_recipes=class.MoveRecipesRightVertical
+    if move_recipes then
+        class.MoveRecipesRightVertical=function(self,...)
+            if not self._trio_tooltip then return move_recipes(self,...) end
         end
     end
     local recipes=class.SyncRecipesText

@@ -50,6 +50,10 @@ models = {
 function transform(p,y,q)
  return {x=p.x+q.x*math.cos(y)-q.z*math.sin(y),y=p.y+q.y,z=p.z+q.x*math.sin(y)+q.z*math.cos(y)}
 end
+local function session()
+ return (type(XrrIsHosted)=="function" and XrrIsHosted())
+  or (type(XrrIsConnected)=="function" and XrrIsConnected())
+end
 local function vec(p)
  return vector():set(p.x, p.y, p.z)
 end
@@ -173,7 +177,7 @@ function leave(p)
   return true
  end
  if not p or not db or not db.actor or not level or not rawequal(db.actor,p.actor)
-  or not db.actor:alive() or XrrPlayers():IsLocalWounded() or db.actor:get_attached_vehicle()
+  or not db.actor:alive() or (session() and XrrPlayers():IsLocalWounded()) or db.actor:get_attached_vehicle()
   or bit.band(level.actor_moving_state(),0x1F80)~=0 then return false end
  -- Resolve by id before using any object pointer. A removed/replaced/moved prop
  -- must not be ignored by the exit collision query.
@@ -231,7 +235,7 @@ function action_place(p,a)
 end
 function action_leave(p,a)
  if not action_valid(p,a) or not db.actor:alive()
-  or XrrPlayers():IsLocalWounded() or db.actor:get_attached_vehicle()
+  or (session() and XrrPlayers():IsLocalWounded()) or db.actor:get_attached_vehicle()
   -- jump or sprint only: a shake can raise fall/landing flags on a seated actor
   or bit.band(level.actor_moving_state(),0x1080)~=0 then return false end
  p.action_target=nil
@@ -246,13 +250,9 @@ local function occupied(obj)
 end
 local installed=false
 local native_wrappers = {}
-local function session()
- return (type(XrrIsHosted)=="function" and XrrIsHosted())
-  or (type(XrrIsConnected)=="function" and XrrIsConnected())
-end
 local function native_wrapper(obj)
  local model = obj and models[obj:section()]
- if not model or not model.native or not session() then return end
+ if not model or not model.native or (model.kind ~= "chair" and not session()) then return end
  local binder = binding(obj)
  if not binder then return end
  local wrapper = native_wrappers[obj:id()]
