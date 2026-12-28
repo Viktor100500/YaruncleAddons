@@ -1,17 +1,28 @@
-# YaruncleAddons 0.3.5
+# YaruncleAddons 0.3.6
 
-**[Скачать полный мод 0.3.5](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.5/YaruncleAddons-0.3.5.7z)** · [Патч 0.3.4 → 0.3.5](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.5/YaruncleAddons-0.3.4-to-0.3.5.7z) · [Что изменилось с 0.3.4](docs/changes/0.3.5.md)
+**[Полная версия 0.3.6](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-0.3.6.7z)** · [Патч с 0.3.3](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-Patch-0.3.3-to-0.3.6.7z) · [Патч с 0.3.5](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-Patch-0.3.5-to-0.3.6.zip)
 
-Поддерживается только **GAMMA 0.9.5.1**. Для кооператива у всех игроков должны быть **xrRazom 1.6** и **YaruncleAddons 0.3.5**.
+[Ченчлог и обновление до 0.3.6](docs/changes/0.3.6.md) · [0.3.5](docs/changes/0.3.5.md) · [0.3.4](docs/changes/0.3.4.md)
+
+Поддерживается только **GAMMA 0.9.5.1**. Для кооператива у всех игроков должны быть **xrRazom 1.6** и **YaruncleAddons 0.3.6**.
+
+## Визор
+
+На закрытой маске со стеклом нажмите **T** для протирки. Если вы меняли назначение, используется прежняя клавиша `cam_zoom_in`. Включите отображение маски и капли дождя. Нужны DX11 и Shader Bus 8 с поддержкой целевых текстур. Визор проверялся на SSS 24, Atmospherics 2.69 и FDDA Redone 447.
 
 ## Установка и обновление
 
-Для обновления с **0.3.4** установите **YaruncleAddons-0.3.4-to-0.3.5.7z** через **Ctrl + M** под прежним именем и выберите **«Объединить»**. Если отдельно ставили тестовую замену деталей или FieldAid, отключите их. Для остальных версий используйте полный архив.
+- Закройте игру. В MO2 нажмите **Ctrl + M** и выберите один архив.
+- С **0.3.3** установите **YaruncleAddons-Patch-0.3.3-to-0.3.6.7z** под именем прежнего мода и выберите **«Объединить»**. Все изменения 0.3.4 и 0.3.5 уже внутри.
+- С **0.3.5** установите **YaruncleAddons-Patch-0.3.5-to-0.3.6.zip** тем же способом через **«Объединить»**.
+- Для остальных версий и чистой установки используйте **YaruncleAddons-0.3.6.7z**. При обновлении выберите **«Заменить»**. Дополнительно ставить патчи не нужно.
+- Отключите отдельный тестовый мод **Visor11**, если ставили его. Оставьте включённой одну версию YaruncleAddons.
+- В левой панели MO2 сверху вниз должны идти **xrRazom Co-op**, **YaruncleAddons**, **Anomaly Optimization**. Для кооператива всем игрокам нужны **GAMMA 0.9.5.1**, **xrRazom 1.6** и **YaruncleAddons 0.3.6**.
 
-**📦 Полная версия 0.3.5**
+**📦 Полная версия 0.3.6**
 
 1. Закройте игру. Обновите GAMMA до **0.9.5.1**. Если у вас ещё нет [Anomaly Optimization 1.1.0](https://github.com/Viktor100500/Anomaly-Optimization/releases/download/v1.1.0/Anomaly-Optimization-1.1.0.zip), установите её отдельно.
-2. Откройте **YaruncleAddons-0.3.5.7z** через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
+2. Откройте **YaruncleAddons-0.3.6.7z** через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
 3. Установите мод. При обновлении выберите имя прежнего мода и нажмите **«Заменить»**.
 4. Оставьте включённой одну версию YaruncleAddons. **Отключите отдельные Client Loot Fix, N.D.A., YA Compatibility xrRazom 1.6, YaruncleAddonsRazborkaExp, YaruncleHelmets, Bandana, FieldAid AutoInjector и YAR Field Kit, если ставили их раньше.** Отключите и старые тестовые сборки рук YAR 0.6, HandStudy Samples, Coffee, Coffee-Campfire и Smoking r1.
 5. Штатные **FDDA**, **FDDA Enhanced Animations**, **FDDA Redone**, **Coffee in the Zone**, **Better Cigarettes Animations** и **Items Model Drop After Usage** оставьте включёнными.
@@ -55,12 +66,10 @@
 
 При обновлении сохраняются прежние значения `trio_voice/voice` и `trio_pose/keybind` в `axr_options.ltx`. Переносить их вручную не нужно.
 
-## Проверка архивов 0.3.5
+## Проверка архивов 0.3.6
 
-Поместите оба архива в `dist/0.3.5`. Понадобятся Python 3.11+ и 7zz в PATH. Проверка сверяет исходники, SHA-256 ресурсов и установку патча поверх оригинальной 0.3.4.
+Поместите три архива в `dist/0.3.6`. Понадобятся Python 3.11+ и 7zz в PATH. Для проверки обоих обновлений передайте оригинальные полные архивы 0.3.3 и 0.3.5.
 
 ```sh
-python3 tools/verify_035.py /path/to/YaruncleAddons-0.3.4.zip
+python3 tools/verify_036.py /path/to/YaruncleAddons-0.3.3.zip /path/to/YaruncleAddons-0.3.5.7z
 ```
-
-[Сборка 0.3.4 из исходников](https://github.com/Viktor100500/YaruncleAddons/tree/v0.3.4#readme)

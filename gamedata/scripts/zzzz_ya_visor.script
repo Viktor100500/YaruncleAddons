@@ -1,0 +1,209 @@
+-- YaruncleAddons 0.3.4 / visor. DX11, Modded Exes shader bus 8.
+-- No key callbacks, camera writes, multiplayer messages or changes to other graphics packs.
+local film=ya_visor_film
+local bus=shader_bus
+local owner="YaruncleAddons.Visor11"
+local lanes,passes,glass={},{},{}
+local ready,running,enabled,installed=false,false,false,false
+local current,currentID,last,roof,checkAt,weatherAt,lastPosition
+local wind,angle=0,0
+-- An optional, local visual. No network state, MCM registration or key binding.
+gusts_enabled=true
+local invW,invH,aspect
+local function stop()
+    if running then
+        for i=#passes,1,-1 do bus.enable_pass(passes[i],false) end
+    end
+    running=false
+    current,currentID,last,roof,checkAt,weatherAt,lastPosition=nil,nil,nil,nil,nil,nil,nil
+end
+
+local function configure()
+    enabled=ui_options.get("video/player/rain_droplets") and ui_options.get("video/player/mask_hud")
+    if not enabled then stop() end
+    local ini=ini_file("plugins\\actor_effects.ltx")
+    glass={}
+    for i=0,ini:line_count("settings_helm")-1 do
+        local ok,section,v=ini:r_line_ex("settings_helm",i,"","")
+        if ok and section and v then
+            local fields=parse_list(ini,"settings_helm",section)
+            -- Open helmets in GAMMA have a vignette too, but zero fog and no sealed mask.
+            if fields and fields[4]=="true" and (tonumber(fields[3]) or 0)>0 then glass[section]=true end
+        end
+    end
+end
+
+local function pane(actor)
+    if not enabled or not actor or not actor:alive() or level.get_active_cam()~=0
+        or not actor_effects.is_mask_on() then return end
+    local item=actor:item_in_slot(12)
+    if not item then
+        item=actor:get_current_outfit()
+        if not item then return end
+        local outfit=item:cast_CustomOutfit()
+        if not outfit or outfit.bIsHelmetAvaliable then return end
+    end
+    if glass[item:section()] then return item end
+end
+
+local function setPasses()
+    if not running then
+        for i=1,#passes do bus.enable_pass(passes[i],true) end
+        running=true
+    end
+end
+
+local function startRenderer()
+    if not (bus and bus.version and bus.version()>=8 and bus.targets and bus.targets()) then return false end
+    local function lane(id,label)
+        lanes[id]=assert(bus.try_register("yav11_"..id,owner,label))
+    end
+    lane("load","pane water, seal water, dust, peripheral condensation")
+    lane("air","incident rain, wind strength, crosswind, torch")
+    lane("time","impact, drainage, active seconds, glass seed")
+    lane("hand","stroke, contact, residual smear, time under cover")
+    lane("opt","surface texel x / y, aspect, gusts")
+    lane("drag","elapsed after contact, dry smear, interrupted stroke age, reserved")
+    local w,h=device().width,device().height
+    local sy=math.max(540,math.min(940,math.floor(h*.79+.5)))
+    local sx=math.min(4096,math.floor(sy*w/h+.5))
+    local function target(id,spec)
+        assert(bus.register_target(id,owner,id,spec))
+    end
+    target("yav11_relief",{size={sx,sy},format="rgba16f"})
+    target("yav11_light",{size="half",format="rgba16f",mips=true})
+    local function pass(id,stage,output,order)
+        local token=assert(bus.register_pass(id,owner,id,{stage=stage,order=order,ps=id,outputs={output}}))
+        passes[#passes+1]=token
+        bus.enable_pass(token,false)
+    end
+    pass("yav11_surface","frame","yav11_relief",0)
+    pass("yav11_scatter","scene","yav11_light",410)
+    pass("yav11_lens","scene","scene",411)
+    invW,invH,aspect=1/sx,1/sy,w/h
+    bus.set(lanes.opt,invW,invH,aspect,0)
+    return true
+end
+
+local function covered(now)
+    local pos=device().cam_pos
+    if not checkAt or now>=checkAt or now<checkAt-140 or not lastPosition or lastPosition:distance_to_sqr(pos)>.20 then
+        local ray=ray_pick()
+        ray:set_flags(2) -- static roof, irrespective of the sky visible through doors
+        ray:set_ignore_object(db.actor)
+        ray:set_position(pos)
+        ray:set_direction(vector():set(0,1,0))
+        ray:set_range(36)
+        roof=ray:query()
+        checkAt=now+110
+        lastPosition=vector():set(pos.x,pos.y,pos.z)
+    end
+    return roof
+end
+
+local function upload(s)
+    local dust,edge=film.marks(s)
+    local lamp=item_device and item_device.is_torch_active and item_device.is_torch_active()
+    bus.set(lanes.drag,s.sinceWipe,s.smudge,s.halfAge or 3,0)
+    bus.set(lanes.load,s.water,s.rim,dust,edge)
+    bus.set(lanes.air,s.rain,s.wind,s.side,lamp and 1 or 0)
+    bus.set(lanes.time,s.impact,s.flow,s.clock,s.seed)
+    bus.set(lanes.hand,s.sweep,s.inStroke and 2 or s.partial,s.smear,s.dryFor)
+    bus.set(lanes.opt,invW,invH,aspect,gusts_enabled and (s.gustSide or 0) or 0)
+    setPasses()
+end
+
+local function rainUpdate(_,pos,rain,volume,inside,hour,now)
+    local item=pane(db.actor)
+    if not item then stop();return end
+    if device():is_paused() then last=nil;return end
+    if currentID~=item:id() then
+        stop()
+        local rec=alife_storage_manager.get_game_object_state(item,true)
+        if not rec then return end
+        if not rec.ya_visor11 or rec.ya_visor11.version~=2 then rec.ya_visor11=film.create(item:id()) end
+        current=rec.ya_visor11
+        currentID=item:id()
+        film.interrupted(current)
+    end
+    local dt=last and (now-last)*.001 or 0
+    last=now
+    if not weatherAt or now>=weatherAt or now<weatherAt-220 then
+        wind=weather.get_value_numric("wind_velocity") or 0
+        angle=weather.get_value_numric("wind_direction") or 0
+        weatherAt=now+180
+    end
+    local d=device().cam_dir
+    local side=math.sin(angle)*d.z-math.cos(angle)*d.x
+    local hit=rain>0 and film.exposure(level.rain_hemi(),volume,covered(now),level_environment.bLevelUnderground)
+    if dt>0 and dt<1.5 then film.advance(current,dt,rain,wind,side,hit) end
+    upload(current)
+end
+
+local function observe()
+    local fdda=z_liz_fdda_redone_mask_clean
+    local original=fdda.get_template_action_clean_mask
+    fdda.get_template_action_clean_mask=function(...)
+        local a=original(...)
+        local enter,execute,leave,skip=a.on_enter,a.on_execute,a.on_exit,a.on_skip
+        local state,finished
+        a.on_enter=function(self,...)
+            local result=enter(self,...)
+            state=current
+            if state then state.inStroke=true end
+            return result
+        end
+        a.on_execute=function(self,t)
+            local result=execute(self,t)
+            if not finished and state and state==current and self.duration>0 then
+                finished=film.contact(state,t/self.duration)
+                if finished or state.sweep>0 then upload(state) end
+            end
+            return result
+        end
+        a.on_exit=function(self,...)
+            if state then film.interrupted(state) end
+            state=nil
+            return leave(self,...)
+        end
+        a.on_skip=function(self,...)
+            -- lam2.abort() skips exit. Run the original FDDA cleanup exactly once
+            -- if it was our live wipe. Never finalize water on interruption.
+            if skip then
+                if state then film.interrupted(state);state=nil end
+                return skip(self,...)
+            end
+            if state and self.exit then return self:exit() end
+            if state then film.interrupted(state);state=nil end
+        end
+        return a
+    end
+end
+
+local function first()
+    stop()
+    configure()
+    if not installed then
+        installed=true
+        local ok,started=pcall(startRenderer)
+        if not ok or not started then
+            printf("! [YA-Visor] No renderer, stock droplets retained: %s",tostring(started))
+            return
+        end
+        observe()
+        -- Own exactly the visor branch of Atmospherics. All other weather, SSS,
+        -- HUD material drops, blood, cracking and reflections keep their callbacks.
+        level_environment.update_rain_droplets=rainUpdate
+        ready=true
+    end
+    if ready then
+        exec_console_cmd("r2_drops_control 0,0,0")
+        alife_storage_manager.get_state().r2_drops_control={0,0}
+    end
+end
+
+function on_game_start()
+    RegisterScriptCallback("actor_on_first_update",first)
+    RegisterScriptCallback("on_option_change",configure)
+    RegisterScriptCallback("actor_on_net_destroy",stop)
+end

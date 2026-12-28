@@ -1,0 +1,108 @@
+-- YA-VISOR-11. All times in seconds of active play. No level or console dependencies.
+local min, max, abs, exp, sqrt = math.min, math.max, math.abs, math.exp, math.sqrt
+local function sat(n) return max(0,min(1,n)) end
+local function mix(a,b,f) return a+(b-a)*f end
+local function smooth(a,b,n)
+    local t=sat((n-a)/(b-a))
+    return t*t*(3-2*t)
+end
+
+function create(id)
+    return {version=2,water=0,rim=0,soil=0,edge=0,smear=0,
+        bodyMass=0,rimMass=0,wetAge=0,sinceWipe=3,smudge=0,
+        impact=0,flow=0,clock=0,seed=((id*73+23)%509)/509,
+        rain=0,wind=0,side=0,dryFor=60,sweep=0,partial=0}
+end
+
+-- Distinct half-lives for the exposed pane and water caught under the seal.
+-- A drop in intensity cannot instantaneously lower the water already on the glass.
+local function reservoir(old,r,wind,dt,seal)
+    if r<=0 then
+        local tau=seal and 25 or 12
+        return max(0,(old+.017)*exp(-dt/tau)-.017)
+    end
+    local rate=(.18*sqrt(r)+.82*r)*(.40+.60*wind)/89
+    local limit=min(1,.105+sqrt(r)*(.58+.315*wind)+(seal and .09 or 0))
+    if old>limit then return limit+(old-limit)*exp(-dt/13) end
+    return min(limit,old+dt*rate*(seal and 1.105 or 1))
+end
+
+-- Surface coverage lags behind mass on freshly wiped glass. A few pinpoints
+-- are visible well before the water becomes a continuous refracting layer.
+local function optical(q,age)
+    local join=smooth(29,91,age)
+    return q*(.044+.956*join*sqrt(join))*(.62+.38*q*q)
+end
+
+function advance(s,dt,rain,velocity,lateral,exposed)
+    if dt<=0 then return end
+    local r=exposed and sat(rain) or 0
+    local w=smooth(65,915,velocity)
+    local u=1-exp(-dt/1.8)
+    s.rain=mix(s.rain,r,u)
+    s.wind=mix(s.wind,exposed and w or 0,u)
+    s.side=mix(s.side,sat((lateral+1)*.5)*2-1,1-exp(-dt/1.25))
+    s.clock=s.clock+dt
+    local cycle=math.floor(s.clock/8.85+s.seed)
+    if cycle~=s.gustCycle or s.rain<.53 then
+        -- A head turn during one gust must not mirror leaves across the frame.
+        s.gustCycle=cycle
+        s.gustSide=s.side<0 and -1 or 1
+    end
+    s.dryFor=r>0 and 0 or min(90,s.dryFor+dt)
+    -- The moving film is gone before fresh nucleation starts. Integrating
+    -- across the release instant avoids dropping a frame's worth of water.
+    local clean=max(0,1.85-s.sinceWipe)
+    local step=max(0,dt-clean)
+    s.sinceWipe=min(3,s.sinceWipe+dt)
+    if s.sinceWipe>=.82 then s.smear=0;s.smudge=0 end
+    s.bodyMass=reservoir(s.bodyMass,r,w,step,false)
+    s.rimMass=reservoir(s.rimMass,r,w,step,true)
+    if r>0 then s.wetAge=min(91,s.wetAge+step*(.42+.58*sqrt(r)))
+    else s.wetAge=max(0,s.wetAge-step*1.20) end
+    if s.bodyMass<=0 and s.rimMass<=0 then s.wetAge=0 end
+    s.water=optical(s.bodyMass,s.wetAge)
+    s.rim=optical(s.rimMass,s.wetAge*1.035)
+    -- The incident clock stops at the roof. The drainage clock keeps advancing.
+    s.impact=s.impact+dt*sqrt(r)*(.54+.46*w)
+    s.flow=s.flow+dt*(.27+.73*sqrt(s.rain))*(.72+.28*s.wind)
+    -- Slow grime and humidity. Deposits remain when precipitation starts or stops.
+    local dust=step*(1-.9*sqrt(r))/640
+    s.soil=min(1,s.soil+dust)
+    s.edge=min(1,s.edge+dust*1.13)
+    if s.partial>0 then
+        s.halfAge=min(3,(s.halfAge or 0)+dt)
+        s.partial=max(0,s.partial-dt*(.002+.041*r))
+        if s.partial==0 then s.sweep=0 end
+    end
+end
+
+function contact(s,fraction)
+    -- Only the traveling portion of the animation touches the glass.
+    local p=smooth(.205,.580,fraction)
+    if p<=0 then return false end
+    if p<1 then s.sweep=max(s.sweep,p);return false end
+    s.smear=min(1,s.water*1.3+s.rim*.24)
+    s.smudge=min(1,s.soil*.65+s.edge*.13)
+    s.sinceWipe=0
+    s.bodyMass,s.rimMass,s.wetAge=0,0,0
+    s.water,s.rim,s.soil,s.edge=0,0,0,0
+    s.sweep=0
+    s.partial=0
+    return true
+end
+
+function interrupted(s)
+    -- A cancelled stroke only clears the strip the glove actually reached.
+    s.inStroke=nil
+    if s.sweep>0 then s.partial=1;s.halfAge=0 end
+end
+
+function exposure(hemi,volume,roof,underground)
+    return not underground and not roof and hemi>.15 and volume>0
+end
+
+function marks(s)
+    -- Barely visible in the first two minutes, useful to wipe from ~5-6 min.
+    return smooth(.14,1.07,s.soil), smooth(.02,.94,s.edge)
+end

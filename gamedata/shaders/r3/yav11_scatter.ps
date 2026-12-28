@@ -1,0 +1,7 @@
+// The bilinear centre of each 2x2 group builds a changing, prefiltered
+// scene. The lens samples its mip chain for cone refraction and glints.
+#include "common.h"
+float4 main(p_screen I) : SV_Target
+{
+    return float4(max(0.,s_image.SampleLevel(smp_rtlinear,I.tc0,0).rgb),1.);
+}

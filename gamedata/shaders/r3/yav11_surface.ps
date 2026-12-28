@@ -1,0 +1,285 @@
+// Water surface, condensation and particulate deposit on a curved face plate.
+#include "common.h"
+#include "yav11_glass.h"
+
+// Sessile drops nucleate independently. Flattened contact lines and a downward
+// bias keep the head of a bead heavy. No camera coordinates enter the field.
+float2 beads(float2 p, float cells, float water, float strength, float tick, float seed)
+{
+    float2 g=p*cells+seed;
+    float2 id=floor(g);
+    float3 n=yaSeeds(id);
+    float3 m=yaSeeds(id.yx+float2(72.7,11.3));
+    float phase=frac(tick*(.042+.084*n.x)+m.z);
+    float life=smoothstep(0.,.039,phase)*(1.-smoothstep(.68,1.,phase));
+    float gate=smoothstep(m.x*.905,m.x*.905+.125,water*(1.1+.34*strength));
+    float size=(.101+.294*n.z*n.z)*(.61+.37*strength+.25*water);
+    float rad=min(.413,size)*sqrt(gate*life);
+    float2 v=frac(g)-.5-(n.xy-.5)*(.86-1.8*size);
+    float2 a=yaRotate(v,float2(.98,.20*(m.y-.5)));
+    a.x*=1.04+(.5-m.y)*.24-a.y*.41;
+    a.y*=.95+.17*(n.x-.55);
+    float q=dot(a,a)/max(rad*rad,.00001);
+    float b=saturate(1.-q)*saturate(rad*32.);
+    float height=sqrt(b)*(.32+.68*b)*rad/cells;
+    return float2(height,smoothstep(0.,.32,b));
+}
+
+// Intermittent gravity rivulets. A bead takes up its neighbours, leaving a
+// progressively narrower, broken track. The moving nose and the track share a path.
+float3 runnel(float2 p,float laneCount,float water,float rate,float t,float seed,float belowRoof)
+{
+    float x=p.x*laneCount+seed;
+    float lane=floor(x);
+    float3 k=yaSeeds(float2(lane,seed));
+    float u=t*(.076+.124*k.x)+k.z;
+    float3 rnd=yaSeeds(float2(lane+seed,floor(u)));
+    float age=frac(u);
+    float flight=age+.018*sin(age*18.+rnd.x*6.)-.012*sin(age*7.+k.y*6.);
+    float y=flight*1.69-.20;
+    float dy=y-p.y;
+    float live=smoothstep(.02,.115,age)*(1.-smoothstep(.875,.99,age));
+    float amount=live*smoothstep(.025+rnd.y*.63,.165+rnd.y*.63,water);
+    amount*=1.-smoothstep(.28+age*8.,2.4+age*8.,belowRoof);
+    float w=amount*(.074+.13*rnd.z)*(.64+.48*rate+.43*water);
+    float path=(k.y-.5)*.32 + .061*sin(p.y*13.+k.x*57.) + .022*sin(p.y*61.+k.z*29.);
+    path+=bus_yav11_air.z*.073*rate*clamp(p.y-.2,-.5,.6);
+    float dx=(frac(x)-.5-path);
+    float2 v=float2(dx,dy*laneCount*(dy>0.? .42:.95));
+    float nose=saturate(1.-dot(v,v)/max(.00001,w*w))*amount;
+    float trail=smoothstep(-.008,.027,dy)*(1.-smoothstep(.06,.19+.21*rnd.x,dy));
+    float holes=yaNoise(float2(lane+seed,p.y*79.));
+    float tailWidth=w*(.22+.47*holes)*trail;
+    float stripe=trail*saturate(1.-dx*dx/max(.00001,tailWidth*tailWidth))*amount;
+    float channel=trail*amount*(1.-smoothstep(.06,.30,abs(dx)));
+    return float3((nose+stripe*.43)*w/laneCount,saturate(nose+stripe),channel);
+}
+
+
+// Narrow liquid menisci travelling along the sweep. Each thread has
+// a separate load and travel time, with a wider head and an open tail.
+// Lengths are measured in pane heights, independent of the aspect ratio.
+float3 draggedBeads(float2 p,float curve,float age,float seed,float fibre,float bands,float tiles)
+{
+    float band=curve*bands+seed;
+    float row=floor(band);
+    float3 n=yaSeeds(float2(row,seed+.32));
+    float carry=(.113+.206*n.x)*(1.-exp2(-age*(7.4+5.1*n.y)));
+    float x=(p.x-carry)*tiles+.38*n.z+seed;
+    float3 cell=yaSeeds(float2(floor(x),row));
+    float across=frac(band)-.5+.19*(cell.z-.5)+.026*sin(p.x*31.+n.y*18.);
+    float along=frac(x)-.729+.13*(n.z-.5);
+    float reach=.19+.432*cell.y;
+    float taper=smoothstep(-reach,.005,along);
+    float radius=(.092+.237*cell.x*cell.x)*(.68+.32*fibre);
+    float d=across/radius;
+    float head=along/(.016+.028*n.z);
+    float pearl=saturate(1.-d*d-head*head);
+    float tail=taper*(1.-smoothstep(-.025,.009,along))*saturate(1.-d*d*1.57/(.13+.87*taper));
+    float strength=smoothstep(.14,.66,cell.z)*(.64+.36*n.z);
+    return strength*float3((pearl*.235+tail*.132)/bands,saturate(pearl+tail*1.86),tail);
+}
+
+// Dry mineral splash. Minute translucent rims catch light around a few
+// chips, especially at the seal. Negative values carry the bright edge.
+float speckle(float2 q,float cells,float seed,float area,float bias)
+{
+    float2 v=q*cells+seed;
+    float2 cell=floor(v);
+    float3 n=yaSeeds(cell);
+    float3 m=yaSeeds(cell.yx+float2(32.1,4.96));
+    float2 a=frac(v)-.5-.54*(n.xy-.5);
+    float2 d=yaRotate(a,normalize(m.xy-.501+float2(.0003,-.0007)));
+    d.y*=1.15+3.75*m.z*m.z;
+    d.y+=.62*d.x*d.x;
+    float dist=length(d)/(.037+.131*n.z*n.z);
+    float scatter=smoothstep(bias-.11,bias+.14,n.y+.42*area);
+    float scale=(.34+.66*m.y)*scatter;
+    float core=1.-smoothstep(.26,1.19,dist);
+    float ring=1.-smoothstep(.0,.41,abs(dist-1.06));
+    return (core*(.43+.48*m.x)+ring*(a.y>0.? -.44:.15))*scale;
+}
+
+// Small dried splashes, dislodged by the moving cloth. One broken print
+// and two satellites per occupied site. Offset their edges with plate-fixed grit.
+float settledSplash(float2 p,float density,float chip,float fine,float amount,float phase)
+{
+    float2 st=p*density+phase;
+    float2 cell=floor(st);
+    float3 seed=yaSeeds(cell+2.387);
+    float3 spec=yaSeeds(cell.yx+float2(3.12,91.53));
+    float occupied=smoothstep(.624,.944,spec.z+.48*(amount-.38));
+    float2 pt=frac(st)-.5-.33*(seed.xy-.5);
+    float2 v=yaRotate(pt,normalize(float2(spec.x-.5,spec.y-.5003)));
+    float radius=.044+.096*seed.z*seed.z;
+    v.y*=1.06+.79*spec.x;
+    float2 grain=float2(chip-.5,fine-.5);
+    v+=grain*(.025+.023*seed.z);
+    v.y+=v.x*v.x*.89;
+    float a=length(v)/radius;
+    float fleck=smoothstep(.33,.73,.73*fine+.27*chip);
+    float fill=1.-smoothstep(.44,1.06,a);
+    float ring=1.-smoothstep(.012,.202,abs(a-.938));
+    float trace=1.-smoothstep(.91,1.66,a);
+    float chiplet=1.-smoothstep(.012,.047,length(v-float2(radius+.036,.063)));
+    chiplet+=1.-smoothstep(.009,.038,length(v+float2(.147,.13*seed.x)));
+    float opaque=.45+.26*seed.z+.24*fleck;
+    return occupied*(fill*opaque+ring*(v.y<0.? .54:-.37)+trace*.105
+       +chiplet*(.43+.29*fleck));
+}
+
+float4 main(p_screen I) : SV_Target
+{
+    float2 uv=I.tc0;
+    float2 aspect=float2(bus_yav11_opt.z,1.);
+    float2 p=(uv-.5)*aspect;
+    float seed=bus_yav11_time.w*31.7;
+    float2 base=p+float2(seed,seed*.363);
+    float wet=bus_yav11_load.x;
+    float dry=bus_yav11_load.z;
+    float t=bus_yav11_time.z;
+    float flow=bus_yav11_time.y;
+    float tick=bus_yav11_time.x;
+    float rain=bus_yav11_air.x;
+    float wind=bus_yav11_air.y;
+    float strike=saturate(bus_yav11_hand.y);
+    float swipe=bus_yav11_hand.x;
+    float path=p.y-.172*yaSq(p.x+.37)+.031*p.x;
+    float curve=path+(yaNoise(base*18.4)-.5)*.0024;
+    float fabric=.14+.48*yaNoise(float2(curve*224.,p.x*2.31))+.38*yaNoise(float2(curve*87.,p.x*3.98));
+    float sweepEdge=-.095+1.24*swipe-.16*path*path-.16*path+.031*(fabric-.5);
+    float sd=(sweepEdge-uv.x)*aspect.x;
+    float swept=smoothstep(-.058,.134,sd)*strike;
+    float contact=(1.-smoothstep(.016,.13,abs(sd)))*strike;
+    // Inverse transport of the original drop, dust and stream coordinates.
+    // The approaching fingers compress the water leaving an elongated wake.
+    float drag=(.128+.081*fabric)*smoothstep(-.395,.038,sd)
+        *(1.-.83*smoothstep(.04,.404,sd))*strike*smoothstep(.0,.18,swipe);
+    float2 carried=p-float2(drag,drag*(.344*(p.x+.37-.5*drag)-.031));
+    float2 q=base+(carried-p);
+    float patch=yaNoise(q*5.8)*.59+yaNoise(q*14.17)*.27+yaNoise(q*37.21)*.14;
+    float finely=yaNoise(q*157.);
+    float dustNoise=yaNoise(q*48.4);
+    float2 oval=(uv-float2(.493,.506))*float2(1.92,2.04);
+    float outness=length(oval);
+    float border=outness+.22*(patch-.5)+.042*(fabric-.5);
+    float rim=smoothstep(.74,1.025,border);
+    float water=lerp(wet,bus_yav11_load.y,rim);
+    float grit=lerp(dry,bus_yav11_load.w,rim);
+    float dragged=max(bus_yav11_hand.z,swept*saturate(1.3*wet+.24*bus_yav11_load.y));
+    float dragDust=max(bus_yav11_drag.y,swept*(.65*dry+.13*bus_yav11_load.w));
+    bool touching=swipe>.00001;
+    float elapsed=touching ? (bus_yav11_hand.y>1.5 ? 0.:bus_yav11_drag.z) : bus_yav11_drag.x;
+    float age=elapsed+.222*max(0.,(touching?sweepEdge:1.12)-uv.x);
+    float strokeGain=(1.-smoothstep(.0,.113,elapsed))*(1.-.25*smoothstep(.13,.30,age));
+    float trace=.117*(1.-smoothstep(.45,.78,elapsed));
+    float fade=lerp(trace,1.,strokeGain)*smoothstep(.0,.034,age);
+    water*=1.-swept;
+    grit*=1.-swept;
+    float edgeFog=smoothstep(.34,1.15,border)*bus_yav11_load.w*(1.-swept);
+    float damp=lerp(.24,1.,smoothstep(.23,.77,patch));
+    float breath=(.967+.033*sin(t*1.43))*(.60+.40*saturate(p.y*2.+.5));
+    float mist=grit*(.11+.44*damp+.079*dustNoise)+edgeFog*breath*(.32+.174*damp);
+    float fines=smoothstep(.77,.955,finely)*(.29+.71*dustNoise);
+    float grains=smoothstep(.72,.93,yaNoise(q*81.1)*.68+finely*.32);
+    float grime=0.;
+    [branch] if (grit>.003)
+    {
+        float cluster=saturate(.52*rim+.44*smoothstep(.37,.73,patch)+.19*dustNoise);
+        // The large clumps carry the direction of the wipe. Their chipped
+        // outlines and flecks of powder break up broad areas of condensation.
+        float tiny=smoothstep(.60,.92,finely)*(.29+.71*dustNoise);
+        float mediumGrain=smoothstep(.66,.86,yaNoise(q*81.1)*.68+finely*.32);
+        float patches=smoothstep(.08,.82,cluster);
+        float crush=(.36*tiny+.55*mediumGrain)*(.35+.81*patches);
+        float large=speckle(q+finely*.0017,13.7,4.15,cluster,.887);
+        float small=speckle(q,41.8,71.5,cluster,.946);
+        float spatter=settledSplash(q,10.8,dustNoise,finely,cluster,18.71);
+        float pepper=settledSplash(q+.0009*(grains-.5),22.3,finely,dustNoise,cluster,.789);
+        float residue=grit*(.61*large+small*.69+crush+.88*spatter+.70*pepper);
+        // Expose slightly more of the scene through the central breath haze.
+        mist*=1.-grit*(.14-.056*rim);
+        mist+=grit*(dustNoise-.5)*.11*cluster;
+        grime=residue*(1.+.32*contact);
+    }
+    float grease=smoothstep(.22,.74,fabric);
+    float height=0.,volume=0.;
+    [branch] if (water>.0001 || contact>0.)
+    {
+        float strength=saturate(.56*rain+.4*water+.15*wind);
+        float density=saturate(sqrt(water)*(.97+.27*damp));
+        float down=bus_yav11_hand.w;
+        float2 pos=carried+float2(0.,.5);
+        float2 shape=float2(yaNoise(q*18.31),yaNoise(q*24.12+.87))-.5;
+        float2 tile=q+shape*.013+.0018*(finely-.5);
+        float3 r0=runnel(pos+shape*.006,8.3,water,strength,flow,seed+3.7,down);
+        float3 r1=runnel(pos+shape*.003,18.3,density*.81,strength,flow*1.44,seed+16.1,down);
+        float3 trails=r0+r1;
+        float picked=1.-saturate(.87*trails.z);
+        float2 drops=beads(tile,12.1,water,strength,tick,7.77)*.96;
+        drops+=beads(yaRotate(tile,float2(.80,.60)),22.9,density,strength,tick*1.47,5.8);
+        drops+=beads(yaRotate(tile,float2(-.48,.877)),43.1,density,strength,tick*1.23,12.8);
+        drops+=beads(yaRotate(tile,float2(.958,-.287)),82.86,density*1.08,1.-.56*strength,tick*1.86,4.2)*.81;
+        drops+=beads(q+shape*.005,137.0,density*1.28,.86,tick*1.52,3.24)*.46;
+        // Small-scale swell under the lenslets. The sheet becomes continuous
+        // only as droplets join. The local curvature still varies at saturation.
+        float saturation=smoothstep(.51,.998,water);
+        float flood=smoothstep(.762,.995,water);
+        float2 adv=float2(carried.x+.027*sin(6.1*carried.y+seed)+.004*shape.x,
+                          carried.y-.089*flow);
+        float longWave=yaNoise(adv*float2(11.3,4.8)+seed);
+        float medium=yaNoise((adv+shape*.011)*float2(28.2,10.2)+float2(seed,flow*-.34));
+        float tiny=yaNoise(adv*float2(74.5,29.8)+flow*.079);
+        float sheet=(longWave-.5)*.037+(medium-.5)*.014+(tiny-.5)*.0039;
+        float connected=saturate(flood+.71*saturation*smoothstep(.22,.71,medium*.64+longWave*.36));
+        float field=drops.x*picked;
+        height=field+trails.x-.67*min(trails.x,field)+sheet*connected;
+        height+=contact*wet*.0055;
+        volume=saturate((drops.y*picked+trails.y)*1.46+connected);
+        mist+=water*(.025+.14*damp)+connected*(.21+.17*medium)+.12*trails.y;
+        grime+=water*(grains*.14+fines*.12)*(.16+.84*rim);
+    }
+    float startWet=smoothstep(.00015,.004,water);
+    height*=startWet;
+    volume*=startWet;
+    [branch] if(fade*max(dragged,dragDust)>.0005)
+    {
+        float fabricBand=yaNoise(float2(curve*17.,seed));
+        float streaks=.37+.63*smoothstep(.18,.76,fabricBand);
+        float zone=fade*streaks;
+        float3 threads=draggedBeads(p,curve,age,seed,grease,31.7,2.32)
+            +.74*draggedBeads(p,curve,age,seed+3.41,grease,68.3,3.57);
+        // Preserve a sparse refracting bead at the front of each water mark.
+        // The faint trailing transfer is independent of the amount still on the pane.
+        float groove=yaNoise(float2(curve*391.,(p.x-.08*age)*3.89));
+        float fibre=grease*(.35+.65*groove);
+        float wetZone=dragged*zone;
+        height+=wetZone*(threads.x+.00082*fibre);
+        volume=saturate(volume+wetZone*(threads.y+.36*fibre));
+        mist+=wetZone*(.22*threads.z+.29*fibre);
+        float dustZone=dragDust*zone;
+        mist+=dustZone*(.53*fibre+.32*threads.y);
+        grime+=dustZone*(.34*threads.z+.135*fibre+.08*threads.y);
+        [branch] if (dragDust>.055)
+        {
+            // Sliding grit is concentrated into separate, directional arcs by
+            // the fingertips. Lighter striations open gaps between dense ones.
+            float progress=1.-exp2(-age*8.6);
+            float x=p.x-.318*progress;
+            float2 lane=float2(x*3.8,curve*67.3);
+            float scallops=yaNoise(lane+seed);
+            float cut=yaNoise(lane*float2(1.7,2.9)-seed);
+            float clumps=smoothstep(.31,.74,.68*scallops+.32*cut);
+            float dryRoll=dragDust*smoothstep(.055,.18,dragDust)
+                *(.58+.42*streaks)*fade;
+            float3 ropes=draggedBeads(p,curve,age,seed+1.48,grease,19.71,1.84);
+            float2 bands=float2(x*3.5,curve*35.+seed);
+            float smearBand=clumps*(.29+.71*yaNoise(bands));
+            float striae=smearBand*(.34+.48*groove);
+            float fineStreaks=threads.y*(.32+.31*cut)+ropes.y*(.33+.31*groove);
+            grime+=dryRoll*(striae*.75+fineStreaks);
+            mist+=dryRoll*(clumps*.46+fineStreaks*.29);
+        }
+    }
+    return float4(height,saturate(mist),clamp(grime,-1.,1.),saturate(volume));
+}
