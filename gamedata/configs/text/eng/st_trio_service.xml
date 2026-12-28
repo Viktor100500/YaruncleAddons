@@ -182,4 +182,15 @@
   <string id="st_trio_service_charging"><text>Charging</text></string>
   <string id="st_trio_service_recovery"><text>Restoration</text></string>
   <string id="st_trio_service_equipped"><text>Equipped</text></string>
+  <string id="st_trio_service_spare_heading"><text>Kit or spare part</text></string>
+  <string id="st_trio_service_swap"><text>Replace</text></string>
+  <string id="st_trio_service_swap_effect"><text>Swap</text></string>
+  <string id="st_trio_service_swap_part"><text>Part</text></string>
+  <string id="st_trio_service_missing"><text>none</text></string>
+  <string id="st_trio_service_spares"><text>spares:</text></string>
+  <string id="st_trio_service_barrel"><text>The barrel cannot be swapped, only repaired.</text></string>
+  <string id="st_trio_service_swap_note"><text>The old part stays in your backpack; the weapon is unloaded.</text></string>
+  <string id="st_trio_service_swap_note_empty"><text>The part fills the empty slot; the weapon is unloaded.</text></string>
+  <string id="st_trio_service_swap_no_multitool"><text>Without a multitool the swap wears the weapon more.</text></string>
+  <string id="st_trio_service_swap_weapon"><text>Weapon</text></string>
 </string_table>

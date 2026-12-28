@@ -88,6 +88,7 @@ end
 
 -- Cosmetics never hold the peer-chain window open or cause a debit retry.
 local function on_success(w, plan)
+    if plan.operation=="replace" then return end -- GAMMA's routine has told the player
     local cost = plan.cost[1]
     local kit = not cost.removed and level.object_by_id(cost.id)
     if plan.wpo then

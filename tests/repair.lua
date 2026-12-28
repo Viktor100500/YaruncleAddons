@@ -73,7 +73,18 @@ end
 function get_object_by_id(id) return world[id] end
 function GetStashesInRange(range) assert(range==10); return {90,91,90} end
 clsid={inventory_box_s=1}; db={actor=actor}; world[0]=actor
-arti_jamming={has_parts=function(o) return o.sec=="wpn_ak74" end,is_part=function(s) return s:find("prt_w_",1,true) end}
+arti_jamming={has_parts=function(o) return o.sec=="wpn_ak74" end,is_part=function(s) return s:find("prt_w_",1,true) end,
+    is_barrel=function(s) return s:find("barrel",1,true) end}
+-- The same steps as GAMMA's routine for a part dragged onto a weapon.
+local swaps={}
+function arti_jamming.try_replace_part(wpn,table_,part,using_tool)
+    local sec,old=part:section(),nil
+    old=table_[sec]; table_[sec]=math.floor(part:condition()*100)
+    if old==-1 then world[part:id()]=nil else part:set_condition(old/100) end
+    item_parts.set_parts_con(wpn:id(),table_)
+    swaps[#swaps+1]={id=part:id(),tool=using_tool}
+    if wpn:condition()>.6 then wpn:set_condition(wpn:condition()-(using_tool and .06 or .16)) end
+end
 item_parts={get_parts_con=function(o,_,evaluate) assert(not evaluate); return parts[o:id()] end,
     set_parts_con=function(id,p) parts[id]=p end}
 zzzz_arti_jamming_repairs={current_id=function() return -1 end,reset_cgd=noop}
@@ -255,7 +266,8 @@ pass("five target categories, helmet and knife, installed parts stay in parent",
         assert(not seen[row.id] and expected[row.id]==row.category and type(row.available)=="boolean")
         seen[row.id]=true
     end
-    assert(#v.targets==7 and target_row(v,1).available and not target_row(v,10).available)
+    -- The weapon has no kit, but the loose bolt can be swapped into it.
+    assert(#v.targets==7 and target_row(v,1).available and target_row(v,10).available)
     for id in pairs(expected) do assert(seen[id]) end
     settings.condition_tool.repair_only=old
 end)
@@ -743,5 +755,74 @@ pass("physical service open renders empty selection and category changes before 
     clock=1000;p:confirm()
     assert(p.receipt=="st_trio_service_timeout" and p.preview[2].shown and #debits==3)
     assert(p.confirm_button.enabled) -- no separate acknowledgement required
+end)
+local function weapon(c,part)
+    reset(); object(10,"wpn_ak74",c or .83,0); parts[10]={prt_w_bolt_6=part or 20,prt_w_barrel_1=30,wpn_ak74=83}
+    swaps={}
+end
+local function sel(tool,part) return preview({target=10,tool=tool,part=part or "prt_w_bolt_6"}) end
+pass("spare parts from any source are offered for the chosen part, best first",function()
+    weapon(); object(20,"prt_w_bolt_6",.45,91); object(21,"prt_w_bolt_6",.9,90); object(22,"prt_w_barrel_1",.9,0)
+    object(11,"cleaning_kit_r5",1,0,5)
+    local v=preview({target=10,part="prt_w_bolt_6"})
+    assert(#v.tools==3 and v.tools[1].id==11 and v.tools[2].id==21 and v.tools[3].id==20)
+    assert(v.spares and v.tools[2].swap and v.tools[2].available and not v.tools[2].gain)
+    assert(v.parts[1].sec=="prt_w_barrel_1" and v.parts[1].spares==0 and v.parts[2].spares==2)
+end)
+pass("a spare alone makes the weapon available, a barrel spare never",function()
+    weapon(); object(20,"prt_w_barrel_1",.9,0)
+    local v=preview({target=10}); assert(v.reason=="no_tool")
+    for _,row in ipairs(v.targets) do if row.id==10 then assert(not row.available) end end
+    v=sel(20,"prt_w_barrel_1"); assert(v.barrel and not v.ok and #v.tools==0)
+    object(21,"prt_w_bolt_6",.5,90); v=preview({target=10})
+    assert(v.reason=="part_required")
+    for _,row in ipairs(v.targets) do if row.id==10 then assert(row.available) end end
+end)
+pass("swap preview and commit change the two parts and keep the spare",function()
+    weapon(); object(20,"prt_w_bolt_6",.45,91)
+    local v=sel(20); assert(v.ok and v.operation=="replace" and v.part_before==20 and v.part_after==45)
+    near(v.before,83); near(v.after,80); near(v.after_min,67); assert(not v.multitool and #v.cost==0)
+    move(v.plan); assert(service.commit(service.scan(90),v.plan))
+    assert(parts[10].prt_w_bolt_6==45 and world[20] and #debits==0 and #swaps==1 and not swaps[1].tool)
+    near(world[20].c,.2)
+    assert(not service.commit(service.scan(90),v.plan)); assert(#swaps==1)
+end)
+pass("a multitool nearby counts, an empty place takes the spare whole",function()
+    weapon(.83,-1); object(20,"prt_w_bolt_6",.7,91); object(30,"leatherman_tool",1,90)
+    local v=sel(20); assert(v.ok and v.multitool and v.part_before==-1 and v.part_after==70)
+    near(v.after_min,77); assert(v.cost[1].id==20 and v.cost[1].removed)
+    move(v.plan); assert(service.commit(service.scan(90),v.plan))
+    assert(not world[20] and world[30] and swaps[1].tool and parts[10].prt_w_bolt_6==70)
+end)
+pass("a worn weapon below 60 loses nothing more",function()
+    weapon(.5); object(20,"prt_w_bolt_6",.45,0)
+    local v=sel(20); near(v.after,50); near(v.after_min,50)
+end)
+pass("changed spare or lost multitool rejects the swap, a failed one reports it",function()
+    weapon(); object(20,"prt_w_bolt_6",.45,0); object(30,"leatherman_tool",1,90)
+    local v=sel(20); world[30]=nil
+    assert(not service.commit(service.scan(90),v.plan)); assert(#swaps==0)
+    v=sel(20); world[20].c=.3
+    assert(not service.commit(service.scan(90),v.plan)); assert(#swaps==0)
+    v=sel(20); local old=item_parts.set_parts_con; item_parts.set_parts_con=noop
+    local ok,reason=service.commit(service.scan(90),v.plan)
+    assert(not ok and reason=="error"); near(world[20].c,.3); assert(parts[10].prt_w_bolt_6==20)
+    item_parts.set_parts_con=old
+end)
+pass("panel: a swap is picked by hand, named, and not offered back",function()
+    weapon(); object(20,"prt_w_bolt_6",.45,0)
+    local env=panel_env()
+    local p=setmetatable({active=true,owner={stashId=90},epoch=1,category="weapon",sel={target=10,part="prt_w_bolt_6"},
+        CC={target={}},render=noop,hide_info=noop,cursor={}},{__index=env.TrioServicePanel})
+    env.time_global=function() return 0 end; env.time_continual=function() return 0 end
+    env.get_object_by_id=get_object_by_id
+    p:refresh(true); assert(not p.sel.tool,"never picked automatically")
+    p.sel.tool=20; p:refresh(true)
+    local text=p:summary(p.v)
+    assert(text:find("st_trio_service_swap_part 20%% > 45%%") and text:find("67%% %- 80%%"))
+    assert(text:find("st_trio_service_swap_note") and text:find("st_trio_service_swap_no_multitool"))
+    env.zzzzzzzz_trio_service={confirm=function(_,plan,done) move(plan); done(service.commit(service.scan(90),plan)) end}
+    p:confirm(); assert(not p.receipt and not p.sel.tool and p.sel.part=="prt_w_bolt_6" and #swaps==1)
+    assert(p.v.tools[1].id==20 and p.v.tools[1].cond==.2)
 end)
 print("Service logic and dialog checks passed; engine/UI/network require separate acceptance")

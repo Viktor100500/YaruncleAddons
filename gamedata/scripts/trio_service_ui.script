@@ -10,6 +10,10 @@ end
 local function state(n)
     return utils_xml.get_color_con(n) .. pct(n) .. utils_xml.get_color("ui_gray_1")
 end
+-- A part's condition; a field stripped place holds -1.
+local function part_state(n)
+    return n<0 and tr("missing") or state(n)
+end
 local function name(row)
     return row and ui_item.get_sec_name(row.sec) or tr("not_selected")
 end
@@ -36,7 +40,8 @@ end
 local function single(rows, part)
     local value, count = nil, 0
     for _, row in ipairs(rows or {}) do
-        if row.available then value = part and row.sec or row.id; count = count + 1 end
+        -- A swap wears the weapon, so a spare part is only ever picked by hand.
+        if row.available and not row.swap then value = part and row.sec or row.id; count = count + 1 end
     end
     if count == 1 then return value end
 end
@@ -309,7 +314,10 @@ function TrioServicePanel:detail(kind, row)
     d.source:SetText(source(row))
     d.stock:SetText(stock(row,kind))
     local effect = ""
-    if row and kind == "tool" and row.available then
+    if row and row.swap then
+        local part=find(self.v.parts,self.sel.part,true)
+        if part and row.available then effect=tr("swap_effect") .. " " .. part_state(part.cond*100) .. " > " .. state(math.floor(row.cond*100)) end
+    elseif row and kind == "tool" and row.available then
         if self.v.operation=="battery" or (item_device and row.sec==item_device.device_battery) then effect=tr("charging") .. " +" .. pct(row.gain)
         elseif row.sec=="itm_artefactskit" then effect=tr("recovery")
         else effect=tr("gain") .. " +" .. pct(row.gain) end
@@ -334,7 +342,15 @@ function TrioServicePanel:summary(v)
     local before=v.display_before or v.before
     local device=v.operation=="battery" or self.category=="devices"
     local result=tr(device and "charge" or "condition") .. " " .. state(before)
-    if v.ok then
+    if v.ok and v.operation=="replace" then
+        result=tr("swap_part") .. " " .. part_state(v.part_before) .. " > " .. state(v.part_after)
+            .. "   " .. tr("swap_weapon") .. " " .. state(before) .. " > " .. state(v.after_min)
+        if v.after_min~=v.after then result=result .. " - " .. state(v.after) end
+        result=result .. "\n" .. tr(v.part_before<0 and "swap_note_empty" or "swap_note")
+        if not v.multitool and v.after_min~=v.after then result=result .. "\n" .. tr("swap_no_multitool") end
+    elseif v.barrel then
+        result=result .. "\n" .. tr("barrel")
+    elseif v.ok then
         result=result .. " > " .. state(v.after)
         if (v.base or 0)>0 then
             result=result .. "   " .. utils_xml.get_color_con(100) .. "+" .. pct(v.base)
@@ -359,10 +375,12 @@ function TrioServicePanel:show_summary(text)
 end
 local function part_label(row,selected,focused)
     local label = name(row)
-    if #label>48 then label = label:sub(1,45) .. "..." end
+    local room=(row.spares or 0)>0 and 36 or 48 -- the spare count takes the end of the row
+    if #label>room then label = label:sub(1,room-3) .. "..." end
     local mark = focused and "> " or (selected and "* " or "")
     local color = utils_xml.get_color(selected and "pda_blue" or (row.available and "ui_gray_1" or "ui_gray_2"))
-    return color .. mark .. label .. "  " .. state(row.cond*100)
+    local spares=(row.spares or 0)>0 and ("  " .. utils_xml.get_color("ui_gray_1") .. tr("spares") .. " " .. row.spares) or ""
+    return color .. mark .. label .. "  " .. part_state(row.cond*100) .. spares
 end
 function TrioServicePanel:render()
     self:hide_info()
@@ -466,7 +484,8 @@ function TrioServicePanel:confirm()
         if not self.active or epoch ~= self.epoch then return end
         self.pending = false
         self.debounce = time_continual() + 420
-        if ok and plan.cost[1].removed then self.sel.tool, self.sel.bonus = nil, nil end
+        -- After a swap the spare holds the old part: never offer it straight back.
+        if ok and (plan.operation=="replace" or plan.cost[1].removed) then self.sel.tool, self.sel.bonus = nil, nil end
         if ok and plan.cost[2] and plan.cost[2].removed then self.sel.bonus = nil end
         self.receipt = not ok and (tr(reason or "error") .. (transfer and ("\n" .. tr("moved")) or "")) or nil
         self:refresh(false)
@@ -479,7 +498,8 @@ function TrioServicePanel:update_focus()
     local zones = self:zones()
     for i,kind in ipairs(zones) do
         if self.headings[kind] then
-            local caption=tr(kind=="bonus" and self.v.operation=="melter" and "donor_heading" or (kind .. "_heading"))
+            local caption=tr(kind=="bonus" and self.v.operation=="melter" and "donor_heading"
+                or kind=="tool" and self.v.spares and "spare_heading" or (kind .. "_heading"))
             if kind=="target" then
                 if self.owner._trio_equipped then caption=game.translate_string("trio_nearby_equipped")
                 elseif self.owner._trio_inventory then caption=game.translate_string("trio_nearby_inventory") end
@@ -487,7 +507,7 @@ function TrioServicePanel:update_focus()
             self.headings[kind]:SetText((self.keyboard_active and self.focus == i and "> " or "") .. caption)
         end
     end
-    self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr("confirm"))
+    self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr(self.v.operation=="replace" and "swap" or "confirm"))
     self.back_button:TextControl():SetText((self.keyboard_active and self.focus == 5 and "> " or "") .. tr("back"))
     for _,category in ipairs(categories) do
         local mark = ""
@@ -543,7 +563,7 @@ function TrioServicePanel:key(dik,action)
                 cc:On_Select(idx)
             end
             self:detail(kind,row)
-        else self.hint:SetText(name(row) .. " " .. pct(row.cond*100) .. " " .. tr(row.reason or "ok")) end
+        else self.hint:SetText(name(row) .. " " .. part_state(row.cond*100) .. " " .. tr(row.reason or "ok")) end
         return true
     end
     if dik == DIK_keys.DIK_RETURN or dik == DIK_keys.DIK_SPACE then
@@ -596,7 +616,7 @@ function TrioServicePanel:Update()
             for i,r in ipairs(self.parts) do
                 local row = self.v.parts[i]
                 if row then
-                    if i == (self.cursor.part or 1) then self.hint:SetText(name(row) .. " " .. pct(row.cond*100) .. " " .. tr(row.reason or "ok")) end
+                    if i == (self.cursor.part or 1) then self.hint:SetText(name(row) .. " " .. part_state(row.cond*100) .. " " .. tr(row.reason or "ok")) end
                     r.text:SetText(part_label(row, row.sec == self.sel.part, i == self.cursor.part)) end
             end
         end
@@ -604,7 +624,7 @@ function TrioServicePanel:Update()
     for i,r in ipairs(self.parts) do
         if r.button:IsShown() and r.button:IsCursorOverWindow() and self.v.parts[i] then
             local p = self.v.parts[i]
-            self.hint:SetText(name(p) .. " " .. pct(p.cond*100) .. " " .. tr(p.reason or "ok"))
+            self.hint:SetText(name(p) .. " " .. part_state(p.cond*100) .. " " .. tr(p.reason or "ok"))
             if self.owner.item_info then self.owner.item_info:Update(nil,p.sec) end
             info_hover = true
         end
