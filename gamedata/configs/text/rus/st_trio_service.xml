@@ -182,4 +182,19 @@
   <string id="st_trio_service_charging"><text>Зарядка</text></string>
   <string id="st_trio_service_recovery"><text>Восстановление</text></string>
   <string id="st_trio_service_equipped"><text>На персонаже</text></string>
+  <string id="st_trio_service_spare_heading"><text>Замена</text></string>
+  <string id="st_trio_service_swap"><text>Заменить</text></string>
+  <string id="st_trio_service_swap_effect"><text>Замена</text></string>
+  <string id="st_trio_service_swap_part"><text>Деталь</text></string>
+  <string id="st_trio_service_missing"><text>нет</text></string>
+  <string id="st_trio_service_spares"><text>в запасе:</text></string>
+  <string id="st_trio_service_barrel"><text>Ствол заменить нельзя, только отремонтировать.</text></string>
+  <string id="st_trio_service_swap_note"><text>Снятая деталь останется в рюкзаке, оружие разрядится.</text></string>
+  <string id="st_trio_service_swap_note_empty"><text>Деталь встанет на пустое место, оружие разрядится.</text></string>
+  <string id="st_trio_service_swap_no_multitool"><text>Без мультитула замена изнашивает оружие сильнее.</text></string>
+  <string id="st_trio_service_swap_weapon"><text>Оружие</text></string>
+  <string id="st_trio_service_take"><text>Достать</text></string>
+  <string id="st_trio_service_spare_pick"><text>Выберите деталь</text></string>
+  <string id="st_trio_service_spare_barrel"><text>Ствол не меняется</text></string>
+  <string id="st_trio_service_spare_none"><text>Нет в запасе</text></string>
 </string_table>

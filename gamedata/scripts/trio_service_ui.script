@@ -10,6 +10,10 @@ end
 local function state(n)
     return utils_xml.get_color_con(n) .. pct(n) .. utils_xml.get_color("ui_gray_1")
 end
+-- A part's condition; a field stripped place holds -1.
+local function part_state(n)
+    return n<0 and tr("missing") or state(n)
+end
 local function name(row)
     return row and ui_item.get_sec_name(row.sec) or tr("not_selected")
 end
@@ -36,7 +40,8 @@ end
 local function single(rows, part)
     local value, count = nil, 0
     for _, row in ipairs(rows or {}) do
-        if row.available then value = part and row.sec or row.id; count = count + 1 end
+        -- A swap wears the weapon, so a spare part is only ever picked by hand.
+        if row.available and not row.swap then value = part and row.sec or row.id; count = count + 1 end
     end
     if count == 1 then return value end
 end
@@ -53,6 +58,16 @@ local function fingerprint(inv)
 end
 
 local categories = {"armor", "weapon", "weapon_parts", "armor_parts", "artifacts", "devices"}
+local part_room = 337 -- width of the text in a part row, up to the take button
+
+-- GAMMA counts columns as if the gap shrank on widescreen too, and the last one
+-- can stick out of its box. Count them by the real width of a cell.
+local function set_grid(cc,size)
+    cc:SetGridSpecs(size,2)
+    cc.cols = math.floor(cc.scroll:GetWidth() / (size*utils_xml.screen_ratio() + 2))
+    -- Existing cells cache these values; refresh them for icon and shadow scaling.
+    for _,ci in pairs(cc.cell) do ci.grid_size,ci.grid_line = size,2 end
+end
 
 class "TrioServicePanel" (CUIScriptWnd)
 function TrioServicePanel:__init(owner, back_fn) super()
@@ -77,17 +92,25 @@ function TrioServicePanel:__init(owner, back_fn) super()
     self:Register(self.filter_label,"trio_filter_label")
     self:AddCallback("trio_filter",ui_events.BUTTON_CLICKED,function() self:set_filter(self.filter_check:GetCheck()) end,self)
     self:AddCallback("trio_filter_label",ui_events.BUTTON_CLICKED,function() self:set_filter(not self.hide_unavailable) end,self)
-    for _, kind in ipairs({"target", "tool", "bonus"}) do
-        self.wells[kind] = xml:InitStatic(kind .. ":well", self)
-        xml:InitStatic(kind .. ":grid_bg", self)
-        if kind ~= "target" then xml:InitStatic(kind .. ":slot", self) end
-        self.headings[kind] = xml:InitTextWnd(kind .. ":heading", self)
+    local function grid(kind)
         local cc = utils_ui.UICellContainer("trio_" .. kind, self, nil, kind .. ":grid", self)
         cc.can_select, cc.disable_drag, cc.disable_stack = true, true, true
         cc.disable_info = false -- reuse the workshop's complete GAMMA item info
         cc.deferred = false -- opt out of Antifreeze's deferred C++ object queue for this panel
-        cc:SetGridSpecs(35, 2)
+        set_grid(cc,35)
         self.CC[kind] = cc
+    end
+    for _, kind in ipairs({"target", "tool", "bonus"}) do
+        self.wells[kind] = xml:InitStatic(kind .. ":well", self)
+        local art = xml:InitStatic(kind .. ":grid_bg", self)
+        -- The narrow art must lie under the cells, like the wide one.
+        if kind == "tool" then
+            self.tool_wide, self.tool_bg = art, xml:InitStatic("tool:grid_bg", self)
+            self.tool_bg:Show(false)
+        end
+        if kind ~= "target" then xml:InitStatic(kind .. ":slot", self) end
+        self.headings[kind] = xml:InitTextWnd(kind .. ":heading", self)
+        grid(kind)
         local d = {}
         for _, key in ipairs({"name", "source", "stock", "effect", "reason"}) do
             d[key] = xml:InitTextWnd(kind .. ":" .. key, self)
@@ -97,6 +120,14 @@ function TrioServicePanel:__init(owner, back_fn) super()
         d.temp:Show(false)
         self.details[kind] = d
     end
+    -- Weapons get a second box beside the kits: the spare parts.
+    self.spare_bg = xml:InitStatic("spare:grid_bg", self)
+    self.headings.spare = xml:InitTextWnd("spare:heading", self)
+    grid("spare")
+    self.spare_empty = xml:InitTextWnd("spare:empty", self)
+    self.spare_bg:Show(false); self.headings.spare:Show(false); self.spare_empty:Show(false)
+    self.CC.spare:Show(false)
+    self.split, self.fits = false, {}
     self.empty_text = xml:InitTextWnd("target:empty",self)
     self.parts_bg = xml:InitStatic("parts:well", self)
     self.headings.part = xml:InitTextWnd("parts:heading", self)
@@ -111,11 +142,18 @@ function TrioServicePanel:__init(owner, back_fn) super()
         r.temp:SetWndPos(vector2():set(297,y+2))
         r.icon:SetWndPos(vector2():set(297,y+2))
         r.temp:Show(false)
+        r.take = xml:Init3tButton("parts:take", self)
+        r.take:SetWndPos(vector2():set(685,y+1))
+        r.take:Show(false)
         self:Register(r.button, "trio_part_" .. i)
+        self:Register(r.take, "trio_take_" .. i)
         local index = i
+        self:AddCallback("trio_take_" .. i, ui_events.BUTTON_CLICKED, function() self:take_part(index) end, self)
         self:AddCallback("trio_part_" .. i, ui_events.BUTTON_CLICKED, function() self:pick_part(index) end, self)
         self.parts[i] = r
     end
+    self.measure = xml:InitTextWnd("parts:measure", self)
+    self.measure:Show(false)
     self.preview = {}
     for i=1,4 do self.preview[i] = xml:InitTextWnd("preview", self) end
     self.hint = xml:InitTextWnd("hint", self)
@@ -226,13 +264,7 @@ function TrioServicePanel:fill(kind, rows)
     local cc = self.CC[kind]
     local pos = cc.scroll_pos
     cc:Reset()
-    if kind=="bonus" then
-        local size=self.v.operation=="melter" and 50 or 35
-        cc:SetGridSpecs(size,2)
-        -- Existing cells cache these values at construction. Refresh both when
-        -- switching modes so icon, shadow and layer scaling use the same grid.
-        for _,ci in pairs(cc.cell) do ci.grid_size=size;ci.grid_line=2 end
-    end
+    if kind=="bonus" then set_grid(cc,self.v.operation=="melter" and 50 or 35) end
     cc.deferred = false
     cc.ignore_scroll = true
     for _, row in ipairs(rows or {}) do
@@ -252,7 +284,7 @@ function TrioServicePanel:fill(kind, rows)
     cc:Scroll_Reinit()
     if pos and pos>0 then cc:Scroll_SetPos(pos) end
     cc:Show(true)
-    cc:On_Select(cc:GetCell_ID(self.sel[kind],true) or false)
+    cc:On_Select(cc:GetCell_ID(self.sel[kind=="spare" and "tool" or kind],true) or false)
     if kind=="bonus" then self:bonus_labels() end
 end
 function TrioServicePanel:bonus_labels()
@@ -309,7 +341,10 @@ function TrioServicePanel:detail(kind, row)
     d.source:SetText(source(row))
     d.stock:SetText(stock(row,kind))
     local effect = ""
-    if row and kind == "tool" and row.available then
+    if row and row.swap then
+        local part=find(self.v.parts,self.sel.part,true)
+        if part and row.available then effect=tr("swap_effect") .. " " .. part_state(part.cond*100) .. " > " .. state(math.floor(row.cond*100)) end
+    elseif row and kind == "tool" and row.available then
         if self.v.operation=="battery" or (item_device and row.sec==item_device.device_battery) then effect=tr("charging") .. " +" .. pct(row.gain)
         elseif row.sec=="itm_artefactskit" then effect=tr("recovery")
         else effect=tr("gain") .. " +" .. pct(row.gain) end
@@ -334,7 +369,15 @@ function TrioServicePanel:summary(v)
     local before=v.display_before or v.before
     local device=v.operation=="battery" or self.category=="devices"
     local result=tr(device and "charge" or "condition") .. " " .. state(before)
-    if v.ok then
+    if v.ok and v.operation=="replace" then
+        result=tr("swap_part") .. " " .. part_state(v.part_before) .. " > " .. state(v.part_after)
+            .. "   " .. tr("swap_weapon") .. " " .. state(before) .. " > " .. state(v.after_min)
+        if v.after_min~=v.after then result=result .. " - " .. state(v.after) end
+        result=result .. "\n" .. tr(v.part_before<0 and "swap_note_empty" or "swap_note")
+        if not v.multitool and v.after_min~=v.after then result=result .. "\n" .. tr("swap_no_multitool") end
+    elseif v.barrel then
+        result=result .. "\n" .. tr("barrel")
+    elseif v.ok then
         result=result .. " > " .. state(v.after)
         if (v.base or 0)>0 then
             result=result .. "   " .. utils_xml.get_color_con(100) .. "+" .. pct(v.base)
@@ -357,12 +400,45 @@ function TrioServicePanel:show_summary(text)
         end
     end
 end
-local function part_label(row,selected,focused)
-    local label = name(row)
-    if #label>48 then label = label:sub(1,45) .. "..." end
+function TrioServicePanel:text_width(text)
+    self.measure:SetText(text)
+    self.measure:AdjustWidthToText()
+    return self.measure:GetWidth()
+end
+function TrioServicePanel:part_label(row,selected,focused)
     local mark = focused and "> " or (selected and "* " or "")
+    local count = (row.spares or 0)>0 and (tr("spares") .. " " .. row.spares)
+    local tail = "  " .. (row.cond<0 and tr("missing") or pct(row.cond*100)) .. (count and ("  " .. count) or "")
+    local full = name(row)
+    local key = mark .. full .. tail
+    local label = self.fits[key]
+    if not label then
+        label = full
+        if self:text_width(key) > part_room then
+            repeat label = label:sub(1,-2)
+            until #label<=8 or self:text_width(mark .. label .. "..." .. tail) <= part_room
+            label = label .. "..."
+        end
+        self.fits[key] = label
+    end
     local color = utils_xml.get_color(selected and "pda_blue" or (row.available and "ui_gray_1" or "ui_gray_2"))
-    return color .. mark .. label .. "  " .. state(row.cond*100)
+    local spares = count and ("  " .. utils_xml.get_color("ui_gray_1") .. count) or ""
+    return color .. mark .. label .. "  " .. part_state(row.cond*100) .. spares
+end
+-- A weapon takes either a kit or a spare part, so it gets a box for each.
+function TrioServicePanel:layout(split)
+    if self.split == split then return end
+    self.split = split
+    local width = split and 120 or 247
+    self.tool_bg:SetWndSize(vector2():set(width,155))
+    self.tool_bg:Show(split)
+    self.tool_wide:Show(not split)
+    self.headings.tool:SetWndSize(vector2():set(width,24))
+    self.CC.tool:Reset()
+    self.CC.tool:AdjustWnd(293,127,width-14,141)
+    set_grid(self.CC.tool,split and 30 or 35)
+    set_grid(self.CC.spare,30)
+    self.spare_bg:Show(split); self.headings.spare:Show(split); self.CC.spare:Show(split)
 end
 function TrioServicePanel:render()
     self:hide_info()
@@ -380,7 +456,23 @@ function TrioServicePanel:render()
     self.range:Show(false)
     self.hint:Show(false)
     self:fill("target",self.visible_targets)
-    self:fill("tool",v.tools)
+    local split = self.category == "weapon"
+    self:layout(split)
+    local kits, spares = {}, {}
+    for _,row in ipairs(v.tools or {}) do
+        local list = split and row.swap and spares or kits
+        list[#list+1] = row
+    end
+    self:fill("tool",kits)
+    local empty = ""
+    if split then
+        self:fill("spare",spares)
+        if #(v.parts or {}) > 0 and #spares == 0 then
+            empty = tr(not self.sel.part and "spare_pick" or v.barrel and "spare_barrel" or "spare_none")
+        end
+    end
+    self.spare_empty:SetText(empty)
+    self.spare_empty:Show(empty ~= "")
     local has_parts = #(v.parts or {}) > 0
     self:fill("bonus",has_parts and {} or v.bonuses)
     self.CC.bonus:Show(not has_parts)
@@ -398,9 +490,11 @@ function TrioServicePanel:render()
         r.icon:Show(p ~= nil and p ~= false)
         if p then
             r.button:Enable(not self.pending)
-            r.text:SetText(part_label(p,p.sec == self.sel.part,false))
+            r.text:SetText(self:part_label(p,p.sec == self.sel.part,false))
             utils_xml.set_icon(p.sec,not p.available,r.temp,r.icon)
         end
+        r.take:Show(p and p.removable or false)
+        if p and p.removable then r.take:Enable(not self.pending) end
     end
     for _,kind in ipairs({"target","tool","bonus"}) do
         local rows = kind == "target" and self.visible_targets or kind == "tool" and v.tools or v.bonuses
@@ -437,11 +531,12 @@ function TrioServicePanel:On_CC_Mouse1(id,idx)
     self.keyboard_active = false
     local kind = string.sub(id,6)
     local ci = self.CC[kind] and self.CC[kind].cell[idx]
-    if ci then self:pick(kind,ci.ID) end
+    if ci then self:pick(kind=="spare" and "tool" or kind,ci.ID) end
 end
 function TrioServicePanel:On_CC_Hover(id,idx)
     local kind = string.sub(id,6)
     local ci = self.CC[kind] and self.CC[kind].cell[idx]
+    if kind == "spare" then kind = "tool" end
     local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or self.v.bonuses
     local row = find(rows,ci and ci.ID or self.sel[kind])
     self:detail(kind,row)
@@ -458,7 +553,25 @@ function TrioServicePanel:confirm()
         self:refresh(false,fresh)
         return
     end
-    local plan = self.v.plan
+    self:run(self.v.plan)
+end
+-- The button in a part row: GAMMA's field strip of that one part.
+function TrioServicePanel:take_part(index)
+    if self.pending or not self.active then return end
+    if time_continual() < (self.debounce or 0) then return end
+    local row = self.v.parts[index]
+    if not row or not row.removable then return end
+    local fresh = trio_service_logic.scan(self.owner.stashId)
+    local plan = trio_service_logic.strip_plan(fresh,self.sel.target,row.sec)
+    if not plan then
+        self.receipt = tr("changed")
+        self:refresh(false,fresh)
+        return
+    end
+    self.sel.part, self.sel.tool, self.sel.bonus = row.sec, nil, nil
+    self:run(plan)
+end
+function TrioServicePanel:run(plan)
     self.pending, self.receipt = true,nil
     self:render()
     local epoch = self.epoch
@@ -466,7 +579,8 @@ function TrioServicePanel:confirm()
         if not self.active or epoch ~= self.epoch then return end
         self.pending = false
         self.debounce = time_continual() + 420
-        if ok and plan.cost[1].removed then self.sel.tool, self.sel.bonus = nil, nil end
+        -- After a swap the spare holds the old part: never offer it straight back.
+        if ok and (plan.operation=="replace" or plan.cost[1] and plan.cost[1].removed) then self.sel.tool, self.sel.bonus = nil, nil end
         if ok and plan.cost[2] and plan.cost[2].removed then self.sel.bonus = nil end
         self.receipt = not ok and (tr(reason or "error") .. (transfer and ("\n" .. tr("moved")) or "")) or nil
         self:refresh(false)
@@ -487,7 +601,7 @@ function TrioServicePanel:update_focus()
             self.headings[kind]:SetText((self.keyboard_active and self.focus == i and "> " or "") .. caption)
         end
     end
-    self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr("confirm"))
+    self.confirm_button:TextControl():SetText((self.keyboard_active and self.focus == 4 and "> " or "") .. tr(self.v.operation=="replace" and "swap" or "confirm"))
     self.back_button:TextControl():SetText((self.keyboard_active and self.focus == 5 and "> " or "") .. tr("back"))
     for _,category in ipairs(categories) do
         local mark = ""
@@ -535,7 +649,7 @@ function TrioServicePanel:key(dik,action)
         self.cursor[kind] = ((self.cursor[kind] or 1)-1+delta) % #rows+1
         local row = rows[self.cursor[kind]]
         if kind ~= "part" then
-            local cc = self.CC[kind]
+            local cc = self.CC[kind=="tool" and self.split and row.swap and "spare" or kind]
             local idx = cc:GetCell_ID(row.id,true)
             if idx and cc.cell[idx] then
                 local ci = cc.cell[idx]
@@ -543,7 +657,7 @@ function TrioServicePanel:key(dik,action)
                 cc:On_Select(idx)
             end
             self:detail(kind,row)
-        else self.hint:SetText(name(row) .. " " .. pct(row.cond*100) .. " " .. tr(row.reason or "ok")) end
+        else self.hint:SetText(name(row) .. " " .. part_state(row.cond*100) .. " " .. tr(row.reason or "ok")) end
         return true
     end
     if dik == DIK_keys.DIK_RETURN or dik == DIK_keys.DIK_SPACE then
@@ -572,15 +686,18 @@ function TrioServicePanel:Update()
         else self.next_scan = time_global()+1000 end
     end
     self:bonus_labels() -- includes cells newly exposed by scrolling
-    local info_hover = false
+    local info_hover, hovered = false, {}
     for kind,cc in pairs(self.CC) do
         if cc:IsShown() then
             local hovering = cc:Update(self.owner.item_info)
             info_hover = info_hover or hovering
-            if not hovering then
-                local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or self.v.bonuses
-                self:detail(kind,find(rows,self.sel[kind]))
-            end
+            if hovering then hovered[kind=="spare" and "tool" or kind] = true end
+        end
+    end
+    for _,kind in ipairs({"target","tool","bonus"}) do
+        if self.CC[kind]:IsShown() and not hovered[kind] then
+            local rows = kind == "target" and self.visible_targets or kind == "tool" and self.v.tools or self.v.bonuses
+            self:detail(kind,find(rows,self.sel[kind]))
         end
     end
     self:grid_percentages()
@@ -596,15 +713,15 @@ function TrioServicePanel:Update()
             for i,r in ipairs(self.parts) do
                 local row = self.v.parts[i]
                 if row then
-                    if i == (self.cursor.part or 1) then self.hint:SetText(name(row) .. " " .. pct(row.cond*100) .. " " .. tr(row.reason or "ok")) end
-                    r.text:SetText(part_label(row, row.sec == self.sel.part, i == self.cursor.part)) end
+                    if i == (self.cursor.part or 1) then self.hint:SetText(name(row) .. " " .. part_state(row.cond*100) .. " " .. tr(row.reason or "ok")) end
+                    r.text:SetText(self:part_label(row, row.sec == self.sel.part, i == self.cursor.part)) end
             end
         end
     end
     for i,r in ipairs(self.parts) do
         if r.button:IsShown() and r.button:IsCursorOverWindow() and self.v.parts[i] then
             local p = self.v.parts[i]
-            self.hint:SetText(name(p) .. " " .. pct(p.cond*100) .. " " .. tr(p.reason or "ok"))
+            self.hint:SetText(name(p) .. " " .. part_state(p.cond*100) .. " " .. tr(p.reason or "ok"))
             if self.owner.item_info then self.owner.item_info:Update(nil,p.sec) end
             info_hover = true
         end

@@ -1,17 +1,17 @@
-# YaruncleAddons 0.3.4
+# YaruncleAddons 0.3.5
 
-**[Скачать полный мод 0.3.4](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.4/YaruncleAddons-0.3.4.zip)** · [Патч 0.3.3 → 0.3.4](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.4/YaruncleAddons-Patch-0.3.3-to-0.3.4.zip) · [Ченчлог с 0.3.1](docs/changes/0.3.4.md)
+**[Скачать полный мод 0.3.5](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.5/YaruncleAddons-0.3.5.7z)** · [Патч 0.3.4 → 0.3.5](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.5/YaruncleAddons-0.3.4-to-0.3.5.7z) · [Что изменилось с 0.3.4](docs/changes/0.3.5.md)
 
-Поддерживается только **GAMMA 0.9.5.1**. Для кооператива у всех игроков должны быть **xrRazom 1.6** и **YaruncleAddons 0.3.4**.
+Поддерживается только **GAMMA 0.9.5.1**. Для кооператива у всех игроков должны быть **xrRazom 1.6** и **YaruncleAddons 0.3.5**.
 
 ## Установка и обновление
 
-Если установлена **0.3.3**, можно поставить только патч через **Ctrl + M** под прежним именем и выбрать **«Объединить»**. Отключите отдельные Client Loot Fix, YA Compatibility xrRazom 1.6 и N.D.A., если они были установлены. Для 0.3.1 и 0.3.2 скачайте полный мод.
+Для обновления с **0.3.4** установите **YaruncleAddons-0.3.4-to-0.3.5.7z** через **Ctrl + M** под прежним именем и выберите **«Объединить»**. Если отдельно ставили тестовую замену деталей или FieldAid, отключите их. Для остальных версий используйте полный архив.
 
-**📦 Полная версия 0.3.4**
+**📦 Полная версия 0.3.5**
 
 1. Закройте игру. Обновите GAMMA до **0.9.5.1**. Если у вас ещё нет [Anomaly Optimization 1.1.0](https://github.com/Viktor100500/Anomaly-Optimization/releases/download/v1.1.0/Anomaly-Optimization-1.1.0.zip), установите её отдельно.
-2. Скачайте **YaruncleAddons-0.3.4.zip** из вложений к выпуску и откройте через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
+2. Откройте **YaruncleAddons-0.3.5.7z** через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
 3. Установите мод. При обновлении выберите имя прежнего мода и нажмите **«Заменить»**.
 4. Оставьте включённой одну версию YaruncleAddons. **Отключите отдельные Client Loot Fix, N.D.A., YA Compatibility xrRazom 1.6, YaruncleAddonsRazborkaExp, YaruncleHelmets, Bandana, FieldAid AutoInjector и YAR Field Kit, если ставили их раньше.** Отключите и старые тестовые сборки рук YAR 0.6, HandStudy Samples, Coffee, Coffee-Campfire и Smoking r1.
 5. Штатные **FDDA**, **FDDA Enhanced Animations**, **FDDA Redone**, **Coffee in the Zone**, **Better Cigarettes Animations** и **Items Model Drop After Usage** оставьте включёнными.
@@ -29,7 +29,7 @@
 
 ## Чучела мутантов на семи картах
 
-В оба архива входят изменённые файлы семи карт из **442- Expanded & Fixed Maps - HailTheMonolith** для GAMMA 0.9.5.1 и текстуры чучел из Anomaly. Сохраните мод 442 включённым. YaruncleAddons должен стоять ниже него. Отдельно собирать или устанавливать исправление не нужно. Другие версии этих карт могут быть несовместимы.
+В полную версию входят изменённые файлы семи карт из **442- Expanded & Fixed Maps - HailTheMonolith** для GAMMA 0.9.5.1 и текстуры чучел из Anomaly. Сохраните мод 442 включённым. YaruncleAddons должен стоять ниже него. Отдельно собирать или устанавливать исправление не нужно. Другие версии этих карт могут быть несовместимы.
 
 ## Управление
 
@@ -55,16 +55,12 @@
 
 При обновлении сохраняются прежние значения `trio_voice/voice` и `trio_pose/keybind` в `axr_options.ltx`. Переносить их вручную не нужно.
 
-## Сборка версии 0.3.4 из исходников
+## Проверка архивов 0.3.5
 
-Ветка `release/0.3.4`. Понадобятся Git, Python 3.11+, чистая рабочая копия и пустой каталог вывода `dist/0.3.4`. Скрипты и конфиги хранятся в Git. Модели, анимации и текстуры берутся из полного архива 0.3.4 и сверяются по [контрольным суммам](tools/assets-032.sha256). Для установки в MO2 нужен собранный ZIP из вложений к выпуску.
-
-```sh
-python3 tools/package_034.py /path/to/YaruncleAddons-0.3.4.zip
-```
-
-Для сборки обоих архивов передайте оригинальную полную версию 0.3.3 и ZIP с [ресурсами семи карт](tools/assets-034-levels.sha256). Подойдёт опубликованный патч или результат [локального сборщика](tools/YaruncleAddons-Trophies-0.3.4.html) для разработчиков.
+Поместите оба архива в `dist/0.3.5`. Понадобятся Python 3.11+ и 7zz в PATH. Проверка сверяет исходники, SHA-256 ресурсов и установку патча поверх оригинальной 0.3.4.
 
 ```sh
-python3 tools/package_034.py /path/to/YaruncleAddons-0.3.3.zip --levels /path/to/YaruncleAddons-Patch-0.3.3-to-0.3.4.zip --patch
+python3 tools/verify_035.py /path/to/YaruncleAddons-0.3.4.zip
 ```
+
+[Сборка 0.3.4 из исходников](https://github.com/Viktor100500/YaruncleAddons/tree/v0.3.4#readme)

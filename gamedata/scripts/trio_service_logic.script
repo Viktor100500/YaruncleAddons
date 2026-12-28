@@ -138,6 +138,30 @@ local function wpo_tool(inv,target,part,tool)
     end
     return true,"ok",tool.sec==map[1] and 60 or 0,97
 end
+-- A spare part goes into a weapon the way GAMMA lets it be dragged onto one:
+-- the same section, never the barrel, and the two conditions change places.
+local function spare_tool(inv,target,part,tool)
+    if not part then return false,"part_required" end
+    if (inv.parts[target.id] or {})[part]==nil or not arti_jamming.is_part(part) then return false,"part_required" end
+    if arti_jamming.is_barrel(part) then return false,"barrel" end
+    if tool.sec~=part or tool.id==target.id then return false,"incompatible" end
+    return true,"ok"
+end
+-- Field strip rules: an installed part comes out without a tool, never the barrel.
+local function strip_fn()
+    return zzzz_arti_jamming_repairs and zzzz_arti_jamming_repairs.act_fieldstrip
+end
+local function removable(inv,target,part)
+    local c=target and inv.wpo[target.id] and (inv.parts[target.id] or {})[part]
+    return c~=nil and c~=false and c>0 and arti_jamming.is_part(part) and not arti_jamming.is_barrel(part)
+        and strip_fn()~=nil
+end
+function strip_plan(inv,target_id,part)
+    local target=inv.items[target_id]
+    if not removable(inv,target,part) then return nil end
+    return {operation="strip",target=copy(target),sel={target=target_id,part=part},
+        parts=copy(inv.parts[target_id]),cost={}}
+end
 local function melter(target,tool)
     return tool.sec=="itm_artefactskit" and list(tool.sec,"repair_only")[repair_type(target.sec)]
 end
@@ -155,7 +179,10 @@ local function compatible(inv,target,part,tool)
         if c>hi then return false,"above_max",lo,hi end
         return true,"ok",lo,hi
     end
-    if is_wpo(inv,target) then return wpo_tool(inv,target,part,tool) end
+    if is_wpo(inv,target) then
+        if arti_jamming.is_part(tool.sec) then return spare_tool(inv,target,part,tool) end
+        return wpo_tool(inv,target,part,tool)
+    end
     return ordinary(target,tool)
 end
 local function row_with(r,ok,reason,lo,hi)
@@ -186,7 +213,7 @@ function view(inv,sel)
     sel=sel or {}
     local v={targets={},tools={},bonuses={},parts={},ok=false,reason="target_required",base=0,bonus=0,cost={},artifact_recipe=false}
     local catalog=GetItemList("repair") or {}
-    local target_types,tools_by_type,tools_by_sec={},{},{}
+    local target_types,tools_by_type,tools_by_sec,spares={},{},{},{}
     cleaners={}
     local wpo_sections={}
     for _,map in pairs(kits) do for _,sec in ipairs(map) do wpo_sections[sec]=true end end
@@ -200,6 +227,9 @@ function view(inv,sel)
         if target_types[repair_type(sec)] then v.artifact_recipe=true; break end
     end
     for _,r in pairs(inv.items) do
+        if arti_jamming.is_part(r.sec) then
+            spares[r.sec]=spares[r.sec] or {}; table.insert(spares[r.sec],r)
+        end
         if wpo_sections[r.sec] then
             tools_by_sec[r.sec]=tools_by_sec[r.sec] or {}; table.insert(tools_by_sec[r.sec],r)
             if usable(r) then cleaners[r.sec]=true end
@@ -222,6 +252,11 @@ function view(inv,sel)
         for _,sec in ipairs(kits[typ] or {}) do
             for _,tool in ipairs(tools_by_sec[sec] or {}) do result[#result+1]=tool end
         end
+        for part in pairs(inv.parts[target.id] or {}) do
+            if arti_jamming.is_part(part) and not arti_jamming.is_barrel(part) then
+                for _,spare in ipairs(spares[part] or {}) do result[#result+1]=spare end
+            end
+        end
         return result
     end
     for _,r in pairs(inv.items) do
@@ -231,7 +266,10 @@ function view(inv,sel)
             local available,reason,lo,hi=false,"no_tool"
             if cat=="artifacts" and not target_types[repair_type(r.sec)] then reason="artifact_unavailable" end
             for _,tool in ipairs(candidates(r)) do
-                if is_wpo(inv,r) then
+                if is_wpo(inv,r) and arti_jamming.is_part(tool.sec) then
+                    -- A spare only ever adds availability, it gives no reason.
+                    if spare_tool(inv,r,tool.sec,tool) then available,reason=true,"ok" end
+                elseif is_wpo(inv,r) then
                     for part in pairs(inv.parts[r.id] or {}) do
                         available,reason,lo,hi=compatible(inv,r,part,tool)
                         if available then break end
@@ -257,27 +295,48 @@ function view(inv,sel)
     if wpo then
         for sec,c in pairs(inv.parts[target.id] or {}) do
             if arti_jamming.is_part(sec) then
-                local available=false
-                for _,tool in ipairs(candidates(target)) do if wpo_tool(inv,target,sec,tool) then available=true; break end end
-                v.parts[#v.parts+1]={sec=sec,cond=c/100,available=available,reason=available and "ok" or (c>=98 and "above_max" or "no_tool")}
+                local available,count=false,0
+                for _,tool in ipairs(candidates(target)) do
+                    if compatible(inv,target,sec,tool) then
+                        available=true
+                        if arti_jamming.is_part(tool.sec) then count=count+1 end
+                    end
+                end
+                v.parts[#v.parts+1]={sec=sec,cond=c/100,available=available,spares=count,
+                    removable=removable(inv,target,sec),
+                    reason=available and "ok" or (c>=98 and "above_max" or "no_tool")}
             end
         end
         table.sort(v.parts,function(a,b) return a.sec<b.sec end)
     end
     local wanted=repair_type(target.sec)
+    v.barrel=wpo and sel.part and arti_jamming.is_barrel(sel.part) and true or nil
     for _,tool in ipairs(candidates(target)) do
         local map=kits[wanted]
         local fits = wpo and map and (tool.sec==map[1] or tool.sec==map[2]) or
             (not wpo and ((ordinary_tool(tool.sec) and list(tool.sec,"repair_only")[wanted]) or melter(target,tool) or (device(target.sec) and tool.sec==item_device.device_battery)))
+        local spare=wpo and arti_jamming.is_part(tool.sec)
+        if spare then fits=sel.part==tool.sec and not v.barrel end
         if fits and tool.id~=target.id then
             local ok,reason,lo,hi=compatible(inv,target,sel.part,tool)
             local row=row_with(tool,ok,reason,lo,hi)
-            row.gain=device(target.sec) and (tool.cond-target.cond)*100 or wpo and 10 or math.floor(num(tool.sec,"repair_add_condition",0)*100)
+            if spare then row.swap,v.spares=true,true end
+            row.gain=not spare and (device(target.sec) and (tool.cond-target.cond)*100 or wpo and 10 or math.floor(num(tool.sec,"repair_add_condition",0)*100)) or nil
             v.tools[#v.tools+1]=row
         end
     end
-    table.sort(v.tools,function(a,b) return a.id<b.id end)
+    -- Kits first, then spare parts from the best down.
+    table.sort(v.tools,function(a,b)
+        if not a.swap~=not b.swap then return not a.swap end
+        if a.swap and a.cond~=b.cond then return a.cond>b.cond end
+        return a.id<b.id
+    end)
     if wpo and #v.parts==0 then v.reason="no_parts"; return v end
+    if wpo and not sel.part then
+        for _,part in ipairs(v.parts) do
+            if part.available then v.reason="part_required"; return v end
+        end
+    end
     if #v.tools==0 then v.reason="no_tool"; return v end
     if wpo and not sel.part then v.reason="part_required"; return v end
     local tool=inv.items[sel.tool]
@@ -293,11 +352,23 @@ function view(inv,sel)
     v.min=lo; v.max=hi; v.reason=reason
     if not ok then return v end
     local bonus=inv.items[sel.bonus]
-    local operation=device(target.sec) and "battery" or melter(target,tool) and "melter" or "repair"
+    local operation=device(target.sec) and "battery" or melter(target,tool) and "melter"
+        or wpo and arti_jamming.is_part(tool.sec) and "replace" or "repair"
     v.operation=operation
     if operation=="battery" then
         if sel.bonus then v.reason="invalid_bonus"; return v end
         v.before=target.cond*100; v.after=tool.cond*100; v.base=v.after-v.before
+    elseif operation=="replace" then
+        if sel.bonus then v.reason="invalid_bonus"; return v end
+        v.part_before=inv.parts[target.id][sel.part]; v.part_after=math.floor(tool.cond*100)
+        -- The multitool counts from anywhere the parts do.
+        v.multitool=false
+        for _,r in pairs(inv.items) do if r.sec=="leatherman_tool" then v.multitool=true; break end end
+        -- A weapon above 60% loses 3..6% with it and 3..16% without.
+        local worn=target.cond>0.6
+        v.before=target.cond*100
+        v.after=v.before-(worn and 3 or 0)
+        v.after_min=v.before-(worn and (v.multitool and 6 or 16) or 0)
     elseif wpo then
         if sel.bonus then v.reason="invalid_bonus"; return v end
         v.part_before=inv.parts[target.id][sel.part]; v.part_after=99
@@ -327,13 +398,17 @@ function view(inv,sel)
         if IsItem("part",target.sec) then v.after=utils_item.get_cond_static(v.after) end
     end
     if operation=="melter" and not bonus then v.reason="donor_required"; return v end
-    v.cost[1]=operation=="battery" and {id=tool.id,before=1,after=0,unit="pcs",removed=true} or cost(tool,true)
+    if operation=="replace" then
+        -- The old part stays in the spare's place; an empty slot takes it whole.
+        if v.part_before==-1 then v.cost[1]={id=tool.id,before=1,after=0,unit="pcs",removed=true} end
+    else v.cost[1]=operation=="battery" and {id=tool.id,before=1,after=0,unit="pcs",removed=true} or cost(tool,true) end
     if bonus then v.cost[2]=cost(bonus,false) end
     v.ok=true; v.reason="ok"
     v.plan={target=copy(target),tool=copy(tool),bonus=copy(bonus),sel=copy(sel),
         parts=copy((inv.parts or {})[target.id]),wpo=wpo or false,
         before=v.before,after=v.after,part_before=v.part_before,part_after=v.part_after,
-        cost=copy(v.cost),base=v.base,bonus_gain=v.bonus,operation=operation}
+        cost=copy(v.cost),base=v.base,bonus_gain=v.bonus,operation=operation,
+        after_min=v.after_min,multitool=v.multitool}
     -- nil bonus must stay nil, rather than an empty snapshot.
     if not bonus then v.plan.bonus=nil end
     return v
@@ -352,9 +427,13 @@ function validate(inv,plan,moved)
         end
     end
     if not eq(plan.parts,copy((inv.parts or {})[plan.target.id])) then return false,"changed" end
+    if plan.operation=="strip" then
+        if not removable(inv,inv.items[plan.target.id],plan.sel.part) then return false,"changed" end
+        return true,"ok"
+    end
     local v=view(inv,plan.sel)
     if not v.ok then return false,"changed" end
-    for _,key in ipairs({"before","after","part_before","part_after","cost","base","bonus_gain","wpo","operation"}) do
+    for _,key in ipairs({"before","after","part_before","part_after","cost","base","bonus_gain","wpo","operation","after_min","multitool"}) do
         if not eq(plan[key],v.plan[key]) then return false,"changed" end
     end
     return true,"ok"
@@ -392,7 +471,54 @@ function supports(sec)
     return false
 end
 
+local function refresh_menu()
+    local menu=GetActorMenu()
+    if menu then menu:UpdateItems(); menu:UpdateSlots() end
+end
+-- GAMMA's own routine for a part dragged onto a weapon does the whole swap:
+-- both conditions, the spare of an empty slot, wear, magazine and the message.
+local function replace(plan,weapon,spare)
+    local ran,err=pcall(arti_jamming.try_replace_part,weapon,copy(plan.parts),spare,plan.multitool)
+    if not ran then printf("![Trio service] replace: %s",tostring(err)) end
+    if (item_parts.get_parts_con(weapon) or {})[plan.sel.part]~=plan.part_after then
+        if plan.part_before~=-1 then pcall(function() spare:set_condition(plan.tool.cond) end) end
+        return false,"error"
+    end
+    pcall(function()
+        if plan.target.id==zzzz_arti_jamming_repairs.current_id() then zzzz_arti_jamming_repairs.reset_cgd() end
+        utils_obj.play_sound("interface\\items_use\\parts_metal_1")
+        refresh_menu()
+    end)
+    return true,"ok"
+end
+
+-- The weapon stays where it lies, except on a client, where it was taken first.
+-- GAMMA's field strip unloads it, puts the part into the backpack and says so.
+local function strip(inv,plan)
+    local fresh=scan(inv.stashId)
+    local row=fresh.items[plan and plan.target.id]
+    if not row then return false,"changed" end
+    local carried=row.owner==fresh.actor
+    local ok,reason=validate(fresh,plan,carried and plan.target.owner~=fresh.actor and {[row.id]=true} or nil)
+    if not ok then return false,reason end
+    local client=XrrIsConnected and XrrIsConnected() and not XrrIsHost()
+    if client and (not carried or not ownership_ready(row.id,fresh.actor) or xrr_is_host_owned(row.id)) then
+        return false,"changed"
+    end
+    plan.used=true
+    local ran,err=pcall(strip_fn(),row.id,plan.sel.part)
+    if not ran then printf("![Trio service] strip: %s",tostring(err)) end
+    local weapon=get_object_by_id(row.id)
+    if not weapon or (item_parts.get_parts_con(weapon) or {})[plan.sel.part]~=-1 then return false,"error" end
+    pcall(function()
+        utils_obj.play_sound("interface\\items_use\\parts_metal_1")
+        refresh_menu()
+    end)
+    return true,"ok"
+end
+
 function commit(inv,plan)
+    if plan and plan.operation=="strip" then return strip(inv,plan) end
     local moved={}
     for _,key in ipairs({"target","tool","bonus"}) do
         local row=plan and plan[key]
@@ -418,6 +544,7 @@ function commit(inv,plan)
         if obj and row and obj:id()==id and obj:section()==row.sec and parent and parent:id()==fresh.actor then return obj end
     end
     plan.used=true -- a repeated click/callback can never spend this plan twice
+    if plan.operation=="replace" then return replace(plan,objects[plan.target.id],objects[plan.tool.id]) end
     local undo={}
     local released_any=false
     local target=objects[plan.target.id]
@@ -524,8 +651,7 @@ function commit(inv,plan)
         local sound=plan.operation=="battery" and "interface\\inv_batt" or plan.operation=="melter" and "interface\\artefact_empower" or "interface\\inv_properties_2"
         if plan.wpo then sound=plan.part_before>=60 and "interface\\items_use\\clean_1" or "interface\\items_use\\parts_metal_1" end
         utils_obj.play_sound(sound)
-        local menu=GetActorMenu()
-        if menu then menu:UpdateItems(); menu:UpdateSlots() end
+        refresh_menu()
     end)
     return true,"ok"
 end

@@ -73,7 +73,18 @@ end
 function get_object_by_id(id) return world[id] end
 function GetStashesInRange(range) assert(range==10); return {90,91,90} end
 clsid={inventory_box_s=1}; db={actor=actor}; world[0]=actor
-arti_jamming={has_parts=function(o) return o.sec=="wpn_ak74" end,is_part=function(s) return s:find("prt_w_",1,true) end}
+arti_jamming={has_parts=function(o) return o.sec=="wpn_ak74" end,is_part=function(s) return s:find("prt_w_",1,true) end,
+    is_barrel=function(s) return s:find("barrel",1,true) end}
+-- The same steps as GAMMA's routine for a part dragged onto a weapon.
+local swaps={}
+function arti_jamming.try_replace_part(wpn,table_,part,using_tool)
+    local sec,old=part:section(),nil
+    old=table_[sec]; table_[sec]=math.floor(part:condition()*100)
+    if old==-1 then world[part:id()]=nil else part:set_condition(old/100) end
+    item_parts.set_parts_con(wpn:id(),table_)
+    swaps[#swaps+1]={id=part:id(),tool=using_tool}
+    if wpn:condition()>.6 then wpn:set_condition(wpn:condition()-(using_tool and .06 or .16)) end
+end
 item_parts={get_parts_con=function(o,_,evaluate) assert(not evaluate); return parts[o:id()] end,
     set_parts_con=function(id,p) parts[id]=p end}
 zzzz_arti_jamming_repairs={current_id=function() return -1 end,reset_cgd=noop}
@@ -255,7 +266,8 @@ pass("five target categories, helmet and knife, installed parts stay in parent",
         assert(not seen[row.id] and expected[row.id]==row.category and type(row.available)=="boolean")
         seen[row.id]=true
     end
-    assert(#v.targets==7 and target_row(v,1).available and not target_row(v,10).available)
+    -- The weapon has no kit, but the loose bolt can be swapped into it.
+    assert(#v.targets==7 and target_row(v,1).available and target_row(v,10).available)
     for id in pairs(expected) do assert(seen[id]) end
     settings.condition_tool.repair_only=old
 end)
@@ -543,7 +555,7 @@ pass("display float32 noise is normalized without changing native melter arithme
 end)
 local function panel_env()
     local env=setmetatable({CUIScriptWnd={},trio_service_logic=service,
-        utils_xml={get_color_con=function() return "" end,get_color=function() return "" end},
+        utils_xml={get_color_con=function() return "" end,get_color=function() return "" end,screen_ratio=function() return .75 end},
         vector2=function() return {set=function(self,x,y) self.x=x;self.y=y;return self end} end,
         game={translate_string=function(k) return k end}},{__index=_G})
     env.class=function(name) return function() env[name]={} end end
@@ -594,7 +606,7 @@ end)
 pass("donor grid expands cached cells then restores ordinary material dimensions",function()
     local env=panel_env()
     local cell={grid_size=35,grid_line=2}
-    local cc={cell={cell},Reset=noop,SetGridSpecs=function(self,size,line) self.grid_size=size;self.grid_line=line end,
+    local cc={cell={cell},Reset=noop,scroll={GetWidth=function() return 233 end},SetGridSpecs=function(self,size,line) self.grid_size=size;self.grid_line=line end,
         Scroll_Reinit=noop,Show=noop,On_Select=noop,GetCell_ID=function() return false end}
     local p=setmetatable({CC={bonus=cc},v={operation="melter"},sel={},bonus_labels=noop},{__index=env.TrioServicePanel})
     p:fill("bonus",{});assert(cc.grid_size==50 and cell.grid_size==50 and cell.grid_line==2)
@@ -643,7 +655,8 @@ pass("physical service open renders empty selection and category changes before 
         function c:Show(b) assert(type(b)=="boolean","Show requires boolean");self.shown=b end
         function c:Enable(b) assert(type(b)=="boolean","Enable requires boolean");self.enabled=b end
         function c:SetText(t) assert(type(t)=="string","SetText requires string");self.text=t end
-        c.SetCheck=c.Show;c.SetWndPos=noop;c.SetTextColor=noop
+        c.SetCheck=c.Show;c.SetWndPos=noop;c.SetTextColor=noop;c.SetWndSize=noop
+        c.AdjustWidthToText=noop;c.GetWidth=function(self) return #(self.text or "")*4 end
         c.TextControl=function(self) return self end
         return c
     end
@@ -656,7 +669,8 @@ pass("physical service open renders empty selection and category changes before 
             self.cell[idx]={ico={SetTextureColor=noop},IsShown=function() return false end}
             return idx
         end
-        cc.SetGridSpecs=noop;cc.Scroll_Reinit=noop;cc.Scroll_SetPos=noop
+        cc.SetGridSpecs=noop;cc.Scroll_Reinit=noop;cc.Scroll_SetPos=noop;cc.AdjustWnd=noop
+        cc.scroll={GetWidth=function() return 233 end}
         cc.GetCell_ID=function(self,id) return self.ids[id] end
         cc.On_Select=function(self,idx) self.selected=idx end
         return cc
@@ -664,17 +678,18 @@ pass("physical service open renders empty selection and category changes before 
     local p=setmetatable({epoch=0,owner={stashId=90,item_info={Update=noop}},
         CC={},details={},headings={},wells={},category_buttons={},parts={},preview={},
         Show=control().Show,filter_check=control(),filter_label=control(),empty_text=control(),
-        range=control(),parts_bg=control(),confirm_button=control(),back_button=control(),hint=control()},
+        range=control(),parts_bg=control(),split=false,fits={},measure=control(),
+        tool_bg=control(),tool_wide=control(),spare_bg=control(),spare_empty=control(),confirm_button=control(),back_button=control(),hint=control()},
         {__index=env.TrioServicePanel})
     for _,kind in ipairs({"target","tool","bonus"}) do
         p.CC[kind]=grid();p.details[kind]={};p.headings[kind]=control();p.wells[kind]=control()
         for _,key in ipairs({"name","source","stock","effect","reason","temp","icon"}) do p.details[kind][key]=control() end
     end
-    p.headings.part=control()
+    p.headings.part=control();p.headings.spare=control();p.CC.spare=grid()
     for _,cat in ipairs({"armor","weapon","weapon_parts","armor_parts","artifacts","devices"}) do p.category_buttons[cat]=control() end
     for i=1,6 do
         p.parts[i]={}
-        for _,key in ipairs({"slot","button","text","icon","temp"}) do p.parts[i][key]=control() end
+        for _,key in ipairs({"slot","button","text","icon","temp","take"}) do p.parts[i][key]=control() end
     end
     for i=1,4 do p.preview[i]=control() end
     p:open()
@@ -743,5 +758,126 @@ pass("physical service open renders empty selection and category changes before 
     clock=1000;p:confirm()
     assert(p.receipt=="st_trio_service_timeout" and p.preview[2].shown and #debits==3)
     assert(p.confirm_button.enabled) -- no separate acknowledgement required
+end)
+local function weapon(c,part)
+    reset(); object(10,"wpn_ak74",c or .83,0); parts[10]={prt_w_bolt_6=part or 20,prt_w_barrel_1=30,wpn_ak74=83}
+    swaps={}
+end
+local function sel(tool,part) return preview({target=10,tool=tool,part=part or "prt_w_bolt_6"}) end
+pass("spare parts from any source are offered for the chosen part, best first",function()
+    weapon(); object(20,"prt_w_bolt_6",.45,91); object(21,"prt_w_bolt_6",.9,90); object(22,"prt_w_barrel_1",.9,0)
+    object(11,"cleaning_kit_r5",1,0,5)
+    local v=preview({target=10,part="prt_w_bolt_6"})
+    assert(#v.tools==3 and v.tools[1].id==11 and v.tools[2].id==21 and v.tools[3].id==20)
+    assert(v.spares and v.tools[2].swap and v.tools[2].available and not v.tools[2].gain)
+    assert(v.parts[1].sec=="prt_w_barrel_1" and v.parts[1].spares==0 and v.parts[2].spares==2)
+end)
+pass("a spare alone makes the weapon available, a barrel spare never",function()
+    weapon(); object(20,"prt_w_barrel_1",.9,0)
+    local v=preview({target=10}); assert(v.reason=="no_tool")
+    for _,row in ipairs(v.targets) do if row.id==10 then assert(not row.available) end end
+    v=sel(20,"prt_w_barrel_1"); assert(v.barrel and not v.ok and #v.tools==0)
+    object(21,"prt_w_bolt_6",.5,90); v=preview({target=10})
+    assert(v.reason=="part_required")
+    for _,row in ipairs(v.targets) do if row.id==10 then assert(row.available) end end
+end)
+pass("swap preview and commit change the two parts and keep the spare",function()
+    weapon(); object(20,"prt_w_bolt_6",.45,91)
+    local v=sel(20); assert(v.ok and v.operation=="replace" and v.part_before==20 and v.part_after==45)
+    near(v.before,83); near(v.after,80); near(v.after_min,67); assert(not v.multitool and #v.cost==0)
+    move(v.plan); assert(service.commit(service.scan(90),v.plan))
+    assert(parts[10].prt_w_bolt_6==45 and world[20] and #debits==0 and #swaps==1 and not swaps[1].tool)
+    near(world[20].c,.2)
+    assert(not service.commit(service.scan(90),v.plan)); assert(#swaps==1)
+end)
+pass("a multitool nearby counts, an empty place takes the spare whole",function()
+    weapon(.83,-1); object(20,"prt_w_bolt_6",.7,91); object(30,"leatherman_tool",1,90)
+    local v=sel(20); assert(v.ok and v.multitool and v.part_before==-1 and v.part_after==70)
+    near(v.after_min,77); assert(v.cost[1].id==20 and v.cost[1].removed)
+    move(v.plan); assert(service.commit(service.scan(90),v.plan))
+    assert(not world[20] and world[30] and swaps[1].tool and parts[10].prt_w_bolt_6==70)
+end)
+pass("a worn weapon below 60 loses nothing more",function()
+    weapon(.5); object(20,"prt_w_bolt_6",.45,0)
+    local v=sel(20); near(v.after,50); near(v.after_min,50)
+end)
+pass("changed spare or lost multitool rejects the swap, a failed one reports it",function()
+    weapon(); object(20,"prt_w_bolt_6",.45,0); object(30,"leatherman_tool",1,90)
+    local v=sel(20); world[30]=nil
+    assert(not service.commit(service.scan(90),v.plan)); assert(#swaps==0)
+    v=sel(20); world[20].c=.3
+    assert(not service.commit(service.scan(90),v.plan)); assert(#swaps==0)
+    v=sel(20); local old=item_parts.set_parts_con; item_parts.set_parts_con=noop
+    local ok,reason=service.commit(service.scan(90),v.plan)
+    assert(not ok and reason=="error"); near(world[20].c,.3); assert(parts[10].prt_w_bolt_6==20)
+    item_parts.set_parts_con=old
+end)
+pass("panel: a swap is picked by hand, named, and not offered back",function()
+    weapon(); object(20,"prt_w_bolt_6",.45,0)
+    local env=panel_env()
+    local p=setmetatable({active=true,owner={stashId=90},epoch=1,category="weapon",sel={target=10,part="prt_w_bolt_6"},
+        CC={target={}},render=noop,hide_info=noop,cursor={}},{__index=env.TrioServicePanel})
+    env.time_global=function() return 0 end; env.time_continual=function() return 0 end
+    env.get_object_by_id=get_object_by_id
+    p:refresh(true); assert(not p.sel.tool,"never picked automatically")
+    p.sel.tool=20; p:refresh(true)
+    local text=p:summary(p.v)
+    assert(text:find("st_trio_service_swap_part 20%% > 45%%") and text:find("67%% %- 80%%"))
+    assert(text:find("st_trio_service_swap_note") and text:find("st_trio_service_swap_no_multitool"))
+    env.zzzzzzzz_trio_service={confirm=function(_,plan,done) move(plan); done(service.commit(service.scan(90),plan)) end}
+    p:confirm(); assert(not p.receipt and not p.sel.tool and p.sel.part=="prt_w_bolt_6" and #swaps==1)
+    assert(p.v.tools[1].id==20 and p.v.tools[1].cond==.2)
+end)
+local function strip_stub()
+    local calls={}
+    zzzz_arti_jamming_repairs.act_fieldstrip=function(id,part)
+        calls[#calls+1]={id=id,part=part}
+        object(60,part,parts[id][part]/100,0); parts[id][part]=-1
+    end
+    return calls
+end
+pass("a part comes out by GAMMA's field strip, the weapon stays in its box",function()
+    weapon(); world[10].owner=91; local calls=strip_stub()
+    local v=preview({target=10,part="prt_w_bolt_6"})
+    assert(v.parts[2].removable and not v.parts[1].removable,"never the barrel")
+    assert(not service.strip_plan(service.scan(90),10,"prt_w_barrel_1"))
+    local plan=service.strip_plan(service.scan(90),10,"prt_w_bolt_6")
+    assert(service.commit(service.scan(90),plan))
+    assert(#calls==1 and calls[1].part=="prt_w_bolt_6" and world[10].owner==91 and parts[10].prt_w_bolt_6==-1)
+    assert(not service.commit(service.scan(90),plan) and #calls==1 and #debits==0)
+    v=preview({target=10,part="prt_w_bolt_6"})
+    assert(not v.parts[2].removable and v.parts[2].spares==1 and v.tools[1].id==60,"the removed part is a spare now")
+    assert(not service.strip_plan(service.scan(90),10,"prt_w_bolt_6"),"an empty place gives nothing")
+end)
+pass("a changed part or a refused strip reports instead of taking everything",function()
+    weapon(); local calls=strip_stub()
+    local plan=service.strip_plan(service.scan(90),10,"prt_w_bolt_6"); parts[10].prt_w_bolt_6=-1
+    assert(not service.commit(service.scan(90),plan) and #calls==0)
+    weapon(); plan=service.strip_plan(service.scan(90),10,"prt_w_bolt_6")
+    zzzz_arti_jamming_repairs.act_fieldstrip=noop
+    local ok,reason=service.commit(service.scan(90),plan); assert(not ok and reason=="error")
+    zzzz_arti_jamming_repairs.act_fieldstrip=nil
+    assert(not preview({target=10,part="prt_w_bolt_6"}).parts[2].removable,"no field strip, no button")
+end)
+pass("panel: a weapon splits kits and spares, the take button strips one part",function()
+    weapon(); object(11,"cleaning_kit_r5",1,0,5); object(20,"prt_w_bolt_6",.45,0); local calls=strip_stub()
+    local env=panel_env()
+    local filled,p={}
+    p=setmetatable({active=true,owner={stashId=90},epoch=1,category="weapon",sel={target=10,part="prt_w_bolt_6"},
+        CC={target={}},render=noop,hide_info=noop,cursor={}},{__index=env.TrioServicePanel})
+    env.time_global=function() return 0 end; env.time_continual=function() return 0 end
+    env.get_object_by_id=get_object_by_id
+    p:refresh(true)
+    env.zzzzzzzz_trio_service={confirm=function(_,plan,done) done(service.commit(service.scan(90),plan)) end}
+    p:take_part(1); assert(#calls==0,"barrel row has nothing to press")
+    p:take_part(2); assert(#calls==1 and not p.receipt and not p.sel.tool and p.sel.part=="prt_w_bolt_6")
+    assert(p.v.parts[2].spares==2 and not p.v.parts[2].removable)
+    -- A long name is shortened only when it really does not fit its row.
+    local width=0
+    p.measure={SetText=function(_,t) width=#t*6 end,AdjustWidthToText=noop,GetWidth=function() return width end}
+    p.fits={}; env.utils_xml.get_color_con=function() return "" end
+    env.ui_item={get_sec_name=function(sec) return sec=="long" and string.rep("x",90) or "Short bolt name" end}
+    assert(p:part_label({sec="long",cond=.5,spares=1,available=true},false,false):find("x%.%.%.  50%%"))
+    assert(p:part_label({sec="s",cond=.5,spares=0,available=true},false,false)=="Short bolt name  50%")
 end)
 print("Service logic and dialog checks passed; engine/UI/network require separate acceptance")
