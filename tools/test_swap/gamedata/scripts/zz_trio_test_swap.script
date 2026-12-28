@@ -1,5 +1,6 @@
--- Test only, never part of a release: on the first load of a save it hands out
--- two worn weapons, spare parts for them and the tools to check the part swap.
+-- Test only, never part of a release: on the first load of a save it puts a
+-- workbench in front of the actor and hands out two worn weapons, spare parts
+-- for them and the tools to check the part swap.
 local FLAG="trio_swap_test_kit"
 local EVENT="trio_swap_test"
 -- Conditions of the weapon's parts in name order, barrel apart; -1 is an empty place.
@@ -10,17 +11,11 @@ local PLAN={
         spares={{1,92,"actor"},{2,35,"box"}}},
 }
 
-local function nearest_box()
-    local best
-    for _,source in ipairs(trio_nearby_storage.scan(nil).sources) do
-        if not best or source.distance<best.distance then best=source end
-    end
-    return best and level.object_by_id(best.id),best and best.label
-end
-
 local function give(sec,owner,cond)
     return alife_create_item(sec,owner,cond and {cond=cond/100} or nil)
 end
+
+local spares={} -- id of a created spare part -> its planned condition
 
 -- Sets the planned conditions and creates the spares once the weapon is online.
 local function wear(id,sec,box)
@@ -42,23 +37,57 @@ local function wear(id,sec,box)
     item_parts.set_parts_con(id,data)
     for _,spare in ipairs(plan.spares) do
         local part=spare[1]=="barrel" and barrel or names[spare[1]]
-        if part then give(part,spare[3]=="box" and box or db.actor,spare[2]) end
+        if part then
+            local item=give(part,spare[3]=="box" and box or db.actor,spare[2])
+            spares[item.id]=spare[2]
+        end
     end
     return true
 end
 
-local function start()
-    local box,label=nearest_box()
-    give("leatherman_tool",box or db.actor)
+local function set_spares()
+    for id,cond in pairs(spares) do
+        local obj=level.object_by_id(id)
+        if not obj then return false end
+        obj:set_condition(cond/100); spares[id]=nil
+    end
+    return true
+end
+
+-- The bench and its own stash, linked the way Hideout Furniture links them.
+local function place_bench()
+    local look=device().cam_dir
+    local pos=vector():set(db.actor:position()):mad(vector():set(look.x,0,look.z):normalize(),1.5)
+    local bench=alife_create("placeable_workshop",pos,db.actor:level_vertex_id(),db.actor:game_vertex_id())
+    bench.angle=vector():set(0,look:getH(),0)
+    local under=vector():set(pos); under.y=under.y-50
+    local box=alife_create("workshop_stash",under,db.actor:level_vertex_id(),db.actor:game_vertex_id())
+    alife():set_switch_online(box.id,true)
+    alife():set_switch_offline(box.id,false)
+    local state=alife_storage_manager.get_state()
+    state.workshop_stashes=state.workshop_stashes or {}
+    state.workshop_stashes[bench.id]=box.id
+    return box.id
+end
+
+local function supply(box_id)
+    local box=level.object_by_id(box_id)
+    if not box then return false end
+    give("leatherman_tool",box)
     for sec,plan in pairs(PLAN) do
         for _,kit in ipairs(plan.kits) do give(kit,db.actor) end
         local weapon=give(sec,db.actor)
         CreateTimeEvent(EVENT,sec,2,wear,weapon.id,sec,box)
     end
+    CreateTimeEvent(EVENT,"spares",4,set_spares)
+    news_manager.send_tip(db.actor,"Part swap test: the workbench is in front of you. AK-74 and Fort are in the backpack, "
+        .. "spare parts in the backpack and in the workbench stash.",nil,"swiss_knife",15000)
+    return true
+end
+
+local function start()
+    CreateTimeEvent(EVENT,"supply",1,supply,place_bench())
     alife_storage_manager.get_state()[FLAG]=true
-    news_manager.send_tip(db.actor,"Part swap test kit: AK-74 and Fort in the backpack, "
-        .. (box and ("spares and the multitool in the box: " .. tostring(label)) or "no box nearby, everything is in the backpack"),
-        nil,"swiss_knife",15000)
     return true
 end
 
