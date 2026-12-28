@@ -1,0 +1,72 @@
+-- Test only, never part of a release: on the first load of a save it hands out
+-- two worn weapons, spare parts for them and the tools to check the part swap.
+local FLAG="trio_swap_test_kit"
+local EVENT="trio_swap_test"
+-- Conditions of the weapon's parts in name order, barrel apart; -1 is an empty place.
+local PLAN={
+    wpn_ak74={worn={20,45,-1},barrel=35,kits={"cleaning_kit_r5","toolkit_r5"},
+        spares={{1,86,"actor"},{1,41,"box"},{2,78,"box"},{3,65,"box"},{"barrel",90,"box"}}},
+    wpn_fort={worn={-1,70},barrel=60,kits={"cleaning_kit_p","toolkit_p"},
+        spares={{1,92,"actor"},{2,35,"box"}}},
+}
+
+local function nearest_box()
+    local best
+    for _,source in ipairs(trio_nearby_storage.scan(nil).sources) do
+        if not best or source.distance<best.distance then best=source end
+    end
+    return best and level.object_by_id(best.id),best and best.label
+end
+
+local function give(sec,owner,cond)
+    return alife_create_item(sec,owner,cond and {cond=cond/100} or nil)
+end
+
+-- Sets the planned conditions and creates the spares once the weapon is online.
+local function wear(id,sec,box)
+    local obj=level.object_by_id(id)
+    if not obj then return false end
+    obj:set_condition(.83)
+    local data=item_parts.get_parts_con(obj,id,true)
+    if not data then return false end
+    local names,barrel={},nil
+    for part in pairs(data) do
+        if arti_jamming.is_barrel(part) then barrel=part
+        elseif arti_jamming.is_part(part) then names[#names+1]=part end
+    end
+    table.sort(names)
+    local plan=PLAN[sec]
+    for i,part in ipairs(names) do data[part]=plan.worn[i] or 90 end
+    if barrel then data[barrel]=plan.barrel end
+    data[sec]=83
+    item_parts.set_parts_con(id,data)
+    for _,spare in ipairs(plan.spares) do
+        local part=spare[1]=="barrel" and barrel or names[spare[1]]
+        if part then give(part,spare[3]=="box" and box or db.actor,spare[2]) end
+    end
+    return true
+end
+
+local function start()
+    local box,label=nearest_box()
+    give("leatherman_tool",box or db.actor)
+    for sec,plan in pairs(PLAN) do
+        for _,kit in ipairs(plan.kits) do give(kit,db.actor) end
+        local weapon=give(sec,db.actor)
+        CreateTimeEvent(EVENT,sec,2,wear,weapon.id,sec,box)
+    end
+    alife_storage_manager.get_state()[FLAG]=true
+    news_manager.send_tip(db.actor,"Part swap test kit: AK-74 and Fort in the backpack, "
+        .. (box and ("spares and the multitool in the box: " .. tostring(label)) or "no box nearby, everything is in the backpack"),
+        nil,"swiss_knife",15000)
+    return true
+end
+
+local function on_first_update()
+    if alife_storage_manager.get_state()[FLAG] then return end
+    CreateTimeEvent(EVENT,"start",3,start)
+end
+
+function on_game_start()
+    RegisterScriptCallback("actor_on_first_update",on_first_update)
+end
