@@ -1,0 +1,7 @@
+gamedata/scripts/ya_visor_film.script
+gamedata/scripts/zzzz_ya_visor.script
+gamedata/shaders/r3/yav11_glass.h
+gamedata/shaders/r3/yav11_lens.ps
+gamedata/shaders/r3/yav11_scatter.ps
+gamedata/shaders/r3/yav11_surface.ps
+gamedata/yaruncle-version.txt

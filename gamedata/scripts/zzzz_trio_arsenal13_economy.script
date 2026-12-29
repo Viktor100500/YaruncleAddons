@@ -1,0 +1,350 @@
+-- ARSENAL-13, GAMMA 0.9.5.1. Only replace the helmet cell of an exact NPC row.
+-- Death marks, difficulty/progression, MCM rolls, condition and co-op authority
+-- remain in the game's death manager and the active Outfit Drop Chance script.
+local wearers = {
+    ["actors/stalker_bandit/light_bandit"] = "helm_ya_digger",
+    ["actors/stalker_bandit/stalker_bandit_1_resp_vest"] = "helm_ya_sgm",
+    ["actors/stalker_bandit/stalker_bandit_1_resp_vest_2"] = "helm_ya_sgm",
+    ["actors/stalker_bandit/stalker_bandit_1_resp_vest_3"] = "helm_ya_sgm",
+    ["actors/stalker_bandit/stalker_bandit_coat_gp7b"] = "helm_ya_gp7",
+    ["actors/stalker_bandit/stalker_bandit_coat_gp7b_2"] = "helm_ya_gp7",
+    ["actors/stalker_bandit/stalker_bandit_coat_gp7b_3"] = "helm_ya_gp7",
+    ["actors/stalker_bandit/stalker_bandit_coat_gp7b_4"] = "helm_ya_gp7",
+    ["actors/stalker_bandit/stalker_bandit_exolight_gp7b"] = "helm_ya_gp7",
+    ["actors/stalker_bandit/stalker_bandit_light_veteran_1"] = "helm_ya_ch",
+    ["actors/stalker_dolg/stalker_do_gp10"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg1b"] = "helm_ya_digger",
+    ["actors/stalker_dolg/stalker_dolg1c"] = "helm_ya_digger",
+    ["actors/stalker_dolg/stalker_dolg2a _mas2"] = "helm_ya_german",
+    ["actors/stalker_dolg/stalker_dolg4nosorog"] = "helm_ya_fvm",
+    ["actors/stalker_dolg/stalker_dolg_5"] = "helm_ya_digger",
+    ["actors/stalker_dolg/stalker_dolg_9b"] = "helm_ya_fvm",
+    ["actors/stalker_dolg/stalker_dolg_9c"] = "helm_ya_fvm",
+    ["actors/stalker_dolg/stalker_dolg_aztec"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg_berill_2_altyn_1"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg_exo_w_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg_exo_w_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg_exolight_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg_exolight_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg_guardian_1"] = "helm_ya_mira",
+    ["actors/stalker_dolg/stalker_dolg_guardian_2"] = "helm_ya_mira",
+    ["actors/stalker_dolg/stalker_dolg_guardian_3"] = "helm_ya_mira",
+    ["actors/stalker_dolg/stalker_dolg_skat_gp21_altyn_1"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg_skat_gp21_altyn_2"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg_sunrise_mira_1"] = "helm_ya_mira",
+    ["actors/stalker_dolg/stalker_dolg_sunrise_mira_2"] = "helm_ya_mira",
+    ["actors/stalker_dolg/stalker_dolg_veteran_gp21_custom"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolg_voin"] = "helm_ya_gp21",
+    ["actors/stalker_dolg/stalker_dolgexo_4_gp7b"] = "helm_ya_gp7",
+    ["actors/stalker_dolg/stalker_dolgexo_4_gp7b_2"] = "helm_ya_gp7",
+    ["actors/stalker_dolg/stalker_dolgexo_4_gp7b_3"] = "helm_ya_gp7",
+    ["actors/stalker_ecologist/stalker_ecolog_exo_w_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_ecologist/stalker_ecolog_exo_w_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_ecologist/stalker_ecolog_exo_w_gp21_3"] = "helm_ya_gp21",
+    ["actors/stalker_ecologist/stalker_ecolog_exolight_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_ecologist/stalker_ecolog_exolight_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_ecologist/stalker_ecolog_exolight_gp7b"] = "helm_ya_gp7",
+    ["actors/stalker_ecologist/stalker_ecolog_merc_custom_2"] = "helm_ya_gp21",
+    ["actors/stalker_ecologist/stalker_ecolog_vested_crbn_6"] = "helm_ya_mira",
+    ["actors/stalker_ecologist/stalker_ecologist_exo_experiement_1"] = "helm_ya_gp7",
+    ["actors/stalker_ecologist/stalker_ecologist_exo_experiement_2"] = "helm_ya_gp7",
+    ["actors/stalker_freedom/light_free"] = "helm_ya_digger",
+    ["actors/stalker_freedom/stalker_freedom4nosorog"] = "helm_ya_fvm",
+    ["actors/stalker_freedom/stalker_freedom_assaulter_1"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_assaulter_2"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_assaulter_3"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_assaulter_4"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_assaulter_5"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_assaulter_6"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_assaulter_7"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_assaulter_8"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_exo_w_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_freedom/stalker_freedom_exo_w_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_freedom/stalker_freedom_exolight_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_freedom/stalker_freedom_exolight_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_freedom/stalker_freedom_exolight_gp7b_1"] = "helm_ya_gp7",
+    ["actors/stalker_freedom/stalker_freedom_exolight_gp7b_2"] = "helm_ya_gp7",
+    ["actors/stalker_freedom/stalker_freedom_light_assaulter_4"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_light_assaulter_5"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_light_assaulter_6"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_light_assaulter_7"] = "helm_ya_pasgt",
+    ["actors/stalker_freedom/stalker_freedom_veteran_gp21_custom"] = "helm_ya_gp21",
+    ["actors/stalker_greh/stalker_greh_1b_face_with_p_mask"] = "helm_ya_leather",
+    ["actors/stalker_greh/stalker_greh_duty_armour_p_mask"] = "helm_ya_leather",
+    ["actors/stalker_greh/stalker_greh_exolight_gp7b"] = "helm_ya_gp7",
+    ["actors/stalker_greh/stalker_greh_sunrise_sts_3"] = "helm_ya_gp7",
+    ["actors/stalker_isg/light_isg"] = "helm_ya_digger",
+    ["actors/stalker_isg/stalker_isg_1_helm_battle_ppm"] = "helm_ya_tactical",
+    ["actors/stalker_isg/stalker_isg_1_helm_battle_ppm_2"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_1_helm_tactic_18_mask"] = "helm_ya_ris",
+    ["actors/stalker_isg/stalker_isg_1b_17gear"] = "helm_ya_ris",
+    ["actors/stalker_isg/stalker_isg_assaulter_1"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_assaulter_2"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_assaulter_3"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_assaulter_4"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_assaulter_5"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_assaulter_6"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_assaulter_7"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_assaulter_8"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_assaulter_9"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_blackops_nosorog"] = "helm_ya_ch",
+    ["actors/stalker_isg/stalker_isg_exo_w_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_isg/stalker_isg_exolight_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_isg/stalker_isg_exolight_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_isg/stalker_isg_nosorog"] = "helm_ya_fvm",
+    ["actors/stalker_isg/stalker_isg_nosorog_mk2"] = "helm_ya_ch",
+    ["actors/stalker_isg/stalker_isg_nosorog_mk2_2"] = "helm_ya_ch",
+    ["actors/stalker_isg/stalker_isg_scout_light_assaulter_4"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_scout_light_assaulter_5"] = "helm_ya_pasgt",
+    ["actors/stalker_isg/stalker_isg_sts_gp10_1"] = "helm_ya_tactical",
+    ["actors/stalker_isg/stalker_isg_sts_gp10_2"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc4nosorog"] = "helm_ya_fvm",
+    ["actors/stalker_merc/stalker_merc_2_tactic_ppm"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_6"] = "helm_ya_digger",
+    ["actors/stalker_merc/stalker_merc_aztec"] = "helm_ya_gp21",
+    ["actors/stalker_merc/stalker_merc_berill_up_ar_1"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_berill_up_ar_2"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_berill_up_ar_3"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_berill_up_ar_4"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_exo_w_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_merc/stalker_merc_exo_w_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_merc/stalker_merc_exo_w_gp21_3"] = "helm_ya_gp21",
+    ["actors/stalker_merc/stalker_merc_exolight_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_merc/stalker_merc_exolight_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_merc/stalker_merc_exolight_gp7b_1"] = "helm_ya_gp7",
+    ["actors/stalker_merc/stalker_merc_exolight_gp7b_2"] = "helm_ya_gp7",
+    ["actors/stalker_merc/stalker_merc_exolight_gp7b_3"] = "helm_ya_gp7",
+    ["actors/stalker_merc/stalker_merc_skat_gp21_altyn_1"] = "helm_ya_gp21",
+    ["actors/stalker_merc/stalker_merc_special_1"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_special_11"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_special_12"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_special_2"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_special_3"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_special_4"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_special_5"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_special_6"] = "helm_ya_tactical",
+    ["actors/stalker_merc/stalker_merc_veteran_gp21_custom"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/light_mono"] = "helm_ya_digger",
+    ["actors/stalker_monolith/stalker_monolith1_tattered_coat"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith4nosorog"] = "helm_ya_fvm",
+    ["actors/stalker_monolith/stalker_monolith_2_gp21"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith_3_with_fixed_p"] = "helm_ya_leather",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_1"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_10"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_11"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_12"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_13"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_14"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_15"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_2"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_20"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_21"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_22"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_23"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_3"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_4"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_5"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_6"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_7"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_8"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_assaulter_9"] = "helm_ya_pasgt",
+    ["actors/stalker_monolith/stalker_monolith_berill_2_altyn_1"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith_berill_up_ar_1"] = "helm_ya_tactical",
+    ["actors/stalker_monolith/stalker_monolith_berill_up_ar_2"] = "helm_ya_tactical",
+    ["actors/stalker_monolith/stalker_monolith_elite_gp10_1"] = "helm_ya_tactical",
+    ["actors/stalker_monolith/stalker_monolith_elite_gp10_2"] = "helm_ya_tactical",
+    ["actors/stalker_monolith/stalker_monolith_elite_gp10_3"] = "helm_ya_tactical",
+    ["actors/stalker_monolith/stalker_monolith_exo_w_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith_exo_w_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith_exo_w_gp21_3"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith_exolight_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith_exolight_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith_exolight_gp7b_1"] = "helm_ya_gp7",
+    ["actors/stalker_monolith/stalker_monolith_exolight_gp7b_2"] = "helm_ya_gp7",
+    ["actors/stalker_monolith/stalker_monolith_exolight_gp7b_3"] = "helm_ya_gp7",
+    ["actors/stalker_monolith/stalker_monolith_guardian_1"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_10"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_11"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_12"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_13"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_2"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_3"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_4"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_5"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_6"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_7"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_8"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_guardian_9"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_light_veteran_2"] = "helm_ya_ch",
+    ["actors/stalker_monolith/stalker_monolith_nbc_suit_6"] = "helm_ya_mira",
+    ["actors/stalker_monolith/stalker_monolith_preacher"] = "helm_ya_leather",
+    ["actors/stalker_monolith/stalker_monolith_preacher_ghillie"] = "helm_ya_leather",
+    ["actors/stalker_monolith/stalker_monolith_ps5m_tactic_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith_veteran_gp21_custom"] = "helm_ya_gp21",
+    ["actors/stalker_monolith/stalker_monolith_veteran_gp21_custom_2"] = "helm_ya_gp21",
+    ["actors/stalker_nebo/stalker_nebo_exo_nosorog"] = "helm_ya_fvm",
+    ["actors/stalker_nebo/stalker_nebo_exo_w_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_nebo/stalker_nebo_exolight_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_nebo/stalker_nebo_exolight_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_nebo/stalker_nebo_exolight_gp7b_1"] = "helm_ya_gp7",
+    ["actors/stalker_nebo/stalker_nebo_exolight_gp7b_2"] = "helm_ya_gp7",
+    ["actors/stalker_nebo/stalker_nebo_guardian_1"] = "helm_ya_mira",
+    ["actors/stalker_nebo/stalker_nebo_guardian_2"] = "helm_ya_mira",
+    ["actors/stalker_nebo/stalker_nebo_guardian_3"] = "helm_ya_mira",
+    ["actors/stalker_nebo/stalker_nebo_guardian_4"] = "helm_ya_mira",
+    ["actors/stalker_nebo/stalker_nebo_guardian_5"] = "helm_ya_mira",
+    ["actors/stalker_nebo/stalker_nebo_guardian_6"] = "helm_ya_mira",
+    ["actors/stalker_nebo/stalker_nebo_light_veteran_1"] = "helm_ya_ch",
+    ["actors/stalker_nebo/stalker_nebo_light_veteran_2"] = "helm_ya_ch",
+    ["actors/stalker_nebo/stalker_nebo_light_veteran_3"] = "helm_ya_ch",
+    ["actors/stalker_nebo/stalker_nebo_sunrise_mira_1"] = "helm_ya_mira",
+    ["actors/stalker_nebo/stalker_nebo_sunrise_mira_2"] = "helm_ya_mira",
+    ["actors/stalker_nebo/stalker_nebo_veteran_gp21_custom"] = "helm_ya_gp21",
+    ["actors/stalker_neutral/light_neutral"] = "helm_ya_digger",
+    ["actors/stalker_neutral/metro_neitral_shlem"] = "helm_ya_digger",
+    ["actors/stalker_neutral/stalker_neutral2a_gp10"] = "helm_ya_gp21",
+    ["actors/stalker_neutral/stalker_neutral2bmask_goggles"] = "helm_ya_gp21",
+    ["actors/stalker_neutral/stalker_neutral_12"] = "helm_ya_digger",
+    ["actors/stalker_neutral/stalker_neutral_18"] = "helm_ya_ris",
+    ["actors/stalker_neutral/stalker_neutral_exo_w_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_neutral/stalker_neutral_exo_w_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_neutral/stalker_neutral_exo_w_gp21_3"] = "helm_ya_gp21",
+    ["actors/stalker_neutral/stalker_neutral_exo_w_gp21_4"] = "helm_ya_gp21",
+    ["actors/stalker_neutral/stalker_neutral_exolight_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_neutral/stalker_neutral_exolight_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_neutral/stalker_neutral_exolight_gp7b_1"] = "helm_ya_gp7",
+    ["actors/stalker_neutral/stalker_neutral_exolight_gp7b_2"] = "helm_ya_gp7",
+    ["actors/stalker_neutral/stalker_neutral_sunrise_mira_1"] = "helm_ya_mira",
+    ["actors/stalker_neutral/stalker_neutral_sunrise_mira_2"] = "helm_ya_mira",
+    ["actors/stalker_neutral/stalker_neutral_sunrise_mira_3"] = "helm_ya_mira",
+    ["actors/stalker_neutral/stalker_neutral_sunrise_protected_1"] = "helm_ya_mira",
+    ["actors/stalker_neutral/stalker_neutral_sunrise_protected_2"] = "helm_ya_mira",
+    ["actors/stalker_neutral/stalker_neutral_sunrise_protected_3"] = "helm_ya_mira",
+    ["actors/stalker_neutral/stalker_neutral_sunrise_protected_4"] = "helm_ya_mira",
+    ["actors/stalker_neutral/stalker_neutral_sunrise_protected_5"] = "helm_ya_mira",
+    ["actors/stalker_neutral/stalker_neutral_sunrise_protected_6"] = "helm_ya_mira",
+    ["actors/stalker_neutral/stalker_neutral_veteran_gp21_custom"] = "helm_ya_gp21",
+    ["actors/stalker_renegade/stalker_dynamic_renegade_lc_9"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_1b_coated_w_resp"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_5_1"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_5_1_goggles"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_eco_style_2"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_exolight_gp7b"] = "helm_ya_gp7",
+    ["actors/stalker_renegade/stalker_renegade_ps5_8"] = "helm_ya_gp7",
+    ["actors/stalker_renegade/stalker_renegade_sun_hood_2"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_sun_hood_3"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_sunrise_mira_1"] = "helm_ya_mira",
+    ["actors/stalker_renegade/stalker_renegade_sunrise_mira_2"] = "helm_ya_mira",
+    ["actors/stalker_renegade/stalker_renegade_sunrise_tac_1"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_sunrise_tac_2"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_veteran"] = "helm_ya_sgm",
+    ["actors/stalker_renegade/stalker_renegade_veteran_2"] = "helm_ya_sgm",
+    ["actors/stalker_soldier/light_gp7b"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/light_voen"] = "helm_ya_digger",
+    ["actors/stalker_soldier/light_voen_custom"] = "helm_ya_gp21",
+    ["actors/stalker_soldier/stalker_soldier4nosorog"] = "helm_ya_fvm",
+    ["actors/stalker_soldier/stalker_soldier_2_altyn_3"] = "helm_ya_gp21",
+    ["actors/stalker_soldier/stalker_soldier_2_altyn_4"] = "helm_ya_gp21",
+    ["actors/stalker_soldier/stalker_soldier_exo_w_gp21_1"] = "helm_ya_gp21",
+    ["actors/stalker_soldier/stalker_soldier_exo_w_gp21_2"] = "helm_ya_gp21",
+    ["actors/stalker_soldier/stalker_soldier_exolight_gp7b"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/stalker_soldier_pilot_1"] = "helm_ya_pilot",
+    ["actors/stalker_soldier/stalker_soldier_pilot_2"] = "helm_ya_pilot",
+    ["actors/stalker_soldier/stalker_soldier_pilot_3"] = "helm_ya_pilot",
+    ["actors/stalker_soldier/stalker_soldier_skat9_mira_1"] = "helm_ya_mira",
+    ["actors/stalker_soldier/stalker_soldier_skat9_mira_altyn_1"] = "helm_ya_mira",
+    ["actors/stalker_soldier/stalker_soldier_skat9_mira_altyn_2"] = "helm_ya_mira",
+    ["actors/stalker_soldier/stalker_soldier_skat_gp21_altyn_1"] = "helm_ya_gp21",
+    ["actors/stalker_soldier/stalker_soldier_skat_gp21_altyn_2"] = "helm_ya_gp21",
+    ["actors/stalker_soldier/stalker_soldier_ssu_berill_5"] = "helm_ya_gp21",
+    ["actors/stalker_soldier/stalker_soldier_sunrise_custom_7"] = "helm_ya_mira",
+    ["actors/stalker_soldier/stalker_soldier_sunrise_custom_8"] = "helm_ya_mira",
+    ["actors/stalker_soldier/stalker_soldier_vested_crbn_4"] = "helm_ya_gp21",
+    ["actors/stalker_soldier/stalker_special_berill_1"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/stalker_special_berill_2"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/stalker_special_berill_3"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/stalker_special_berill_4"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/stalker_special_berill_5"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/stalker_special_berill_6"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/stalker_special_berill_7"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/stalker_special_berill_8"] = "helm_ya_gp7",
+    ["actors/stalker_soldier/stalker_special_berill_9"] = "helm_ya_gp7",
+}
+local offers = {
+    helm_ya_ch = {["trade_mercenary.ltx"]=true, ["trade_duty.ltx"]=true},
+    helm_ya_digger = {["trade_ecolog_sakharov.ltx"]=true, ["trade_stalker_sidorovich.ltx"]=true},
+    helm_ya_fvm = {["trade_duty.ltx"]=true, ["trade_military.ltx"]=true},
+    helm_ya_german = {["trade_duty.ltx"]=true, ["trade_stalker_flea_market.ltx"]=true},
+    helm_ya_gp21 = {["trade_csky_spore.ltx"]=true, ["trade_ecolog_hermann.ltx"]=true},
+    helm_ya_gp7 = {["trade_duty.ltx"]=true, ["trade_ecolog_sakharov.ltx"]=true},
+    helm_ya_leather = {["trade_bandit.ltx"]=true, ["trade_stalker_flea_market.ltx"]=true},
+    helm_ya_mira = {["trade_ecolog_sakharov.ltx"]=true, ["trade_military.ltx"]=true},
+    helm_ya_pasgt = {["trade_freedom.ltx"]=true, ["trade_mercenary.ltx"]=true},
+    helm_ya_pilot = {["trade_military.ltx"]=true, ["trade_stalker_owl.ltx"]=true},
+    helm_ya_ris = {["trade_freedom.ltx"]=true, ["trade_stalker_owl.ltx"]=true},
+    helm_ya_sgm = {["trade_stalker_sidorovich.ltx"]=true, ["trade_csky_spore.ltx"]=true},
+    helm_ya_tactical = {["trade_mercenary.ltx"]=true, ["trade_freedom.ltx"]=true},
+}
+local german = "actors/stalker_dolg/stalker_dolg2a _mas2"
+local installed = false
+
+local function install_wearers()
+    local stock = death_manager.get_outfit_by_npc_visual
+    death_manager.get_outfit_by_npc_visual = function(visual, clean)
+        if clean or type(visual) ~= "string" then
+            return stock(visual, clean)
+        end
+        -- Preserve embedded spaces. A bare filename or a different actor folder
+        -- does not establish which mesh this character is wearing.
+        local path = visual:lower():gsub("\\", "/"):gsub("%.ogf$", "")
+        local helmet = wearers[path]
+        if not helmet then return stock(visual, clean) end
+
+        local base = stock((path:gsub("/", "\\")), clean)
+        local result = {}
+        if base then
+            for key, value in pairs(base) do result[key] = value end
+        end
+        if path == german and not result[1] then
+            -- New model of the same Duty regular, retaining his old outfit.
+            local uniform = stock("actors\\stalker_dolg\\stalker_dolg_2_mas2", false)
+            result[1] = uniform and uniform[1]
+        end
+        result[2] = helmet
+        return result
+    end
+    -- Same extra 50% elite-equipment gate as helm_spartan. No extra spawn.
+    death_manager.rare_armors.helm_ya_fvm = true
+end
+
+local function install_sales()
+    -- CXV hides ALL weapons and armour on the NPC side, even explicit stock.
+    -- Use its normal pre-CXV trade validator for items actually listed by this
+    -- vendor. Leave player resale, prices, quests and unrelated items alone.
+    local cxv = zzz_cxv_wpn_armor_selling
+    if not (cxv and cxv.process_trade_status and cxv.TradeStatus) then return end
+    local previous = cxv.process_trade_status
+    cxv.process_trade_status = function(obj, profile)
+        if obj and profile and profile.mode == 2 and profile.list == "trade_generic_sell" and profile.cfg then
+            local section = obj:section()
+            local authorized = offers[section]
+            if authorized then
+                local vendor = profile.cfg:lower():gsub("\\", "/"):match("([^/]+)$")
+                if authorized[vendor] then
+                    local cfg = trade_manager.get_trade_cfg(profile.cfg)
+                    if cfg and cfg:line_exist(profile.list, section) and cfg:r_string_ex(profile.list, section) then
+                        return cxv.TradeStatus(obj, profile)
+                    end
+                end
+            end
+        end
+        return previous(obj, profile)
+    end
+end
+
+function on_game_start()
+    if installed then return end
+    installed = true
+    install_wearers()
+    install_sales()
+end

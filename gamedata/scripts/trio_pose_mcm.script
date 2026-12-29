@@ -1,3 +1,44 @@
+-- Use the pending list value. Do not apply an option or change the actor here.
+local function add_portraits(rows)
+    local opt = trio_head.get_option()
+    local valid = {}
+    for _, item in ipairs(opt.content) do valid[item[1]] = true end
+    local selected, pic
+    local function paint(value)
+        selected = valid[value] and value or "auto"
+        if not pic then return end
+        local h = 158
+        local w = 2 * h * device().height / (0.75 * device().width)
+        pic:InitTexture("ui\\trio_faces\\" .. selected)
+        pic:SetStretchTexture(true)
+        pic:SetWndSize(vector2():set(w,h))
+        pic:SetWndPos(vector2():set((563-w)/2,0))
+    end
+    -- Rebuilding a page invalidates its old controls. CurrentID is not yet
+    -- reliable during registration. Read the pending value without storing
+    -- a GUI object or touching a stale caption on a different page.
+    rows[1].ui_hook_functor = {function() pic = nil end}
+    opt.ui_hook_functor = {function(_, handlers, v)
+        pic = nil
+        local ok, value = pcall(function()
+            return ui_mcm.UI_MCM.GetCurrentValue({_Cap={}}, "trio_pose", "face", v)
+        end)
+        selected = ok and value or ui_mcm.get("trio_pose/face") or "auto"
+    end}
+    opt.on_selection_functor = {function(path, key, value)
+        if path == "trio_pose" and key == "face" then paint(value) end
+    end}
+    table.insert(rows, 5, opt)
+    table.insert(rows, 6, {
+        id="face_preview", type="slide", link="ui\\trio_faces\\auto",
+        borderless=true, spacing=4, size={316,158},
+        ui_hook_functor={function(_, handlers)
+            pic = handlers.pic
+            paint(selected)
+        end}
+    })
+end
+
 -- YaruncleAddons: one visible page for voice and sitting controls.
 -- Keep this root for trio_pose/keybind and native MCM key conflict handling.
 function on_mcm_load()
@@ -16,7 +57,7 @@ function on_mcm_load()
     }
     if trio_head and trio_head.available() and (not trio_head.faces_available or trio_head.faces_available()) then
         table.insert(page.gr, 4, { id = "face_desc", type = "desc", text = "ui_mcm_trio_pose_face_desc" })
-        table.insert(page.gr, 5, trio_head.get_option())
+        add_portraits(page.gr)
     end
     return page
 end

@@ -1,0 +1,215 @@
+// First-person glass optics. The engine draws its crack texture, mask and UI separately.
+#include "common.h"
+#include "yav11_glass.h"
+#include "bus_hud_mask.h"
+Texture2D bus_yav11_relief;
+Texture2D bus_yav11_light;
+float yaLuma(float3 c) { return dot(c,float3(.23,.68,.09)); }
+float3 yaScatter(float2 uv,float level)
+{
+    return bus_yav11_light.SampleLevel(smp_rtlinear,clamp(uv,.002,.998),level).rgb;
+}
+
+// A separate windfall, in projected camera space. The thin stem has a changing
+// foreshortening and three flexing joints. A split leaf rolls on its petiole.
+// The object never persists on the pane and uses no textures.
+float2 bark(float2 p,float2 a,float2 b,float width,float blur)
+{
+    float2 v=b-a;
+    float u=saturate(dot(p-a,v)/dot(v,v));
+    float2 offset=p-a-u*v;
+    float d=length(offset);
+    float thick=width*(1.-.41*u);
+    float rib=saturate(.5-offset.y/(thick*2.));
+    return float2(1.-smoothstep(-blur,blur,d-thick),.5+.46*rib);
+}
+float2 blade(float2 p,float2 a,float2 b,float twist,float blur)
+{
+    float2 v=b-a;
+    float len=length(v);
+    float2 q=yaRotate(p-a,v/len)/len;
+    float u=saturate(q.x);
+    float curve=u*(1.-u);
+    float h=q.y-.43*curve*twist;
+    float mid=abs(h);
+    float hull=curve*(.31+.46*abs(twist))*(1.+.44*(.5-u));
+    hull*=.95+.052*sin(62.*u)+.038*sin(121.*u);
+    hull*=1.-.29*smoothstep(.72,1.,sin(16.*u+twist)) * step(.0,h);
+    float dist=max(mid-hull,abs(q.x-.5)-.5);
+    float alpha=1.-smoothstep(-blur,blur,dist*len);
+    float fold=smoothstep(-.03,.03,h*twist);
+    float vein=1.-smoothstep(.0,.024,mid);
+    float detail=smoothstep(.68,1.,cos((u-mid*1.2)*37.))*.13;
+    return float2(alpha,.39+.32*fold+.38*vein+detail+(.26-.24*abs(twist)));
+}
+float3 windfall(float3 rgb,float2 p,float t,float seed,float travel,float wet,float power,float sky)
+{
+    float eventID=floor(t/8.85+seed);
+    float3 r=yaSeeds(float2(eventID+3.8,13.87+seed));
+    float burst=frac(t/8.85+seed)*8.85;
+    float when=burst-2.37-.42*(r.z-.5);
+    // Pairs of intervening gusts carry only light fragments.
+    [branch] if (abs(when)>.85 || frac(eventID*.375)>.41) return rgb;
+    float arrive=min(when,0.);
+    float after=max(when,0.);
+    float depth=1.+4.16*(-arrive)+2.02*after;
+    float scale=(.171+.062*r.x)/depth;
+    float yaw=2.35*r.z+3.9*when+2.35*after;
+    float2 centre=float2(travel*((r.y-.53)*.53+1.19*arrive+.76*after),
+        -.19+.23*(r.z-.5)+.18*arrive+.23*after+1.86*after*after);
+    float2 d=p-centre;
+    [branch] if (dot(d,d)>scale*scale*1.82) return rgb;
+    float2 q=yaRotate(d,float2(cos(yaw),sin(yaw)))/scale;
+    q.y/=.72+.22*cos(yaw*1.42);
+    q.x*=travel;
+    float flex=.065*sin(when*15.)+.043*sin(yaw*3.);
+    float2 A=float2(-.94,.068),B=float2(-.31,-.076),C=float2(.14,.012+flex);
+    float2 D=float2(.51,-.048+flex),E=float2(.87,.012+flex*1.81);
+    float2 F=float2(.085,-.45+flex*.77),H=float2(.56,.33+flex*1.41);
+    float blur=.008+.0022/scale+.019*abs(when);
+    float2 bark1=bark(q,A,B,.033,blur);
+    float2 bark2=bark(q,B,C,.026,blur);
+    float strength=max(bark1.x,bark2.x);
+    strength=max(strength,max(bark(q,C,D,.021,blur).x,bark(q,D,E,.012,blur).x));
+    strength=max(strength,max(bark(q,B,F,.016,blur).x,bark(q,C,H,.014,blur).x));
+    strength=max(strength,bark(q,D,D+float2(.068,-.21),.012,blur).x);
+    float2 leaf0=blade(q,F,F+float2(.34+flex,-.35+flex),sin(8.*when+r.z*7.),blur);
+    float2 leaf1=blade(q,H,H+float2(.44,.21+flex*1.7),cos(9.*when+r.z*6.),blur);
+    float2 leaf2=blade(q,E,E+float2(.376,-.095+flex),sin(10.*when+r.z*11.),blur);
+    float2 leaf3=blade(q,B,B+float2(-.28,.35+flex),cos(12.*when+r.z*9.),blur);
+    float3 wood=float3(.143,.12,.088)*(.51+.53*bark1.y)*(.11+sky);
+    float3 olive=lerp(float3(.245,.194,.061),float3(.134,.168,.074),r.x)*(.09+sky);
+    float3 shade=wood;
+    shade=lerp(shade,olive*leaf0.y,leaf0.x);
+    shade=lerp(shade,olive*leaf1.y*1.41,leaf1.x);
+    shade=lerp(shade,olive*leaf2.y*.79,leaf2.x);
+    shade=lerp(shade,olive.bgr*float3(1.88,.91,.52)*leaf3.y,leaf3.x);
+    float alpha=max(strength,max(max(leaf0.x,leaf1.x),max(leaf2.x,leaf3.x)));
+    alpha*=power*(1.-smoothstep(.41,.74,abs(when)))*(.89-.62*wet);
+    return lerp(rgb,shade,alpha);
+}
+
+// Tumble a handful of small wind-borne leaves across the forward field.
+// A tapered silhouette, separate stem, folded side and finite shutter.
+float3 airborne(float3 rgb,float2 p,float wet,float t,float seed,float sky)
+{
+    float power=smoothstep(.74,.97,bus_yav11_air.x)*smoothstep(.65,.95,bus_yav11_air.y)
+        *abs(bus_yav11_opt.w)*smoothstep(1.8,2.95,bus_yav11_drag.x)*(1.-smoothstep(0.,.22,bus_yav11_hand.w));
+    [branch] if(power<.005) return rgb;
+    float span=bus_yav11_opt.z;
+    float side=bus_yav11_opt.w;
+    float cycle=t/8.85+seed;
+    float burst=frac(cycle)*8.85;
+    float wave=1.-smoothstep(.63,1.69,abs(burst-2.3));
+    [branch] if(wave<=0.) return rgb;
+    float travel=side<0.? -1.:1.;
+    [unroll] for(int k=0;k<7;++k)
+    {
+        float3 a=yaSeeds(float2((float)k+1.17,floor(cycle)+17.03));
+        float age=(burst-.83-a.x*1.35)*(.60+.48*a.y);
+        float2 c=float2((age-.5)*(span+.25)*travel,
+            (a.z-.5)*.79+.135*(age-.45)+.057*sin(age*7.1+a.y*67.3));
+        float2 d=p-c;
+        float size=(.011+.031*a.y)*(.93+.13*age);
+        [branch] if(abs(d.x)<size*1.65 && abs(d.y)<size*1.65)
+        {
+            float ang=a.z*29.+(3.+4.*a.x)*age;
+            float2 axis=float2(cos(ang),sin(ang));
+            float2 r=yaRotate(d,axis)/size;
+            float twist=cos(ang*1.6);
+            r.y+=.16*(1.-r.x*r.x);
+            float hull=(.105+.31*abs(twist))*max(0.,1.-r.x*r.x)*(1.-.20*r.x);
+            float body=(1.-smoothstep(-.16,.145,abs(r.y)-hull))*(1.-smoothstep(.82,1.08,abs(r.x)));
+            float stalk=(1.-smoothstep(.014,.102,abs(r.y)))*smoothstep(.53,.89,r.x)*(1.-smoothstep(1.12,1.55,r.x));
+            float shade=.63+.22*twist+.32*smoothstep(-.075,.076,r.y);
+            float ridge=1.-smoothstep(0.,.053,abs(r.y));
+            float back=pow(saturate(1.-abs(twist)),2.);
+            float3 colour=lerp(float3(.185,.102,.031),float3(.23,.255,.079),a.x)*(.126+sky)*(shade+.19*ridge+.46*back);
+            float alpha=max(body,stalk)*power*wave*(.94-.48*wet);
+            rgb=lerp(rgb,colour,alpha);
+        }
+    }
+    return windfall(rgb,p,t,seed,travel,wet,power,sky);
+}
+
+float4 main(p_screen I) : SV_Target
+{
+    float2 uv=I.tc0;
+    float2 stepUV=bus_yav11_opt.xy;
+    float2 project=float2(1./max(.5,bus_yav11_opt.z),1.);
+    float2 p=(uv-.5)/project;
+    float4 source=s_image.SampleLevel(smp_rtlinear,uv,0);
+    float4 f=bus_yav11_relief.SampleLevel(smp_rtlinear,uv,0);
+    float wet=bus_yav11_load.x;
+    float mist=f.y;
+    float dirt=f.z;
+    float bead=f.w;
+    float2 slope=0.;
+    [branch] if (bus_yav11_load.y+wet+bus_yav11_hand.z>.00025)
+    {
+        float2 u=float2(stepUV.x,0.);
+        float2 v=float2(0.,stepUV.y);
+        slope.x=bus_yav11_relief.SampleLevel(smp_rtlinear,uv+u,0).x-bus_yav11_relief.SampleLevel(smp_rtlinear,uv-u,0).x;
+        slope.y=bus_yav11_relief.SampleLevel(smp_rtlinear,uv+v,0).x-bus_yav11_relief.SampleLevel(smp_rtlinear,uv-v,0).x;
+        slope*=.5/max(.0001,stepUV.y);
+    }
+    float2 bend=slope*rsqrt(1.+dot(slope,slope));
+    float steep=length(bend);
+    float body=saturate(bead+.22*steep);
+    float sheet=smoothstep(.68,.999,wet);
+    
+    float2 ray=(.021+.015*wet+.120*sheet)*project*bend;
+    // Reflect an off-screen lookup back into the scene, avoiding long border smears.
+    float2 refr=1.-abs(1.-abs(uv+ray));
+    // A wiping glove is touching the outer surface. Light still glints on
+    // the film in front of it but it cannot refract a far-away tree across it.
+    float palm=0.;
+    [branch] if(bus_yav11_hand.y>1.5 && hud_mask_live())
+    {
+        uint nx,ny;
+        s_image.GetDimensions(nx,ny);
+        uint2 dim=uint2(nx,ny);
+        palm=(bus_mask_bits(int2(uv*dim)) & (BUS_HUD_ACTOR|BUS_HUD_PROP)) ? 1. : 0.;
+        bool nearHand=(bus_mask_bits(int2(refr*dim)) & (BUS_HUD_ACTOR|BUS_HUD_PROP))!=0;
+        if(nearHand || palm>0.) refr=uv;
+    }
+    float3 crisp=s_image.SampleLevel(smp_rtlinear,refr,0).rgb;
+    float3 broad=yaScatter(uv,4.75);
+    float3 ceiling=yaScatter(float2(.47+uv.x*.41,.13),5.4);
+    float bright=yaLuma(broad);
+    float sky=yaLuma(ceiling);
+    float torch=bus_yav11_air.w;
+    float beam=exp2(-dot(p,p)*10.)*torch;
+    float fresnel=smoothstep(.23,.87,steep);
+    float footprint=.22+1.67*steep+1.24*mist+sheet*(1.33+.81*bead);
+    float3 caustic=yaScatter(refr,footprint);
+    float3 through=lerp(crisp,caustic,saturate(.11+.38*fresnel+.69*sheet+.16*mist));
+    // Rounded caps refract a tiny, inverted patch of their surroundings.
+    float3 reflected=yaScatter(uv-bend*project*.18,2.5);
+    float3 upper=lerp(ceiling,reflected,.41);
+    float lit=saturate(1.54*bright+.75*sky+.34*beam);
+    float key=saturate(dot(bend,float2(-.43,-.903)));
+    float kick=saturate(dot(bend,float2(.21,.978)));
+    float spec=pow(key,5.)*.93+pow(kick,8.)*.36;
+    float cap=smoothstep(.23,.73,steep);
+    float3 gleam=(upper*.58+float3(.21,.25,.26)*lit+beam*float3(.21,.193,.156))*(spec+.055*cap);
+    through*=1.-(.19+.15*kick)*cap;
+    through+=min(.36,gleam)+min(.15,reflected*.096)*fresnel;
+    float3 result=lerp(source.rgb,through,body);
+    // Scattered light is scene-coloured. A bright sky cannot make a white
+    // alpha veil or a uniform halo in the centre of a dark room.
+    float3 diffusion=yaScatter(lerp(uv,refr,body),1.36+3.10*mist+.67*sheet);
+    float3 fogColour=diffusion*.88+(broad*.74+ceiling*.26)*float3(.148,.165,.177);
+    float veil=saturate(mist*(1.09-.36*body));
+    result=lerp(result,fogColour,veil);
+    // Mineral specks, not an opaque pigment wash. Grazing light and
+    // condensation are cooler than the very small, dark organic grains.
+    float3 gritLight=(.027+bright*.19+sky*.12)*float3(.74,.76,.70);
+    float3 grainTint=lerp(result*.26,gritLight,.78);
+    result=lerp(result,grainTint,saturate(dirt*.94));
+    result+=saturate(-dirt)*min(.36,upper*.61+lit*.17);
+    result+=mist*beam*float3(.038,.033,.026);
+    result=airborne(result,p,wet,bus_yav11_time.z,bus_yav11_time.w,sky);
+    result=lerp(result,source.rgb+min(.066,gleam)*.47,.94*palm);
+    return float4(max(0.,result),source.a);
+}

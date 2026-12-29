@@ -1,17 +1,28 @@
-# YaruncleAddons 0.3.4
+# YaruncleAddons 0.3.6
 
-**[Скачать полный мод 0.3.4](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.4/YaruncleAddons-0.3.4.zip)** · [Патч 0.3.3 → 0.3.4](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.4/YaruncleAddons-Patch-0.3.3-to-0.3.4.zip) · [Ченчлог с 0.3.1](docs/changes/0.3.4.md)
+**[Полная версия 0.3.6](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-0.3.6.7z)** · [Патч с 0.3.3](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-Patch-0.3.3-to-0.3.6.7z) · [Патч с 0.3.5](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-Patch-0.3.5-to-0.3.6.zip)
 
-Поддерживается только **GAMMA 0.9.5.1**. Для кооператива у всех игроков должны быть **xrRazom 1.6** и **YaruncleAddons 0.3.4**.
+[Ченчлог и обновление до 0.3.6](docs/changes/0.3.6.md) · [0.3.5](docs/changes/0.3.5.md) · [0.3.4](docs/changes/0.3.4.md)
+
+Поддерживается только **GAMMA 0.9.5.1**. Для кооператива у всех игроков должны быть **xrRazom 1.6** и **YaruncleAddons 0.3.6**.
+
+## Визор
+
+На закрытой маске со стеклом нажмите **T** для протирки. Если вы меняли назначение, используется прежняя клавиша `cam_zoom_in`. Включите отображение маски и капли дождя. Нужны DX11 и Shader Bus 8 с поддержкой целевых текстур. Визор проверялся на SSS 24, Atmospherics 2.69 и FDDA Redone 447.
 
 ## Установка и обновление
 
-Если установлена **0.3.3**, можно поставить только патч через **Ctrl + M** под прежним именем и выбрать **«Объединить»**. Отключите отдельные Client Loot Fix, YA Compatibility xrRazom 1.6 и N.D.A., если они были установлены. Для 0.3.1 и 0.3.2 скачайте полный мод.
+- Закройте игру. В MO2 нажмите **Ctrl + M** и выберите один архив.
+- С **0.3.3** установите **YaruncleAddons-Patch-0.3.3-to-0.3.6.7z** под именем прежнего мода и выберите **«Объединить»**. Все изменения 0.3.4 и 0.3.5 уже внутри.
+- С **0.3.5** установите **YaruncleAddons-Patch-0.3.5-to-0.3.6.zip** тем же способом через **«Объединить»**.
+- Для остальных версий и чистой установки используйте **YaruncleAddons-0.3.6.7z**. При обновлении выберите **«Заменить»**. Дополнительно ставить патчи не нужно.
+- Отключите отдельный тестовый мод **Visor11**, если ставили его. Оставьте включённой одну версию YaruncleAddons.
+- В левой панели MO2 сверху вниз должны идти **xrRazom Co-op**, **YaruncleAddons**, **Anomaly Optimization**. Для кооператива всем игрокам нужны **GAMMA 0.9.5.1**, **xrRazom 1.6** и **YaruncleAddons 0.3.6**.
 
-**📦 Полная версия 0.3.4**
+**📦 Полная версия 0.3.6**
 
 1. Закройте игру. Обновите GAMMA до **0.9.5.1**. Если у вас ещё нет [Anomaly Optimization 1.1.0](https://github.com/Viktor100500/Anomaly-Optimization/releases/download/v1.1.0/Anomaly-Optimization-1.1.0.zip), установите её отдельно.
-2. Скачайте **YaruncleAddons-0.3.4.zip** из вложений к выпуску и откройте через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
+2. Откройте **YaruncleAddons-0.3.6.7z** через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
 3. Установите мод. При обновлении выберите имя прежнего мода и нажмите **«Заменить»**.
 4. Оставьте включённой одну версию YaruncleAddons. **Отключите отдельные Client Loot Fix, N.D.A., YA Compatibility xrRazom 1.6, YaruncleAddonsRazborkaExp, YaruncleHelmets, Bandana, FieldAid AutoInjector и YAR Field Kit, если ставили их раньше.** Отключите и старые тестовые сборки рук YAR 0.6, HandStudy Samples, Coffee, Coffee-Campfire и Smoking r1.
 5. Штатные **FDDA**, **FDDA Enhanced Animations**, **FDDA Redone**, **Coffee in the Zone**, **Better Cigarettes Animations** и **Items Model Drop After Usage** оставьте включёнными.
@@ -29,7 +40,7 @@
 
 ## Чучела мутантов на семи картах
 
-[Скачайте локальный сборщик](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.4/YaruncleAddons-Trophies-0.3.4.html) и откройте его в Chrome или Edge. Выберите папку `GAMMA/mods/442- Expanded & Fixed Maps - HailTheMonolith/gamedata/levels` и файл `Anomaly/db/textures/textures_actors.db0`. Сборщик проверит совместимость и создаст отдельный ZIP из ваших файлов без отправки в сеть. Установите этот архив в MO2 отдельным модом ниже 442. Если у вас другой набор карт, не включайте это дополнение. После обновления карт отключите его до повторной проверки.
+В полную версию входят изменённые файлы семи карт из **442- Expanded & Fixed Maps - HailTheMonolith** для GAMMA 0.9.5.1 и текстуры чучел из Anomaly. Сохраните мод 442 включённым. YaruncleAddons должен стоять ниже него. Отдельно собирать или устанавливать исправление не нужно. Другие версии этих карт могут быть несовместимы.
 
 ## Управление
 
@@ -55,12 +66,10 @@
 
 При обновлении сохраняются прежние значения `trio_voice/voice` и `trio_pose/keybind` в `axr_options.ltx`. Переносить их вручную не нужно.
 
-## Сборка версии 0.3.4 из исходников
+## Проверка архивов 0.3.6
 
-Ветка `release/0.3.4`. Понадобятся Git, Python 3.11+, чистая рабочая копия и пустой каталог вывода `dist/0.3.4`. Скрипты и конфиги хранятся в Git. Модели, анимации и текстуры берутся из полного архива 0.3.3 или 0.3.4 и сверяются по [контрольным суммам](tools/assets-032.sha256). Для установки в MO2 нужен собранный ZIP из вложений к выпуску.
+Поместите три архива в `dist/0.3.6`. Понадобятся Python 3.11+ и 7zz в PATH. Для проверки обоих обновлений передайте оригинальные полные архивы 0.3.3 и 0.3.5.
 
 ```sh
-python3 tools/package_034.py /path/to/YaruncleAddons-0.3.4.zip
+python3 tools/verify_036.py /path/to/YaruncleAddons-0.3.3.zip /path/to/YaruncleAddons-0.3.5.7z
 ```
-
-Для сборки обоих архивов используйте оригинальную полную версию 0.3.3 и добавьте флаг `--patch`. [Сборщик чучел](tools/YaruncleAddons-Trophies-0.3.4.html) работает отдельно на локальных ресурсах GAMMA.

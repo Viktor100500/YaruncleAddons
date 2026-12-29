@@ -1,0 +1,33 @@
+-- The workshop reads a separate list of armour tiers. Without this entry
+-- each unknown helmet falls back to tool tiers 1, 2, 3 regardless of repair type.
+local equipment = {
+    helm_ya_gp7="outfit_light",
+    helm_ya_gp21="outfit_medium",
+    helm_ya_mira="outfit_heavy",
+    helm_ya_fvm="outfit_exo",
+    helm_ya_ch="outfit_heavy",
+    helm_ya_tactical="outfit_heavy",
+    helm_ya_pasgt="outfit_light",
+    helm_ya_pilot="outfit_medium",
+    helm_ya_german="outfit_light",
+    helm_ya_ris="outfit_medium",
+    helm_ya_digger="outfit_medium",
+    helm_ya_leather="outfit_light",
+    helm_ya_sgm="outfit_novice",
+}
+
+function on_game_start()
+    local grades = aaaa_streamlined_mp and aaaa_streamlined_mp.helmet_repairs
+    local registered = 0
+    if type(grades)=="table" then
+        for section,tier in pairs(equipment) do
+            grades[section]=tier
+            registered=registered+1
+        end
+    end
+    -- A half mask leaves the NVG mount free just like helm_resp.
+    local fdda = liz_fdda_redone_headgear_animations
+    local keep = fdda and fdda.headgear_nvg_blacklist
+    if type(keep)=="table" then keep.helm_ya_sgm=true end
+    printf("[YA13 ITEMS] workshop=%s/13 fdda=%s", tostring(registered), tostring(type(keep)=="table"))
+end

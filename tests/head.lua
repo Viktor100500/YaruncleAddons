@@ -236,7 +236,7 @@ check(cloak.visual=="trio_head\\a__suit" and cloak:shown()=="0,1","native to int
 cloak.slots[7]=item("cloak");M.update()
 check(cloak.visual=="actors\\cloak","integrated to native restores donor")
 ui_mcm={get=function() return "f07" end};M.update()
-check(cloak.visual=="trio_head\\cloak" and cloak:shown()=="0,2","a picked face is shown on a native outfit")
+check(cloak.visual=="trio_head\\gaze\\cloak" and cloak:shown()=="0,2","a picked face is shown on a native outfit")
 cloak.visual="actors\\foreign";M.update()
 check(cloak.visual=="actors\\foreign","native does not overwrite external model")
 -- Visible part transitions reset hidden shaders in actor and first-person legs.
@@ -320,7 +320,7 @@ vars["self:trio_head_host"]="steel:f07"
 for _,failure in ipairs({"reverse","npc","duplicate","api"}) do
     owners[2]="2"; dummy=true; missing=false; forward={}; avatar_b.kind=101
     M.update()
-    check(avatar_b.visual=="trio_head\\a__suit","valid binding before "..failure)
+    check(avatar_b.visual=="trio_head\\gaze\\a__suit","valid binding before "..failure)
     if failure=="reverse" then owners[2]="99"
     elseif failure=="npc" then avatar_b.kind=42
     elseif failure=="duplicate" then forward["3"]=2
@@ -330,7 +330,7 @@ for _,failure in ipairs({"reverse","npc","duplicate","api"}) do
 end
 peers[1].local_id=2
 M.update()
-check(avatar_b.visual=="trio_head\\a__suit","roster works without dummy API")
+check(avatar_b.visual=="trio_head\\gaze\\a__suit","roster works without dummy API")
 peers[2].local_id=2;M.update()
 check(avatar_b.visual=="actors\\a\\suit","reject duplicate roster ID")
 peers[1].local_id=nil;peers[2].local_id=nil
@@ -340,7 +340,7 @@ local old=avatar_b
 avatar_b=character("novice_outfit");avatar_b.object_id=2;avatar_b.kind=42
 M.update()
 check(avatar_b.swaps==0,"reused ID pointing at NPC remains untouched")
-check(old.visual=="trio_head\\a__suit","despawned reference not mutated")
+check(old.visual=="trio_head\\gaze\\a__suit","despawned reference not mutated")
 
 -- Matching zero/nil/numeric IDs cannot establish ownership, even if the forward API accepts them.
 avatar_b=character("novice_outfit");avatar_b.object_id=2;owners[2]="0";forward["0"]=2

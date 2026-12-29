@@ -2,9 +2,9 @@
 -- face picked in MCM. An outfit whose original model already looks like that is
 -- left alone.
 --
--- Each supported outfit has a generated model (tools/build_heads.py) holding the
--- body, its own head and every other one. All parts but the wanted ones get an
--- invisible texture.
+-- Supported bodies have two compact layouts. Only the custom portrait layout
+-- carries the local eye animation bank. Both use stable logical slots from
+-- tools/build_heads.py. Layout entries give those slots in OGF child order.
 --
 -- In co-op every player publishes a short head key through xrRazom's per-player
 -- variables, and applies the others' keys to their avatars. The key is a face id or
@@ -105,12 +105,35 @@ local function original_visual(section)
     return path(ini:r_string(section,"actor_visual")),supported
 end
 
+-- The extra motion bank only belongs to the variants displaying a custom
+-- face. Never bind it to the suit's own face, hidden parts or stock NPCs.
+local variants={}
+local function portrait_model(model)
+    if not model then return end
+    return (model:gsub("^trio_head\\","trio_head\\gaze\\"))
+end
+
+local function selected_model(model,eyes)
+    if not eyes then return model end
+    if not variants[model] then
+        local candidate=portrait_model(model)
+        -- Do not apply an animated layout to a missing or legacy asset.
+        if getFS and not getFS():exist("$game_meshes$",candidate..".ogf") then candidate=model end
+        variants[model]=candidate
+    end
+    return variants[model]
+end
+
+local function generated(current,model)
+    return model and (current==model or current==portrait_model(model))
+end
+
 -- Profile visuals belong to the object, not to [actor] or to its faction.
 -- A newly joined avatar may already carry a generated visual from the wire.
 local function source_visual(current)
     if data().suits[current] then return current end
     for original,suit in pairs(data().suits) do
-        if current==suit.model then return original end
+        if generated(current,suit.model) then return original end
     end
     return current
 end
@@ -125,7 +148,7 @@ local function body_visual(obj,section)
         -- Capture a profile observed before the engine changes into the outfit.
         -- An already dressed model cannot tell us which character profile owns it.
         if not body.bare and not body.section and not previous and original
-            and current~=original and current~=(data().suits[original] or {}).model then
+            and current~=original and not generated(current,(data().suits[original] or {}).model) then
             body.bare=source_visual(current)
         end
         -- Every observed outfit remains a sentinel: an engine callback may
@@ -133,7 +156,7 @@ local function body_visual(obj,section)
         if original then
             body.dressed[original]=true
             local model=(data().suits[original] or {}).model
-            if model then body.dressed[model]=true end
+            if model then body.dressed[model]=true; body.dressed[portrait_model(model)]=true end
         end
         body.section,body.outfit=section,original
         return original,supported
@@ -237,6 +260,7 @@ local function visible_parts(suit,helmet,face_id)
     if id==CLOTH and face_id==OWN and suit.plain~="" then face_id=suit.plain end
     -- A mask leaves the hood up, which covers the back of the head.
     local up=not id or catalog.masks[id]==true
+    if suit.veil and helmet and helmet.pieces then up=false end
     local bare=not (up and suit.hood)
     -- A head made for its hood has no nape to show without it: a whole one takes its place.
     if face_id==OWN and bare and suit.twin and suit.twin~="" then face_id=suit.twin end
@@ -256,6 +280,14 @@ local function visible_parts(suit,helmet,face_id)
     else knitted=not (up and has_own and suit.bare) or id==BALACLAVA end
     local neck=id~=SHELL and not knitted and (own or not face_id)
     local lining=face_id~=nil and not own and not knitted
+    -- Both closed assemblies include their donor's dark coif down to the neck.
+    -- Keep the actual suit lining. No second skull or knitted tube underneath.
+    if id=="spartan" or id=="ach7ex" then knitted,neck,lining=false,false,true end
+    -- Original headgear on actors. Closed items provide their own liners, or
+    -- keep the stock black underlayer. Open helmets use the chosen face.
+    local inner=helmet and helmet.inner
+    if inner=="coif" then knitted,neck,lining=false,false,true
+    elseif inner=="stock" or inner=="shell" then knitted,neck,lining=true,false,false end
     add(suit.core,true)
     add(suit.up,up)
     add(suit.down,not up)
@@ -271,6 +303,10 @@ local function visible_parts(suit,helmet,face_id)
     local shape=own and catalog.shapes+1 or 0
     for _,head in ipairs(catalog.heads) do
         local visible=head.id==id or (head.id==face_id and not bandanaface)
+        if inner=="stock" and head.id==BALACLAVA then
+            visible=true
+            shape=head.shape
+        end
         if fit and head.id=="bandana" then visible=false end
         if head.id==face_id then shape=head.shape end
         local first=at
@@ -282,7 +318,7 @@ local function visible_parts(suit,helmet,face_id)
     -- Straps, laid around every shape of head and around the outfit's own one.
     for _,kind in ipairs(catalog.straps) do
         for i=1,catalog.shapes+(has_own and 1 or 0) do
-            local visible=helmet~=nil and helmet.strap==kind and i==shape
+            local visible=helmet~=nil and helmet.strap==kind and i==shape and not (inner=='stock' and not bare)
             add(1,visible)
             add(1,visible and bare)
         end
@@ -305,6 +341,7 @@ local function visible_parts(suit,helmet,face_id)
         local sets=2
         for _ in pairs(catalog.inlets) do sets=sets+1 end
         local variant=id and catalog.inlets[id] or bare and sets-1 or 0
+        if id=="ach7" then variant=sets-1 end
         if empty and suit.empty_hose=="plain" then variant=sets-1
         elseif empty and suit.empty_hose=="hood" then variant=0 end
         for i=0,sets-1 do add(suit.hoses,i==variant) end
@@ -318,7 +355,60 @@ local function visible_parts(suit,helmet,face_id)
     -- Extra bandanas follow the original children. All existing IDs stay fixed.
     at=at+(suit.bandana_extra or 0)
     if fit then shown[fit]=true end
-    if at==suit.parts then return shown end
+    -- Respirator-only copies follow the unmodified shared children. Native
+    -- combinations bypass part selection entirely via is_original above.
+    at=at+(suit.resp_extra or 0)
+    if id=="resp" and suit.resp_fits then
+        local route=suit.resp_fits[face_id]
+        if not route then return end
+        shown[suit.resp_slot]=nil
+        shown[route[1]]=true
+        -- Only fabric panels that the two filters actually touch.
+        for i=2,#route,2 do
+            if shown[route[i]] then
+                shown[route[i]]=nil
+                shown[route[i+1]]=true
+            end
+        end
+    end
+    if at~=suit.parts then return end
+    -- The open helmet uses the selected face. Only omit hair under the shell.
+    -- All other combinations retain both sides of each partition unchanged.
+    if id=="ach7" or (helmet and helmet.under_shell) then
+        if id=="ach7" then shown[at]=true end
+        for _,cap in ipairs(suit.ach_hidden or {}) do shown[cap]=nil end
+    else
+        for _,pair in ipairs(suit.crowns or {}) do
+            if shown[pair[1]] then shown[pair[2]]=true end
+        end
+        if id=="spartan" then
+            for i=at+1,at+3 do shown[i]=true end
+        end
+    end
+    -- On an exposed nape keep the original wool shell and its neck as one
+    -- skinned mesh. Other equipment still uses the suit's own layout.
+    if (id==BALACLAVA or inner=="stock") and suit.balaclava then
+        local slots=suit.balaclava
+        for i=2,#slots do shown[slots[i]]=nil end
+        shown[slots[1]]=true
+    end
+    if helmet and helmet.pieces then
+        for _,slot in ipairs(helmet.pieces) do shown[slot]=true end
+        -- Change only raised cloth that intersects this mask. The brim of
+        -- a cap under a closed face shield has no replacement panel.
+        local folds=suit.adapt_hood and suit.adapt_hood[id]
+        if folds then
+            for j=1,#folds,2 do
+                local i,into=folds[j],folds[j+1]
+                if shown[i] then
+                    shown[i]=nil
+                    if into>0 then shown[into]=true end
+                end
+            end
+        end
+    end
+    if id=="yasgm" and bare then shown[800+shape]=true end
+    return shown, face_id~=nil and not own and face_id~=BALACLAVA
 end
 
 local function paint(shaders,shown,set,reset)
@@ -345,34 +435,53 @@ function apply(obj,section,value)
     local suit=supported and original and data().suits[original]
     local valid,helmet,shown_face=parse(value)
     local native=suit and valid and is_original(suit,helmet,shown_face)
-    local shown=suit and valid and not native and visible_parts(suit,helmet,shown_face)
+    local shown,eyes
+    if suit and valid and not native then shown,eyes=visible_parts(suit,helmet,shown_face) end
     if not shown then
         if previous and current==previous.model then
             local target=original
             if target and current~=target then obj:set_visual_name(target) end
-        elseif suit and current==suit.model then obj:set_visual_name(original) end
+        elseif suit and generated(current,suit.model) then obj:set_visual_name(original) end
         -- Keep an owned original binding for later outfit removal, including
         -- unknown/invalid helmet keys. Unknown external visuals are never acquired.
-        if suit and original and (current==original or current==suit.model or (previous and current==previous.model)) then
+        if suit and original and (current==original or generated(current,suit.model) or (previous and current==previous.model)) then
             applied[obj]={model=original,original=original,section=section}
         else
             applied[obj]=nil
         end
         return
     end
-    if current~=suit.model then
+    -- Keep the stock motion references on all visuals without custom eyes.
+    local layout=eyes and suit.gaze_layout or suit.base_layout
+    local expected=suit.parts
+    if layout then
+        local ordered={}
+        for i,logical in ipairs(layout) do
+            if shown[logical] then ordered[i-1]=true end
+        end
+        shown,expected=ordered,#layout
+    end
+    local target=selected_model(suit.model,eyes)
+    if eyes and layout and target==suit.model then
+        if generated(current,suit.model) or (previous and current==previous.model) then
+            obj:set_visual_name(original)
+        end
+        applied[obj]=nil
+        return
+    end
+    if current~=target then
         -- Only our exact previous binding may cross to another generated body.
-        if current~=original and not (previous and current==previous.model) then
+        if current~=original and not generated(current,suit.model) and not (previous and current==previous.model) then
             applied[obj]=nil
             return
         end
-        obj:set_visual_name(suit.model)
+        obj:set_visual_name(target)
     end
-    applied[obj]={model=suit.model,original=original,section=section}
+    applied[obj]={model=target,original=original,section=section}
     local shaders=obj:get_shaders()
     local n=0
     for _ in pairs(shaders or {}) do n=n+1 end
-    if n~=suit.parts then
+    if n~=expected then
         obj:set_visual_name(original)
         applied[obj]={model=original,original=original,section=section}
         return
