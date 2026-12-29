@@ -58,7 +58,7 @@ local function fingerprint(inv)
 end
 
 local categories = {"armor", "weapon", "weapon_parts", "armor_parts", "artifacts", "devices"}
-local part_room = 337 -- width of the text in a part row, up to the take button
+local part_room = 330 -- width of the text in a part row, up to the take button
 
 -- GAMMA counts columns as if the gap shrank on widescreen too, and the last one
 -- can stick out of its box. Count them by the real width of a cell.
@@ -143,7 +143,7 @@ function TrioServicePanel:__init(owner, back_fn) super()
         r.icon:SetWndPos(vector2():set(297,y+2))
         r.temp:Show(false)
         r.take = xml:Init3tButton("parts:take", self)
-        r.take:SetWndPos(vector2():set(685,y+1))
+        r.take:SetWndPos(vector2():set(678,y+1))
         r.take:Show(false)
         self:Register(r.button, "trio_part_" .. i)
         self:Register(r.take, "trio_take_" .. i)
