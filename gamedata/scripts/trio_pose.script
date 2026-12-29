@@ -133,6 +133,7 @@ local function refusal(entering_chair)
     if not actor or not actor:alive() then return "st_trio_pose_dead" end
     if is_wounded() then return "st_trio_pose_wounded" end
     if st and st.online ~= in_session() then return "st_trio_pose_busy" end
+    if trio_inventory_harmonica and trio_inventory_harmonica.busy() then return "st_trio_pose_busy" end
     if actor:get_attached_vehicle() then return "st_trio_pose_vehicle" end
     if actor:is_talking() then return "st_trio_pose_busy" end
     -- A burst started outside the pose still needs its original trigger-up.
@@ -793,23 +794,12 @@ local function update_action(s, now)
         end
         resume_action_idle(s, now, false)
     elseif a.loop and now >= a.next_cycle then
-        -- Keep the sound and attachment live across the entire performance.
-        local clip,ms=a.clip,a.clip_ms
-        if a.cycles then
-            a.cycle_index=a.cycle_index%#a.cycles+1
-            local cycle=a.cycles[a.cycle_index]
-            clip,ms=cycle[1],cycle[2]/30*1000
-        end
-        if not motion_call("play_local",{action=clip},"action") then
+        -- The peer already loops this clip for the full track. Re-arm
+        -- the local stop-at-end motion only, keeping the audio deadline.
+        if not motion_call("play_local",{action=a.clip},"action") then
             return resume_action_idle(s,now,true)
         end
-        a.next_cycle=now+ms
-        if a.cycles then
-            a.clip=clip
-            if not pcall(trio_actions_sync.change_cycle,a,a.duration-(now-s.t0)) then
-                return resume_action_idle(s,now,true)
-            end
-        end
+        a.next_cycle=now+a.clip_ms
     end
 end
 

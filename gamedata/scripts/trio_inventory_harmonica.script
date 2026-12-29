@@ -1,0 +1,166 @@
+-- GAMMA 382 routes harmonica_a to harmonica_anim.play_harmonica_anim.
+-- Queue behind FDDA's backpack close. LAM2 owns both hands, weapon/detector
+-- restoration and the user's normal skip action for the whole performance.
+local HUD="trio_inventory_harmonica_hud"
+local TAG="trio_inventory_harmonica"
+local pending
+
+function busy()
+    return pending~=nil
+end
+
+local function finish_peer(a,interrupted)
+    local spec=a.peer
+    a.peer=nil
+    if spec then
+        local ok,err=pcall(trio_actions_sync.finish,spec,interrupted)
+        if not ok then printf("[trio_harmonica] peer stop: %s",tostring(err)) end
+    end
+end
+
+local function announce(a,spec)
+    if not a.online then return end
+    a.peer=spec
+    trio_actions_sync.begin(spec)
+end
+
+local function silence(a)
+    if a.sound then
+        pcall(function() a.sound:stop() end)
+        a.sound=nil
+    end
+end
+
+local function cleanup(a)
+    if pending==a then pending=nil end
+    a.cancelled=true
+    silence(a)
+    finish_peer(a,true)
+    if a.fov then
+        pcall(exec_console_cmd,"hud_fov "..a.fov)
+        a.fov=nil
+    end
+    if a.started then
+        a.started=false
+        pcall(game.stop_hud_motion)
+        a.release(a)
+    end
+    if a.input_before~=nil then
+        liz_fdda_input_manager.is_input_disabled=a.input_before
+        a.input_before=nil
+    end
+end
+
+local function hand_phase(a,clip)
+    announce(a,{id="harmonica",clip=clip,duration=a.reach,item="harmonica_a",sound=""})
+    a.deadline=time_global()+a.reach
+end
+
+local function draw(a)
+    a.hands,a.anm=2,"anm_harmonica_draw"
+    a.started=true
+    a.fov=get_console_cmd(2,"hud_fov")
+    if a.fov then exec_console_cmd("hud_fov 0.55") end
+    a.draw(a)
+    -- Both native draw and reverse holster use the 51-frame hand_harm_draw.
+    -- A looping OMF can report zero through get_motion_length.
+    a.reach=a.duration>0 and math.ceil(a.duration*1000) or 1700
+    a.phase="draw"
+    hand_phase(a,"sit_2_harmonica_1_1")
+end
+
+local function enter(a)
+    if a.cancelled or a.owner~=db.actor or not a.owner:alive() then return end
+    a.input_before=liz_fdda_input_manager.is_input_disabled
+    -- Let FDDA hide occupied hands once. Automatic hands=2 would requeue
+    -- the same action after each timeout if a weapon refuses to holster.
+    if lam2.is_required_hand_busy(2) then
+        -- FDDA listens for skip only while its movement keymap is active.
+        liz_fdda_input_manager.is_input_disabled=true
+        a.hide=lam2.get_template_action_hide_items_in_hands(2)
+        a.since=time_global()
+        a.hide:enter()
+    else
+        draw(a)
+    end
+end
+
+local function tick(a)
+    if a.cancelled or a.owner~=db.actor or not a.owner:alive()
+        or a.online~=(XrrSessionActive or false) or a.owner:get_attached_vehicle()
+        or a.owner:is_talking() or IsMoveState("mcSprint")
+        or (a.online and XrrPlayers():IsLocalWounded()) then return lam2.states.fail end
+    if a.hide then
+        local result=a.hide:execute((time_global()-a.since)/1000)
+        if result~=lam2.states.success then return result end
+        a.hide=nil
+        draw(a)
+    end
+    if time_global()<a.deadline then return lam2.states.running end
+    if a.phase=="draw" then
+        finish_peer(a,false)
+        game.play_hud_motion(2,HUD,"anm_harmonica_show",false,.45)
+        a.sound=trio_actions_motion.play_sound(a.owner,a.body,true)
+        a.deadline=time_global()+a.body.duration
+        a.phase="play"
+        announce(a,a.body)
+    elseif a.phase=="play" then
+        silence(a)
+        finish_peer(a,false)
+        game.play_hud_motion(2,HUD,"anm_harmonica_holster",false,-1)
+        a.phase="holster"
+        hand_phase(a,"harmonica_1_sit_2_0")
+    else
+        return lam2.states.success
+    end
+    return lam2.states.running
+end
+
+local function safe(a,fn)
+    local ok,result=pcall(fn,a)
+    if ok then return result end
+    printf("[trio_harmonica] %s",tostring(result))
+    cleanup(a)
+    return lam2.states.fail
+end
+
+local function play(item)
+    if pending or not item or item:section()~="harmonica_a" or not db.actor or not db.actor:alive()
+        or (trio_pose and trio_pose.is_posed()) then return false end
+    local body=trio_actions_motion.inventory_harmonica()
+    if not body then return false end
+    local a=lam2.get_template_action_play_animation()
+    a.tag,a.sec,a.anm,a.hands=TAG,HUD,nil,nil
+    a.can_skip=true
+    a.body,a.owner,a.online=body,db.actor,XrrSessionActive or false
+    a.draw,a.release=a.enter,a.exit
+    a.enter=function(self) safe(self,enter) end
+    a.execute=function(self) return safe(self,tick) end
+    -- LAM2 may call both on_skip and exit, including for queued actions.
+    a.exit,a.on_skip=cleanup,cleanup
+    pending=a
+    local ok,err=pcall(function()
+        hide_hud_inventory()
+        lam2.add_action(a)
+    end)
+    if not ok then
+        cleanup(a)
+        printf("[trio_harmonica] queue: %s",tostring(err))
+    end
+    return ok
+end
+
+local function cancel()
+    if pending then cleanup(pending) end
+end
+
+function on_game_start()
+    if not (harmonica_anim and harmonica_anim.play_harmonica_anim and lam2
+        and lam2.get_template_action_play_animation and liz_fdda_input_manager) then return end
+    -- Do not enter the original timers, play_no_feedback, or xrRazom's
+    -- fire-and-forget wrapper around play_harmonica. Leave guitar_anim alone.
+    harmonica_anim.play_harmonica_anim=play
+    RegisterScriptCallback("actor_on_net_destroy",cancel)
+    RegisterScriptCallback("on_before_level_changing",cancel)
+    if xrr_register_cleanup then xrr_register_cleanup(cancel) end
+end

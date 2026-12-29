@@ -7,9 +7,11 @@ local M=trio_health_model
 local WIN_X,WIN_Y,WIN_W,WIN_H=8,245,600,505
 local FX,FY=6,85 -- frame inside the window
 local ANIM=200 -- ms for a bar to reach a forecast
-OPEN_MS,CLOSE_MS=270,170 -- unfold, fold back
+OPEN_MS,CLOSE_MS=400,260 -- unfold out of the HUD status panel, fold back into it
 local function tr(k) return game.translate_string("trio_health_"..k) end
-local function argb(c,a) return GetARGB(a or c[4] or 255,c[1],c[2],c[3]) end
+local function clamp(v) return v<0 and 0 or v>1 and 1 or v end
+local function lerp(a,b,t) return a+(b-a)*t end
+local function smooth(t) t=clamp(t);return t*t*(3-2*t) end
 local BONE,AMBER,HURT,LOSS,WHITE={201,195,182},{176,134,42},{95,48,42},{184,56,44},{255,255,255}
 local TXT,TXT_HI,TXT_DIM,COUNT={228,223,209},{235,229,214},{138,135,125},{216,211,166}
 
@@ -23,39 +25,67 @@ local function ratio()
  return best[1],best[2]
 end
 
+-- A unit is a group of controls that appears as one. A control keeps its own colour, the unit its opacity.
+-- units also know the corner of the window that has to be uncovered before they start to appear.
+local Unit={}
+Unit.__index=Unit
+function Unit:fade(a)
+ if a==self.a then return end
+ self.a=a
+ for c,it in pairs(self.items) do self.apply(c,it,a) end
+ if self.scroll then self.scroll:Show(a>0) end
+end
+function Unit:clear() self.items={} end
+
 local Kit={}
 function Kit.new(xml,r)
- local k={xml=xml,r=r,track={}} -- track[parent]: {list,dx,dy}, window-px extents of its children
- local function note(parent,c,x,y,w)
-  local t=parent and k.track[parent]
-  if t then t[1][#t[1]+1]={c=c,right=t[2]+x+(w or 0),top=t[3]+y} end
-  return c
+ local k={xml=xml,r=r,units={}}
+ local owner=setmetatable({},{__mode="k"}) -- control -> its unit; the unit holds the colours
+ local texts=setmetatable({},{__mode="k"})
+ local function apply(c,it,a)
+  local v=GetARGB(math.floor(it[4]*a+0.5),it[1],it[2],it[3])
+  if it[5] then c:SetTextColor(v) else c:SetTextureColor(v) end
  end
- k.note=note
+ function k.group(right,top)
+  local u=setmetatable({right=right,top=top,a=1,items={},apply=apply},Unit)
+  k.units[#k.units+1]=u;k.unit=u
+  return u
+ end
+ -- the only way to colour a control: {r,g,b[,a]} and an optional alpha
+ function k.tint(c,rgb,a)
+  local u=owner[c]
+  local it={rgb[1],rgb[2],rgb[3],a or rgb[4] or 255,texts[c]}
+  if u then u.items[c]=it end
+  apply(c,it,u and u.a or 1)
+ end
+ local function own(c) if k.unit then owner[c]=k.unit end return c end
  function k.x(v) return v*0.96*r end
  function k.y(v) return v*0.96 end
  function k.place(c,x,y,w,h)
   c:SetWndPos(vector2():set(k.x(x),k.y(y)))
   if w then c:SetWndSize(vector2():set(k.x(w),k.y(h))) end
  end
- function k.box(parent,x,y,w,h) local c=xml:InitStatic("box",parent);k.place(c,x,y,w,h);return note(parent,c,x,y,w) end
- function k.img(parent,name,x,y,w,h,colour)
-  local c=xml:InitStatic("img",parent)
-  c:InitTexture("ui_trio_health_"..name);c:SetStretchTexture(true)
-  if colour then c:SetTextureColor(colour) end
+ function k.box(parent,x,y,w,h) local c=xml:InitStatic("box",parent);k.place(c,x,y,w,h);return c end
+ function k.blank(parent) return own(xml:InitStatic("img",parent)) end
+ function k.file(parent,texture,x,y,w,h,colour)
+  local c=k.blank(parent)
+  c:InitTexture(texture);c:SetStretchTexture(true)
+  k.tint(c,colour or WHITE)
   k.place(c,x,y,w,h)
-  return note(parent,c,x,y,w)
+  return c
  end
+ function k.img(parent,name,x,y,w,h,colour) return k.file(parent,"ui_trio_health_"..name,x,y,w,h,colour) end
  -- show the part u0..u1 (0..1 across), v0..v1 (0..1 down) of an atlas sprite
  function k.crop(c,name,u0,v0,u1,v1)
   local s=atlas.sprites[name]
   c:SetTextureRect(Frect():set(s[1]+s[3]*u0,s[2]+s[4]*v0,s[1]+s[3]*u1,s[2]+s[4]*v1))
  end
  function k.text(parent,kind,x,y,w,h,str,colour)
-  local c=xml:InitTextWnd(kind,parent)
+  local c=own(xml:InitTextWnd(kind,parent))
+  texts[c]=true
   k.place(c,x,y,w,h);c:SetText(str or "")
-  c:SetTextColor(argb(colour or TXT))
-  return note(parent,c,x,y,w)
+  k.tint(c,colour or TXT)
+  return c
  end
  return k
 end
@@ -63,12 +93,13 @@ end
 -- item icon with its GAMMA overlay layers and a drop shadow, fitted into a square of `size`
 local function make_icon(k,parent,x,y,size)
  local o={x=x,y=y,size=size,layers={}}
+ local unit=k.unit
  o.box=k.box(parent,x,y,size,size)
- o.shadow=k.xml:InitStatic("img",o.box);o.main=k.xml:InitStatic("img",o.box)
+ o.shadow=k.blank(o.box);o.main=k.blank(o.box)
  local function load(c,sec,px,py,w,h,colour)
   c:InitTexture(utils_xml.get_icons_texture(sec))
   c:SetTextureRect(Frect():set(utils_xml.get_item_axis(sec,nil,true)))
-  c:SetStretchTexture(true);c:SetTextureColor(colour);k.place(c,px,py,w,h);c:Show(true)
+  c:SetStretchTexture(true);k.tint(c,colour);k.place(c,px,py,w,h);c:Show(true)
  end
  function o.set(sec,alpha)
   if o.sec==sec and o.alpha==alpha then return end
@@ -80,8 +111,8 @@ local function make_icon(k,parent,x,y,size)
   local f=size/(50*math.max(gw,gh,1))
   local w,h=gw*50*f,gh*50*f
   local ox,oy=(size-w)/2,(size-h)/2
-  local white=GetARGB(alpha,255,255,255)
-  load(o.shadow,sec,ox+1,oy+2,w,h,GetARGB(math.floor(alpha*0.7),20,20,20))
+  local white={255,255,255,alpha}
+  load(o.shadow,sec,ox+1,oy+2,w,h,{20,20,20,math.floor(alpha*0.7)})
   load(o.main,sec,ox,oy,w,h,white)
   local i=1
   while i<=6 do
@@ -90,7 +121,10 @@ local function make_icon(k,parent,x,y,size)
    local scale=ini_sys:r_float_ex(sec,i.."icon_layer_scale") or 1
    local lx=ini_sys:r_float_ex(sec,i.."icon_layer_x") or 0
    local ly=ini_sys:r_float_ex(sec,i.."icon_layer_y") or 0
-   o.layers[i]=o.layers[i] or k.xml:InitStatic("img",o.box)
+   if not o.layers[i] then
+    local current=k.unit
+    k.unit=unit;o.layers[i]=k.blank(o.box);k.unit=current
+   end
    load(o.layers[i],ls,ox+lx*scale*f,oy+ly*scale*f,(ini_sys:r_float_ex(ls,"inv_grid_width") or 1)*50*scale*f,
     (ini_sys:r_float_ex(ls,"inv_grid_height") or 1)*50*scale*f,white)
    i=i+1
@@ -100,20 +134,47 @@ local function make_icon(k,parent,x,y,size)
  return o
 end
 
--- the unfold, e from 0 (the HUD figure's corner) to 1 (final layout)
-local function grow_bg(k,bg,e)
- local fw,fh=1-0.8*(1-e),1-0.56*(1-e) -- prototype: clip-path inset(56% 80% 0 0)
- k.place(bg,0,WIN_H*(1-fh),WIN_W*fw,WIN_H*fh)
- k.crop(bg,"window",0,1-fh,fw,1)
- return WIN_W*fw,WIN_H*(1-fh)
+-- The unfold. One number p drives everything: 0 is the HUD status panel exactly as it stands in the corner,
+-- 1 is the finished window. Opening runs p up, closing runs it down, and either may turn around half way.
+-- The panel grows into the window; its figure, limb bars and captions travel to their places in it; the rest
+-- of the window appears unit by unit behind the moving edge.
+local GROW=0.7 -- the part of p in which the panel reaches the size of the window
+local FADE=0.25 -- the part of p a unit takes to appear, unless it has its own `len`
+local REF=800/1117 -- modxml_trio_status lays the panel out in px of a 1117 px high screen
+local PANEL={w=206,h=179,slots={{11,30},{129,30},{11,68},{129,68},{11,106},{129,106}}}
+local PANEL_TOP=800-193*REF
+local function ease(t) return 1-(1-clamp(t)^1.5)^3.4 end
+-- the panel follows the true aspect ratio, the window the nearest of RATIOS
+local function status_rect(r)
+ local d=device()
+ local kx=REF*(d.height/d.width)/0.75/r
+ return {x=9*kx,y=PANEL_TOP,w=PANEL.w*kx,h=PANEL.h*REF,kx=kx,ky=REF}
 end
--- prototype: translate(-96px,218px) scale(.37) -> none
-local function pose(e) return {s=1-0.63*(1-e),x=-96*(1-e),y=218*(1-e)} end
+-- the growing rectangle in layer px: x, y, width, height
+local function container(st,p)
+ local ex,ey=ease(p/(GROW-0.04)),ease((p-0.04)/(GROW-0.04))
+ local x,y=lerp(st.x,WIN_X,ex),lerp(st.y,WIN_Y,ey)
+ return x,y,lerp(st.x+st.w,WIN_X+WIN_W,ex)-x,lerp(st.y+st.h,WIN_Y+WIN_H,ey)-y
+end
+-- when each unit starts: once the rectangle has uncovered it, or once the unit it lies on is there
+local function schedule(units,st)
+ for _,u in ipairs(units) do
+  u.len=u.len or FADE
+  u.from=1-u.len
+  for i=0,100 do
+   local _,_,w,h=container(st,i/100)
+   if w>=math.min(u.right,WIN_W)-0.5 and WIN_H-h<=math.max(u.top,0)+0.5 then
+    u.from=math.min(u.from,i/100);break
+   end
+  end
+  if u.on then u.from=math.min(1-u.len,u.on.from+u.on.len) end
+ end
+end
 local function place_fig(k,c,t,x,y,w,h) k.place(c,t.x+x*t.s,t.y+y*t.s,w*t.s,h*t.s) end
 -- a zone layer filled bottom-up to the fraction f
 local function fill_zone(k,c,zone,f,t)
  local d=zone.d
- f=math.max(0,math.min(1,f))
+ f=clamp(f)
  c:Show(f>0.001)
  if f>0.001 then
   place_fig(k,c,t,d.x,d.y+d.h*(1-f),d.w,d.h*f)
@@ -124,21 +185,22 @@ end
 -- a horizontal bar whose layers only grow and shrink
 local function make_bar(k,parent,x,y,w,h,sprite,colour,def)
  local b={x=x,y=y,w=w,h=h,sprite=sprite,cur={0,0,0},tgt={0,0,0},bad=false}
- local function layer(c) return k.img(parent,sprite,x,y,w,h,argb(c)) end
+ local function layer(c) return k.img(parent,sprite,x,y,w,h,c) end
  b.red=layer(LOSS)
  b.main=layer(def and AMBER or colour)
  if def then b.suit=layer(BONE) end
+ b.scale=1 -- rises from 0 while the bar's unit appears
  local function width(c,f)
   if not c then return end
-  f=math.max(0,math.min(1,f))
+  f=clamp(f*b.scale)
   c:Show(f>0.001)
   if f>0.001 then
-   k.place(c,x,y,w*f,h)
+   k.place(c,b.x,b.y,b.w*f,b.h)
    if sprite=="ruler" then k.crop(c,"ruler",0,0,f*w/334,1) end
   end
  end
  function b.draw()
-  width(b.red,b.bad and b.cur[2] or 0);width(b.main,b.cur[1]);width(b.suit,b.cur[3])
+  width(b.red,b.bad and b.cur[2] or 0);width(b.main,b.now and lerp(b.now,b.cur[1],b.mix) or b.cur[1]);width(b.suit,b.cur[3])
  end
  function b.set(main,red,suit,bad)
   b.tgt[1],b.tgt[2],b.tgt[3],b.bad=main,red,suit or 0,bad
@@ -176,8 +238,87 @@ local function in_rect(cx,cy,x,y,w,h) return cx>=x and cx<x+w and cy>=y and cy<y
 local function strip_lines(n) return n>WIDE and 2 or 1 end
 function strip_over(n) return math.max(0,math.ceil(n/strip_lines(n))-WIDE) end
 
+-- what stands in for the HUD panel while the window grows out of it, and the light on the moving edge
+local function make_shell(k,parent)
+ local tex=[[ui\trio_status_panel]] -- 412 x 358, flat inside, so nine pieces stretch without a trace
+ local cut={x={0,20,392,412},y={0,20,338,358}}
+ local s={}
+ k.group(0,WIN_H)
+ s.unit=k.unit
+ for i=1,3 do for j=1,3 do
+  local c=k.file(parent,tex,0,0,1,1)
+  if i==2 and j==2 then c:SetTextureRect(Frect():set(170,60,230,120)) -- between the captions
+  elseif i==2 and j==3 then c:SetTextureRect(Frect():set(170,338,230,358))
+  elseif i==2 then c:SetTextureRect(Frect():set(170,0,230,20))
+  elseif j==2 then c:SetTextureRect(Frect():set(cut.x[i],60,cut.x[i+1],120))
+  else c:SetTextureRect(Frect():set(cut.x[i],cut.y[j],cut.x[i+1],cut.y[j+1])) end
+  s[#s+1]={c=c,i=i,j=j}
+ end end
+ function s.place(st,x,y,w,h)
+  -- the inner cuts lie on whole screen pixels, otherwise the seams show as thin lines
+  local px=800/device().height
+  local function snap(v) return math.floor(v/px+0.5)*px end
+  local cw,ch=10*st.kx,10*st.ky
+  local xs,ys={x,snap(x+cw),snap(x+w-cw),x+w},{y,snap(y+ch),snap(y+h-ch),y+h}
+  for _,e in ipairs(s) do k.place(e.c,xs[e.i],ys[e.j],xs[e.i+1]-xs[e.i],ys[e.j+1]-ys[e.j]) end
+ end
+ return s
+end
+local SILHOUETTE={81,5,44,114} -- the HUD figure in the panel; its art fills x 0.3..45.5 of 48, y 12..121.7 of 124
+local WARN,CALM={237,183,74},{226,223,206}
+local function make_ghost(k,parent,live)
+ local g={}
+ g.figure=k.group(0,WIN_H)
+ g.lost=k.file(parent,"ui_hud_bhs_health_bg",0,0,1,1)
+ g.life=k.file(parent,"ui_hud_bhs_health",0,0,1,1)
+ g.words=k.group(0,WIN_H)
+ g.caps={}
+ for z=1,6 do g.caps[z]=k.img(parent,"cap"..z,0,0,1,1) end
+ g.meters=k.group(0,WIN_H)
+ local function piece(texture,x,y,w,h) return {k.file(parent,texture,0,0,1,1),x,y,w,h} end
+ local tracks={k.img(parent,"tracks",0,0,1,1),6,125,194,46}
+ local brain,psy=piece([[ui\trio_status_brain]],10,124,15,15),piece("ui_hud_bhs_bar",34,129.5,162,4)
+ local dose,rad=piece([[ui\trio_status_rad]],10,141,188,15),piece([[ui\sidhud\BarRAD.dds]],34,146.5,162,4)
+ local list={tracks,brain,psy,dose,rad,piece("ui_hud_bhs_bar",34,163.5,162,4)}
+ k.unit=nil
+ function g.set(s)
+  g.hp=clamp((s.hp or 0)/100)
+  g.life:SetTextureRect(Frect():set(426,124*(1-g.hp),474,124));g.life:Show(g.hp>0.001)
+  local function fill(e,f) f=clamp(f);e[4]=162*f;e[1]:Show(f>0.001) end
+  fill(psy,(s.psy or 100)/100);fill(rad,(s.rad or 0)/35);fill(list[6],(s.st or 0)/100)
+  k.tint(brain[1],(s.psy or 100)<100 and WARN or CALM);k.tint(dose[1],(s.rad or 0)>0 and WARN or CALM)
+ end
+ g.set(live)
+ function g.place(st,x,bottom)
+  for _,e in ipairs(list) do k.place(e[1],x+e[2]*st.kx,bottom+(e[3]-PANEL.h)*st.ky,e[4]*st.kx,e[5]*st.ky) end
+ end
+ return g
+end
+local function make_light(k,parent)
+ local l={}
+ l.lines=k.group(0,WIN_H)
+ l.scan=k.img(parent,"fx_scan",0,0,1,1,{201,214,190,20})
+ l.sweep=k.img(parent,"fx_sweep",0,0,1,1,{216,221,186,46})
+ l.top=k.img(parent,"fx_top",0,0,1,1,{226,226,190,190})
+ l.side=k.img(parent,"fx_side",0,0,1,1,{226,226,190,190})
+ l.corner=k.img(parent,"fx_corner",0,0,1,1,{240,238,205})
+ k.unit=nil
+ function l.place(p,x,y,w,h)
+  k.place(l.scan,x,y,w,h);k.crop(l.scan,"fx_scan",0,1-h/WIN_H,1,1)
+  k.place(l.top,x,y,w,math.min(24,h));k.place(l.side,x+w-24,y,24,h)
+  k.place(l.corner,x+w-14,y,14,14)
+  -- the sweep runs down the panel once
+  local at=y+h*smooth((p-0.15)/0.75)
+  local len=math.min(48,at-y)
+  l.sweep:Show(len>1)
+  if len>1 then k.place(l.sweep,x,at-len,w,len);k.crop(l.sweep,"fx_sweep",0,1-len/48,1,1) end
+ end
+ return l
+end
+
 class "TrioHealthWindow" (CUIScriptWnd)
-function TrioHealthWindow:__init() super()
+-- from: where a half folded window left off, nil for a plain opening
+function TrioHealthWindow:__init(from) super()
  self:SetAutoDelete(true);self:SetWndRect(Frect():set(0,0,1024,768))
  self.xml=CScriptXmlInit();self.xml:ParseFile("trio_health.xml")
  local suffix,r=ratio()
@@ -189,15 +330,20 @@ function TrioHealthWindow:__init() super()
  self.bars={};self.mute=false
  M.reset_cache()
 
+ self.st=status_rect(r)
+ self.live=M.snapshot()
+ self.shell=make_shell(k,self)
  local win=k.box(self,WIN_X,WIN_Y,WIN_W,WIN_H)
  self.win=win
+ self.back=k.group(0,WIN_H)
  self.bg=k.img(win,"window",0,0,WIN_W,WIN_H)
- self.pose,self.reveal,self.masked=pose(1),{},{}
- k.track[win]={self.reveal,0,0}
+ self.pose={s=1,x=0,y=0}
  -- rulers: dim ticks first, the live layers over them
  for n,d in pairs({hp={50,334},st={439,141}}) do
-  k.crop(k.img(win,"ruler",d[1],17.5,d[2],17,argb({59,56,52})),"ruler",0,0,d[2]/334,1)
+  local unit=k.group(d[1]+d[2],17.5)
+  k.crop(k.img(win,"ruler",d[1],17.5,d[2],17,{59,56,52}),"ruler",0,0,d[2]/334,1)
   self.bars[n]=make_bar(k,win,d[1],17.5,d[2],17,"ruler",BONE)
+  unit.bar=self.bars[n]
  end
  -- tabs
  self.tabs={}
@@ -206,106 +352,225 @@ function TrioHealthWindow:__init() super()
   local label=tr(t[2])
   local tw=#label*7.5
   local start=x+(145.5-(16+7+tw))/2
+  k.group(x+145.5,53)
   local off=k.img(win,"tab_off",x,53,145.5,32)
   local on=k.img(win,"tab_on",x,53,145.5,32)
   self.tabs[i]={x=x,off=off,on=on,icon=k.img(win,"i_"..t[1],start,61,16,16),text=k.text(win,"h_l",start+23,53,145.5-(start-x)-23,32,label,TXT_DIM)}
  end
  -- bottom bars and the button
  for i,n in ipairs({"food","thirst","psy","sleep"}) do
-  self.bars["low_"..n]=make_bar(k,win,6+110*(i-1)+41,478,57,6,"white",BONE)
+  local x=6+110*(i-1)+41
+  local unit=k.group(x+57,463)
+  self.bars["low_"..n]=make_bar(k,win,x,478,57,6,"white",BONE)
   self.bars["low_"..n].key=n
+  unit.bar=self.bars["low_"..n]
  end
+ k.group(596,463)
  self.go_off=k.img(win,"go_off",450,463,146,37);self.go_on=k.img(win,"go_on",450,463,146,37)
  self.go_text=k.text(win,"h_c",450,463,146,37,"",TXT)
+ k.unit=nil
 
  self:BuildTreatment(win)
  self:BuildRows(win)
  self:BuildQueue(win)
+ -- over the window, in layer px
+ self.over=k.box(self,0,0,WIN_X+WIN_W,800)
+ self.light=make_light(k,self.over)
+ self.ghost=make_ghost(k,self.over,self.live)
  self:BuildTip()
+ local waiting={} -- the units with a corner of their own; Unfold fades the others itself
+ for _,u in ipairs(k.units) do if u.right>0 then waiting[#waiting+1]=u end end
+ schedule(waiting,self.st)
  self:Refresh(true)
+ self.with_panel=trio_status==nil or trio_status.panel_shown()
  self.opening=true
- self:Unfold(0)
+ self:Unfold(OPEN_MS>0 and (from or 0) or 1)
 end
 
--- hide what the background has not reached yet; Unmask puts it back before the next frame's logic
-function TrioHealthWindow:Unmask()
- for _,c in ipairs(self.masked) do c:Show(true) end
- self.masked={}
-end
-function TrioHealthWindow:Unfold(t)
- t=math.max(0,math.min(1,t))
- local e=1-(1-t)^3
- self.e,self.pose=e,pose(e)
- local right,top=grow_bg(self.k,self.bg,e)
- local variant=self.figs[self.variant]
- for _,zone in ipairs(variant.zones) do
-  local d=zone.d
-  place_fig(self.k,zone.red,self.pose,d.x,d.y,d.w,d.h)
-  place_fig(self.k,zone.edge,self.pose,d.x,d.y,d.w,d.h)
- end
- self:Fill()
- if t>=1 then self.opening=false;return end
- for _,r in ipairs(self.reveal) do
-  if (math.min(r.right,WIN_W)>right+0.5 or math.max(r.top,0)<top-0.5) and r.c:IsShown() then
-   r.c:Show(false);self.masked[#self.masked+1]=r.c
+function TrioHealthWindow:Unfold(p)
+ p=clamp(p)
+ self.p=p
+ local k,st=self.k,self.st
+ local x,y,w,h=container(st,p)
+ self.top=y
+ -- the window rides on the bottom left corner of the growing panel
+ local wx,wy=x,y+h-WIN_H
+ k.place(self.win,wx,wy)
+ k.place(self.bg,0,WIN_H-h,w,h);k.crop(self.bg,"window",0,1-h/WIN_H,w/WIN_W,1)
+ self.back:fade(smooth((p-0.05)/0.5))
+ self.shell.place(st,x,y,w,h)
+ -- without a panel on the HUD there is nothing to stand in for: the window fades in from the same corner
+ local still=self.with_panel and 1 or smooth(p/0.2)
+ self.shell.unit:fade(still*(1-smooth((p-0.35)/0.5)))
+ local m=ease((p-0.04)/(GROW-0.04)) -- of the parts that travel, in step with the upper edge
+ self:PlaceFigure(m,wx+FX+MAN_X,wy+FY+MAN_Y,st)
+ self:PlaceLabels(m,p,wx+FX,wy+FY,st)
+ self.ghost.place(st,x,y+h)
+ local g=self.with_panel and 1 or 0
+ self.ghost.meters:fade(g*(1-smooth(p/0.3)))
+ self.ghost.words:fade(g*(1-smooth((p-0.04)/0.26)))
+ self.ghost.figure:fade(g*(1-smooth((p-0.06)/0.36)))
+ self.light.place(p,x,y,w,h)
+ self.light.lines:fade(smooth(p/0.2)*(1-smooth((p-0.45)/0.5)))
+ for _,u in ipairs(k.units) do
+  if u.from then
+   local a=smooth((p-u.from)/u.len)
+   u:fade(a)
+   if u.lid then u.lid:Show(a>0 and a<1);k.tint(u.lid,WHITE,math.floor(255*(1-a))) end
+   if u.bar and u.bar.scale~=a then u.bar.scale=a;u.bar.draw() end
   end
  end
+ if p>=1 then self.opening=false end
+ self.over:Show(p<1)
+end
+
+-- the HUD figure and ours are one figure: same place, same height, one fades into the other
+function TrioHealthWindow:PlaceFigure(m,ox,oy,st)
+ local k,s=self.k,SILHOUETTE
+ local fig=self.figs[self.variant]
+ local sy=s[4]/124
+ local small=(121.7-12)*sy*st.ky/fig.h
+ local cx=st.x+(s[1]+22.9*s[3]/48)*st.kx
+ local top=st.y+(s[2]+12*sy)*st.ky
+ local t={s=lerp(small,1,m)}
+ t.x=lerp(cx-ox-fig.cx*small,0,m)
+ t.y=lerp(top-oy-fig.y*small,0,m)
+ self.pose=t
+ for _,zone in ipairs(fig.zones) do
+  local d=zone.d
+  place_fig(k,zone.red,t,d.x,d.y,d.w,d.h)
+  place_fig(k,zone.edge,t,d.x,d.y,d.w,d.h)
+ end
+ self.figure:fade(smooth((self.p-0.02)/0.4))
+ self:Fill()
+ local q=t.s/small
+ local sw,sh=s[3]*st.kx*q,s[4]*st.ky*q
+ local gx=ox+t.x+fig.cx*t.s-22.9/48*sw
+ local gy=oy+t.y+fig.y*t.s-12/124*sh
+ local g=self.ghost
+ k.place(g.lost,gx,gy,sw,sh)
+ if g.hp>0.001 then k.place(g.life,gx,gy+sh*(1-g.hp),sw,sh*g.hp) end
+end
+
+-- six limb bars travel with their captions; the HUD's own words give way to ours on the road
+function TrioHealthWindow:PlaceLabels(m,p,ox,oy,st)
+ local k=self.k
+ self.names:fade(smooth((p-0.2)/0.4))
+ local function mix(a,b)
+  local o={}
+  for i=1,4 do o[i]=lerp(a[i] or 255,b[i] or 255,m) end
+  return o
+ end
+ for z,l in ipairs(self.labels) do
+  local slot=PANEL.slots[z]
+  local x,y=lerp(st.x+slot[1]*st.kx-ox,l.x,m),lerp(st.y+slot[2]*st.ky-oy,l.y,m)
+  local w,h=lerp(66*st.kx,76,m),lerp(5*st.ky,6,m)
+  local tx,ty=lerp(st.kx,1,m),lerp(st.ky,1,m) -- the frame's line
+  k.place(l.frame,x-tx,y-ty,w+2*tx,h+2*ty);k.place(l.red,x,y,w,h)
+  k.place(l.name,x,y-lerp(17,20,m))
+  k.place(self.ghost.caps[z],ox+x-st.kx,oy+y-20*st.ky,68*st.kx,18*st.ky)
+  k.tint(l.frame,mix({8,9,7,230},{10,11,10}));k.tint(l.red,mix({108,52,39},HURT))
+  k.tint(l.amber.main,mix({142,104,44},AMBER));k.tint(l.bone.main,mix({218,199,190},BONE))
+  local part=self.live.parts[z]
+  l.amber.now=part and (part.base+part.temp)/part.max or 0
+  l.bone.now=part and part.base/part.max or 0
+  for _,b in ipairs({l.amber,l.bone}) do
+   if m>=1 then b.now=nil end
+   b.x,b.y,b.w,b.h,b.mix=x,y,w,h,m
+   b.draw()
+  end
+ end
+end
+
+-- one step of the unfold; a long frame never makes it jump
+function TrioHealthWindow:Advance(ms)
+ local dt=time_global()-(self.moved or time_global())
+ self.moved=time_global()
+ local step=ms>0 and math.min(dt,40)/ms or 1
+ self:Unfold(self.p+(self.folding and -step or step))
+end
+
+-- the closed window goes back into the panel: from here on it is a picture on the HUD without input
+function TrioHealthWindow:Fold()
+ self.folding,self.moved=true,time_global()
+ self.live=M.snapshot()
+ self.ghost.set(self.live)
+ self.over:Show(true)
+ self:ShowTip(nil)
+end
+-- true once it is folded away
+function TrioHealthWindow:Folded()
+ self:Advance(CLOSE_MS)
+ return self.p<=0
 end
 
 function TrioHealthWindow:BuildTreatment(win)
  local k=self.k
  local page=k.box(win,FX,FY,588,376)
  self.treat=page
- self.reveal[#self.reveal]=nil -- it holds the flying figure, its other children are masked one by one
- k.track[page]={self.reveal,FX,FY}
+ k.group(FX+378,FY+8)
  k.img(page,"glow",78,8,300,360)
+ self.figure=k.group(0,WIN_H)
  -- figures: per zone lost (red), temporary (amber), permanent (bone), outline
  self.figs={}
  for v=1,2 do
   local box=k.box(page,MAN_X,MAN_Y,300,346)
-  self.reveal[#self.reveal]=nil -- the figure flies, it is never masked
   local zones={}
   for z=1,6 do
    local d=atlas.figs[v][z]
    local f="f"..(v-1).."_"..z-1
-   zones[z]={d=d,f=f,red=k.img(box,f,d.x,d.y,d.w,d.h,argb(HURT)),amber=k.img(box,f,d.x,d.y,d.w,d.h,argb(AMBER)),bone=k.img(box,f,d.x,d.y,d.w,d.h,argb(BONE))}
+   zones[z]={d=d,f=f,red=k.img(box,f,d.x,d.y,d.w,d.h,HURT),amber=k.img(box,f,d.x,d.y,d.w,d.h,AMBER),bone=k.img(box,f,d.x,d.y,d.w,d.h,BONE)}
   end
   for z=1,6 do
    local d=zones[z].d
-   zones[z].edge=k.img(box,"e"..(v-1).."_"..z-1,d.x,d.y,d.w,d.h,argb({139,135,121}))
+   zones[z].edge=k.img(box,"e"..(v-1).."_"..z-1,d.x,d.y,d.w,d.h,{139,135,121})
    zones[z].edge:Show(false)
   end
-  self.figs[v]={box=box,zones=zones}
+  local top,bottom,left,right=1e9,0,1e9,0
+  for z=1,6 do
+   local d=zones[z].d
+   top,bottom,left,right=math.min(top,d.y),math.max(bottom,d.y+d.h),math.min(left,d.x),math.max(right,d.x+d.w)
+  end
+  self.figs[v]={box=box,zones=zones,y=top,h=bottom-top,cx=(left+right)/2}
  end
  self.labels={}
+ self.names=k.group(0,WIN_H)
  for z=1,6 do
   local x,y=MAN_X+LABEL[z][1],MAN_Y+LABEL[z][2]
+  k.unit=self.names
   local name=k.text(page,"t_l",x,y-20,90,17,tr(M.parts[z]),TXT)
-  k.img(page,"white",x-1,y-1,78,8,argb({10,11,10}))
-  local red=k.img(page,"white",x,y,76,6,argb(HURT))
+  k.unit=nil -- the bars are on the HUD panel already
+  local frame=k.img(page,"white",x-1,y-1,78,8,{10,11,10})
+  local red=k.img(page,"white",x,y,76,6,HURT)
   local amber=make_bar(k,page,x,y,76,6,"white",AMBER)
   local bone=make_bar(k,page,x,y,76,6,"white",BONE)
-  self.labels[z]={x=x,y=y,name=name,red=red,amber=amber,bone=bone}
+  self.labels[z]={x=x,y=y,name=name,frame=frame,red=red,amber=amber,bone=bone}
   self.bars["a"..z]=amber;self.bars["b"..z]=bone
  end
  -- the two item lists on the right
  self.store={}
  for i,s in ipairs(STORE) do
+  local panel=k.group(FX+s.x+190,FY+s.title)
+  panel.len=0.2
   k.img(page,"group",s.x,s.y,190,150)
   local title=k.text(page,"t_l",s.x+4,s.title,185,19,"",TXT)
-  local line=k.img(page,"white",s.x,s.title+19,193,1,argb(HURT))
+  local line=k.img(page,"white",s.x,s.title+19,193,1,HURT)
   local scroll=self.xml:InitScrollView("store_"..self.suffix,page)
   k.place(scroll,s.x,s.y)
-  k.note(page,scroll,s.x,s.y,190)
+  -- the native scrollbar has no opacity: a piece of the panel under it lies on top and clears away
+  local items=k.group(FX+s.x+190,FY+s.title)
+  items.scroll,items.on=scroll,panel
+  k.unit=nil
+  local lid=k.img(page,"group",s.x+168,s.y,22,150);k.crop(lid,"group",168/190,0,1,1)
+  items.lid=lid
   local hover=k.img(page,"hover_big",s.x,s.y,CELL,50);hover:Show(false)
-  self.store[i]={x=s.x,y=s.y,title=title,line=line,scroll=scroll,hover=hover,keys={}}
+  self.store[i]={x=s.x,y=s.y,title=title,line=line,scroll=scroll,items=items,hover=hover,keys={}}
  end
  -- connector lines from the chosen zone to both list titles
  self.wires={}
- for i=1,12 do
-  self.wires[i]=k.img(page,"white",0,0,1,1);self.wires[i]:Show(false)
-  local r=self.reveal[#self.reveal];r.right,r.top=WIN_W,FY -- moved later
- end
+ k.group(WIN_W,FY)
+ for i=1,12 do self.wires[i]=k.img(page,"white",0,0,1,1);self.wires[i]:Show(false) end
+ k.unit=nil
 end
 
 function TrioHealthWindow:BuildRows(win)
@@ -313,7 +578,9 @@ function TrioHealthWindow:BuildRows(win)
  self.pages={}
  for t=2,4 do
   local page=k.box(win,FX,FY,588,376)
+  local unit=k.group(FX+ROWS_X+489,FY+ROWS_Y)
   local scroll=self.xml:InitScrollView("rows_"..self.suffix,page)
+  unit.scroll=scroll
   k.place(scroll,ROWS_X,ROWS_Y)
   local rows={}
   for i,def in ipairs(ROWS[t]) do
@@ -323,14 +590,14 @@ function TrioHealthWindow:BuildRows(win)
    row:SetAutoDelete(true)
    k.img(row,"row",0,0,489,89)
    if i<#ROWS[t] then k.img(row,"rowline",0,87,489,2) end
-   k.img(row,"i_"..icon,6,10,21,21,argb({228,223,209}))
+   k.img(row,"i_"..icon,6,10,21,21,{228,223,209})
    k.text(row,"t_w",33,3,113,35,tr("row_"..key),TXT)
    local o={key=key,top=(i-1)*89,cells={},ids={}}
    if key=="w" then
     o.kg=k.text(row,"t_l",6,36,160,18,"",{165,161,150})
    else
-    k.img(row,"white",5,41,128,8,argb({63,61,55}))
-    k.img(row,"white",6,42,126,6,argb({5,6,5}))
+    k.img(row,"white",5,41,128,8,{63,61,55})
+    k.img(row,"white",6,42,126,6,{5,6,5})
     o.bar=make_bar(k,row,6,42,126,6,"white",BONE,M.DEF[key]~=nil)
     self.bars["r_"..key]=o.bar
    end
@@ -340,13 +607,14 @@ function TrioHealthWindow:BuildRows(win)
     local col,line=math.floor((n-1)/2),(n-1)%2
     local x,y=169+col*42,5+line*39
     local icon_o=make_icon(k,row,x+2,y,38)
-    local badge=k.img(row,"white",x+1,y,10,13,argb({13,16,13},217))
+    local badge=k.img(row,"white",x+1,y,10,13,{13,16,13,217})
     local count=k.text(row,"t_l",x+3,y,30,13,"",COUNT)
     o.cells[n]={icon=icon_o,badge=badge,count=count,x=x,y=y}
    end
    scroll:AddWindow(row,true)
    rows[i]=o
   end
+  k.unit=nil
   self.pages[t]={page=page,scroll=scroll,rows=rows}
  end
 end
@@ -355,7 +623,9 @@ function TrioHealthWindow:BuildQueue(win)
  local k=self.k
  self.queue_scroll=self.xml:InitScrollView("queue_"..self.suffix,win) -- no wrapper box: it would cover the pages
  k.place(self.queue_scroll,FX+QUEUE_X,FY+QUEUE_Y)
- k.note(win,self.queue_scroll,FX+QUEUE_X,FY+QUEUE_Y,57)
+ self.queue_unit=k.group(FX+QUEUE_X+57,FY+QUEUE_Y)
+ self.queue_unit.scroll=self.queue_scroll
+ k.unit=nil
  self.queue_sig=nil
 end
 
@@ -367,6 +637,7 @@ function TrioHealthWindow:FillQueue()
  local k,scroll=self.k,self.queue_scroll
  local pos=scroll:GetCurrentScrollPos()
  scroll:Clear()
+ self.queue_unit:clear();k.unit=self.queue_unit
  self.queue_cells={}
  for i=1,math.max(6,#self.draft) do
   local row=self.xml:InitStatic("box",nil)
@@ -380,6 +651,7 @@ function TrioHealthWindow:FillQueue()
   end
   scroll:AddWindow(row,true)
  end
+ k.unit=nil
  if grew then scroll:ScrollToEnd() elseif pos then scroll:SetScrollPos(pos) end
 end
 
@@ -388,17 +660,17 @@ function TrioHealthWindow:BuildTip()
  local tip=k.box(self,0,0,276,100)
  self.tip={box=tip,rows={},parts={}}
  local t=self.tip
- t.edge=k.img(tip,"white",-1,-1,278,102,argb({52,54,50},153))
- t.bg=k.img(tip,"white",0,0,276,100,argb({11,12,11},244))
+ t.edge=k.img(tip,"white",-1,-1,278,102,{52,54,50,153})
+ t.bg=k.img(tip,"white",0,0,276,100,{11,12,11,244})
  t.name=k.text(tip,"h_l",11,9,260,19,"",{236,231,218})
  for i=1,15 do
   local box=k.box(tip,8,0,260,25)
-  k.img(box,"white",0,0,260,25,argb({26,28,26},200))
-  local frame=k.img(box,"white",0,0,24,24,argb({61,117,144}))
-  local fill=k.img(box,"white",1,1,22,22,argb({29,59,75}))
+  k.img(box,"white",0,0,260,25,{26,28,26,200})
+  local frame=k.img(box,"white",0,0,24,24,{61,117,144})
+  local fill=k.img(box,"white",1,1,22,22,{29,59,75})
   local icons={}
   for _,n in ipairs({"time","heart","rad","food","water","bed","bolt","drop","psy","bio","kg","vest","dizz"}) do
-   icons[n]=k.img(box,"i_"..n,3.5,3.5,17,17,argb({121,189,219}))
+   icons[n]=k.img(box,"i_"..n,3.5,3.5,17,17,{121,189,219})
   end
   t.rows[i]={box=box,frame=frame,fill=fill,icons=icons,label=k.text(box,"t_w",32,0,138,25,""),value=k.text(box,"t_r",175,0,78,25,"",{207,202,189})}
  end
@@ -409,8 +681,8 @@ function TrioHealthWindow:BuildTip()
   for j,g in ipairs({"head","torso","arms","legs"}) do
    local x=(j-1)*65
    local name=k.text(box,"t_l",x,19,59,15,tr(g),{119,116,107})
-   k.img(box,"white",x,36,59,3,argb({45,44,40}))
-   local fill=k.img(box,"white",x,36,59,3,argb(i==1 and AMBER or BONE))
+   k.img(box,"white",x,36,59,3,{45,44,40})
+   local fill=k.img(box,"white",x,36,59,3,i==1 and AMBER or BONE)
    local value=k.text(box,"t_l",x,41,59,15,"",{165,161,150})
    cols[j]={name=name,fill=fill,value=value}
   end
@@ -433,13 +705,13 @@ function TrioHealthWindow:ShowTip(sec,bottom_of_cell)
   if d then
    k.place(row.box,8,y)
    local bad,time=d[4],d[1]=="time"
-   row.frame:SetTextureColor(argb(bad and {135,48,44} or time and {125,120,92} or {61,117,144}))
-   row.fill:SetTextureColor(argb(bad and {69,24,24} or time and {56,54,42} or {29,59,75}))
+   k.tint(row.frame,bad and {135,48,44} or time and {125,120,92} or {61,117,144})
+   k.tint(row.fill,bad and {69,24,24} or time and {56,54,42} or {29,59,75})
    for n,c in pairs(row.icons) do
     c:Show(n==d[1])
-    if n==d[1] then c:SetTextureColor(argb(bad and {224,87,76} or time and {207,201,162} or {121,189,219})) end
+    if n==d[1] then k.tint(c,bad and {224,87,76} or time and {207,201,162} or {121,189,219}) end
    end
-   row.label:SetText(d[2]);row.value:SetText(d[3]);row.value:SetTextColor(argb(bad and {224,87,76} or {207,202,189}))
+   row.label:SetText(d[2]);row.value:SetText(d[3]);k.tint(row.value,bad and {224,87,76} or {207,202,189})
    y=y+26
   end
  end
@@ -452,7 +724,7 @@ function TrioHealthWindow:ShowTip(sec,bottom_of_cell)
    k.place(p.box,11,y+6)
    for j,col in ipairs(p.cols) do
     local me=self.zone and M.GROUP[self.zone]==j
-    col.name:SetTextColor(argb(me and WHITE or {119,116,107}))
+    k.tint(col.name,me and WHITE or {119,116,107})
     local f=math.min(1,values[j]/(j<3 and 11 or 5))
     col.fill:Show(f>0);k.place(col.fill,(j-1)*65,36,59*f,3)
     col.value:SetText(values[j]>0 and "+"..values[j] or "-")
@@ -485,6 +757,7 @@ function TrioHealthWindow:Planned()
 end
 
 function TrioHealthWindow:Refresh(force)
+ local k=self.k
  self.stock=M.stock()
  self.live=M.snapshot()
  self.plan=self:Planned()
@@ -495,8 +768,8 @@ function TrioHealthWindow:Refresh(force)
  for i,t in ipairs(self.tabs) do
   local on=i==self.tab
   t.on:Show(on);t.off:Show(not on)
-  t.text:SetTextColor(argb(on and TXT_HI or TXT_DIM))
-  t.icon:SetTextureColor(argb(on and TXT_HI or TXT_DIM))
+  k.tint(t.text,on and TXT_HI or TXT_DIM)
+  k.tint(t.icon,on and TXT_HI or TXT_DIM)
  end
  local queued=#self.draft>0
  self.go_on:Show(queued);self.go_off:Show(not queued)
@@ -509,6 +782,7 @@ function TrioHealthWindow:Refresh(force)
 end
 
 function TrioHealthWindow:FillStore()
+ local k=self.k
  local set,z=self.avail,self.zone
  local lists
  if z then
@@ -526,14 +800,15 @@ function TrioHealthWindow:FillStore()
    sig[#sig+1]=sec..":"..counts[n]
   end
   sig=table.concat(sig,"|")
-  store.title:SetText(tr(l.title));store.line:SetTextureColor(argb(l.colour))
+  store.title:SetText(tr(l.title));k.tint(store.line,l.colour)
   store.keys=l.keys
   if sig~=store.sig then
    store.sig=sig
-   local k,scroll=self.k,store.scroll
+   local scroll=store.scroll
    local pos=store.zone==self.zone and scroll:GetCurrentScrollPos() or 0
    store.zone=self.zone
    scroll:Clear()
+   store.items:clear();k.unit=store.items
    for first=1,#l.keys,3 do
     local row=self.xml:InitStatic("box",nil)
     row:SetWndSize(vector2():set(k.x(3*CELL),k.y(50)));row:SetAutoDelete(true)
@@ -544,13 +819,14 @@ function TrioHealthWindow:FillStore()
       make_icon(k,row,c*CELL+(CELL-47)/2,1,47).set(sec,255)
       if counts[n]>1 then
        local str=tostring(counts[n])
-       k.img(row,"white",c*CELL+1,0,4+7*#str,13,argb({13,16,13},217))
+       k.img(row,"white",c*CELL+1,0,4+7*#str,13,{13,16,13,217})
        k.text(row,"t_l",c*CELL+4,0,30,13,str,COUNT)
       end
      end
     end
     scroll:AddWindow(row,true)
    end
+   k.unit=nil
    scroll:SetScrollPos(pos)
   end
  end
@@ -653,27 +929,29 @@ function TrioHealthWindow:Fill()
 end
 
 function TrioHealthWindow:Zones()
+ local k=self.k
  local alpha=function(z) return (self.zone and self.zone~=z) and 115 or 255 end
  for v=1,2 do
   for z,zone in ipairs(self.figs[v].zones) do
    local a=alpha(z)
-   zone.red:SetTextureColor(argb(HURT,a));zone.amber:SetTextureColor(argb(AMBER,a));zone.bone:SetTextureColor(argb(BONE,a))
+   k.tint(zone.red,HURT,a);k.tint(zone.amber,AMBER,a);k.tint(zone.bone,BONE,a)
    zone.edge:Show(self.zone==z or self.hover_zone==z)
-   zone.edge:SetTextureColor(argb(self.zone==z and {238,231,216} or {139,135,121}))
+   k.tint(zone.edge,self.zone==z and {238,231,216} or {139,135,121})
   end
  end
  for z,l in ipairs(self.labels) do
-  l.name:SetTextColor(argb((self.zone==z or self.hover_zone==z) and WHITE or TXT,alpha(z)))
+  k.tint(l.name,(self.zone==z or self.hover_zone==z) and WHITE or TXT,alpha(z))
  end
 end
 
 function TrioHealthWindow:Wires()
+ local k=self.k
  local used=0
  local function seg(x1,y1,x2,y2,colour)
   used=used+1
   local c=self.wires[used]
   if not c then return end
-  c:Show(true);c:SetTextureColor(argb(colour))
+  c:Show(true);k.tint(c,colour)
   self.k.place(c,math.min(x1,x2),math.min(y1,y2),math.max(1.2,math.abs(x2-x1)),math.max(1.2,math.abs(y2-y1)))
  end
  local z=self.zone
@@ -780,7 +1058,7 @@ end
 function TrioHealthWindow:Click()
  local last=self.picked
  self.picked=nil -- every intervening click breaks the pair
- if self.opening then return end
+ if self.p<GROW then return end -- still growing
  local h=self:Hit(self:Cursor())
  if not h then return end
  if h.kind=="go" then return self:Accept() end
@@ -841,19 +1119,16 @@ function TrioHealthWindow:Update()
  local now=time_global()
  local dt=now-(self.last or now)
  self.last=now
- if self.opening then
-  self:Unmask()
-  self.open_at=self.open_at or now-dt
- end
+ if self.folding then return end -- trio_health steps it
  if self.held and now>=self.held.at then
   self:Step(self.held.row,self.held.dir);self.held.at=now+110
   self:Refresh(false)
  end
- if now>=(self.refresh_at or 0) then self:Refresh(false) end
- if not self.opening then self:Hover() end
+ -- a refresh reads the whole inventory, so it waits until nothing moves
+ if now>=(self.refresh_at or 0) and not self.opening then self:Refresh(false) end
+ if self.p>=GROW then self:Hover() end
  for _,b in pairs(self.bars) do b.step(dt/ANIM) end
- if self.tab==1 then self:Fill() end
- if self.opening then self:Unfold(OPEN_MS>0 and (now-self.open_at)/OPEN_MS or 1) end
+ if self.opening then self:Advance(OPEN_MS) elseif self.tab==1 then self:Fill() end
 end
 
 function TrioHealthWindow:Accept() return trio_health.close(self,true) end
@@ -879,47 +1154,8 @@ function TrioHealthWindow:Close()
  return trio_health.close(self,false)
 end
 
--- the closed window folding back into the corner: a passive picture on the HUD, no input
-class "TrioHealthFold" (CUIScriptWnd)
-function TrioHealthFold:__init(src) super()
- self:SetAutoDelete(true);self:SetWndRect(Frect():set(0,0,1024,768))
- self.xml=CScriptXmlInit();self.xml:ParseFile("trio_health.xml")
- local _,r=ratio()
- local k=Kit.new(self.xml,r)
- self.k=k
- local win=k.box(self,WIN_X,WIN_Y,WIN_W,WIN_H)
- self.bg=k.img(win,"window",0,0,WIN_W,WIN_H)
- self.zones={}
- if src.tab==1 then
-  local box=k.box(win,FX+MAN_X,FY+MAN_Y,300,346)
-  for z,zone in ipairs(src.figs[src.variant].zones) do
-   local d=zone.d
-   local function layer(c) return k.img(box,zone.f,d.x,d.y,d.w,d.h,argb(c)) end
-   local red=layer(HURT)
-   red:Show(src.plan.parts[z]~=nil)
-   self.zones[z]={d=d,f=zone.f,red=red,amber=layer(AMBER),bone=layer(BONE),a=src.bars["a"..z].cur[1],b=src.bars["b"..z].cur[1]}
-  end
- end
- self.from,self.at=src.e,time_global()
- self:Step()
-end
--- true once it is folded away
-function TrioHealthFold:Step()
- local t=CLOSE_MS>0 and math.max(0,(time_global()-self.at)/CLOSE_MS) or 1
- if t>=1 then return true end
- local e=self.from*(1-t*t)
- grow_bg(self.k,self.bg,e)
- local p=pose(e)
- for _,zone in ipairs(self.zones) do
-  local d=zone.d
-  place_fig(self.k,zone.red,p,d.x,d.y,d.w,d.h)
-  fill_zone(self.k,zone.amber,zone,zone.a,p)
-  fill_zone(self.k,zone.bone,zone,zone.b,p)
- end
- return false
-end
-
--- up to three queue cells above the HUD figure (above the window while it is open)
+-- up to three queue cells above the HUD panel (above the window while it is open)
+local RUN_GAP=6
 class "TrioHealthRun" (CUIScriptWnd)
 function TrioHealthRun:__init() super()
  self:SetAutoDelete(true);self:SetWndRect(Frect():set(0,0,1024,768))
@@ -927,18 +1163,25 @@ function TrioHealthRun:__init() super()
  local _,r=ratio()
  local k=Kit.new(self.xml,r)
  self.k=k
- self.row=k.box(self,8,630,140,36)
+ self.st=status_rect(r)
+ self.row=k.box(self,self.st.x,0,140,36)
+ self.unit=k.group(0,0) -- appears and leaves softly as well
  self.cells={}
  for i=1,3 do
   local box=k.box(self.row,(i-1)*38,0,36,36)
-  k.img(box,"slot",0,0,36,36,GetARGB(i==1 and 255 or 140,255,255,255))
+  k.img(box,"slot",0,0,36,36,{255,255,255,i==1 and 255 or 140})
   self.cells[i]={box=box,icon=make_icon(k,box,3,3,30)}
  end
- self.progress=k.img(self.row,"white",4,31,1,2,argb(BONE))
- self.badge=k.img(self.row,"white",92,-5,24,15,argb({13,16,13},240))
+ self.progress=k.img(self.row,"white",4,31,1,2,BONE)
+ self.badge=k.img(self.row,"white",92,-5,24,15,{13,16,13,240})
  self.more=k.text(self.row,"t_l",96,-5,30,15,"",COUNT)
+ self.unit:fade(0)
 end
-function TrioHealthRun:Sync(list,fraction,open)
+-- top: the upper edge of what the queue stands on, the HUD panel or the window growing out of it
+function TrioHealthRun:Sync(list,fraction,top)
+ local now=time_global()
+ self.unit:fade(math.min(1,self.unit.a+math.min(40,now-(self.at or now))/150))
+ self.at=now
  for i,c in ipairs(self.cells) do
   c.box:Show(list[i]~=nil)
   if list[i] then c.icon.set(list[i],255) end
@@ -948,5 +1191,5 @@ function TrioHealthRun:Sync(list,fraction,open)
  if extra>0 then self.more:SetText("+"..extra) end
  self.progress:Show(fraction~=nil and fraction>0)
  if fraction and fraction>0 then self.k.place(self.progress,4,31,28*math.min(1,fraction),2) end
- self.k.place(self.row,8,open and 205 or 630)
+ self.k.place(self.row,self.st.x,(top or self.st.y)-RUN_GAP-36)
 end

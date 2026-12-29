@@ -1,10 +1,8 @@
-# YaruncleAddons 0.3.6
+# YaruncleAddons 0.3.7
 
-**[Полная версия 0.3.6](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-0.3.6.7z)** · [Патч с 0.3.3](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-Patch-0.3.3-to-0.3.6.7z) · [Патч с 0.3.5](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-Patch-0.3.5-to-0.3.6.zip)
+**[Патч 0.3.6 → 0.3.7](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.7/YaruncleAddons-Patch-0.3.6-to-0.3.7.zip)** · [Что изменилось](docs/changes/0.3.7.md) · [0.3.6](docs/changes/0.3.6.md)
 
-[Ченчлог и обновление до 0.3.6](docs/changes/0.3.6.md) · [0.3.5](docs/changes/0.3.5.md) · [0.3.4](docs/changes/0.3.4.md)
-
-Поддерживается только **GAMMA 0.9.5.1**. Для кооператива у всех игроков должны быть **xrRazom 1.6** и **YaruncleAddons 0.3.6**.
+Поддерживается только **GAMMA 0.9.5.1**. В кооперативе у всех игроков должны быть **xrRazom 1.6** и **YaruncleAddons 0.3.7**.
 
 ## Визор
 
@@ -12,19 +10,18 @@
 
 ## Установка и обновление
 
-- Закройте игру. В MO2 нажмите **Ctrl + M** и выберите один архив.
-- С **0.3.3** установите **YaruncleAddons-Patch-0.3.3-to-0.3.6.7z** под именем прежнего мода и выберите **«Объединить»**. Все изменения 0.3.4 и 0.3.5 уже внутри.
-- С **0.3.5** установите **YaruncleAddons-Patch-0.3.5-to-0.3.6.zip** тем же способом через **«Объединить»**.
-- Для остальных версий и чистой установки используйте **YaruncleAddons-0.3.6.7z**. При обновлении выберите **«Заменить»**. Дополнительно ставить патчи не нужно.
-- Отключите отдельный тестовый мод **Visor11**, если ставили его. Оставьте включённой одну версию YaruncleAddons.
-- В левой панели MO2 сверху вниз должны идти **xrRazom Co-op**, **YaruncleAddons**, **Anomaly Optimization**. Для кооператива всем игрокам нужны **GAMMA 0.9.5.1**, **xrRazom 1.6** и **YaruncleAddons 0.3.6**.
+В этом выпуске только патч. Для чистой установки или перехода с более ранних версий сначала установите [полную версию 0.3.6](https://github.com/Viktor100500/YaruncleAddons/releases/download/v0.3.6/YaruncleAddons-0.3.6.7z) через **Ctrl + M** в MO2. При обновлении старого мода выберите **«Заменить»**.
 
-**📦 Полная версия 0.3.6**
+- Закройте игру. В MO2 нажмите **Ctrl + M** и выберите **YaruncleAddons-Patch-0.3.6-to-0.3.7.zip**. Установите под именем прежнего мода и нажмите **«Объединить»**.
+- Отключите отдельный **YA Radio 23**, если ставили его раньше. Оставьте включённой одну версию YaruncleAddons.
+- Внизу левой панели MO2 сверху вниз должны идти **xrRazom Co-op**, **YaruncleAddons**, **Anomaly Optimization**.
+
+**Чистая установка с нуля**
 
 1. Закройте игру. Обновите GAMMA до **0.9.5.1**. Если у вас ещё нет [Anomaly Optimization 1.1.0](https://github.com/Viktor100500/Anomaly-Optimization/releases/download/v1.1.0/Anomaly-Optimization-1.1.0.zip), установите её отдельно.
 2. Откройте **YaruncleAddons-0.3.6.7z** через **Ctrl + M** в MO2. Это полный архив мода. Промежуточные версии ставить не нужно.
 3. Установите мод. При обновлении выберите имя прежнего мода и нажмите **«Заменить»**.
-4. Оставьте включённой одну версию YaruncleAddons. **Отключите отдельные Client Loot Fix, N.D.A., YA Compatibility xrRazom 1.6, YaruncleAddonsRazborkaExp, YaruncleHelmets, Bandana, FieldAid AutoInjector и YAR Field Kit, если ставили их раньше.** Отключите и старые тестовые сборки рук YAR 0.6, HandStudy Samples, Coffee, Coffee-Campfire и Smoking r1.
+4. Установите **YaruncleAddons-Patch-0.3.6-to-0.3.7.zip** поверх 0.3.6 через **«Объединить»**. Отключите отдельные YA Radio 23 и Visor11, если они остались. Оставьте включённой одну версию YaruncleAddons. **Отключите отдельные Client Loot Fix, N.D.A., YA Compatibility xrRazom 1.6, YaruncleAddonsRazborkaExp, YaruncleHelmets, Bandana, FieldAid AutoInjector и YAR Field Kit, если ставили их раньше.** Отключите и старые тестовые сборки рук YAR 0.6, HandStudy Samples, Coffee, Coffee-Campfire и Smoking r1.
 5. Штатные **FDDA**, **FDDA Enhanced Animations**, **FDDA Redone**, **Coffee in the Zone**, **Better Cigarettes Animations** и **Items Model Drop After Usage** оставьте включёнными.
 6. Внизу левой панели MO2 сверху вниз должны идти **YaruncleAddons**, затем **Anomaly Optimization**. YaruncleAddons должен стоять ниже xrRazom Co-op и штатных модов на анимации рук.
 
@@ -60,16 +57,12 @@
 
 В **LSZ AI Tweaks** хост может отдельно включить допрос раненых и добивание другими NPC. Для допроса без добивания включите только первую галочку и нажмите «Применить».
 
-Откройте **MCM → YaruncleAddons**. Здесь можно выбрать лицо, голос круга реплик и назначить клавишу «Сесть / встать». Доступны 19 голосов NPC и «Авто (по группировке)». По умолчанию включён режим «Авто», а для посадки используется **End**. Клавиша открытия круга настраивается в Voiced Actor Refined.
+Откройте **MCM → YaruncleAddons**. Здесь можно выбрать лицо, голос круга реплик и назначить клавишу «Сесть / встать». Нажмите на голос, чтобы услышать пример. Клавиши круга реплик и лечения также настраиваются на этой странице. По умолчанию включён режим «Авто», а для посадки используется **End**.
 
 Нажмите **«Применить»**, чтобы сохранить изменения. **«Сбросить»** отменяет несохранённые правки на странице. Чтобы вернуть «Авто» и **End**, нажмите **«По умолч.» → «Применить»**.
 
-При обновлении сохраняются прежние значения `trio_voice/voice` и `trio_pose/keybind` в `axr_options.ltx`. Переносить их вручную не нужно.
+Прежние настройки сохраняются. Если был выбран английский голос наёмника, игра использует оставшийся английский вариант.
 
-## Проверка архивов 0.3.6
+## Проверка патча 0.3.7
 
-Поместите три архива в `dist/0.3.6`. Понадобятся Python 3.11+ и 7zz в PATH. Для проверки обоих обновлений передайте оригинальные полные архивы 0.3.3 и 0.3.5.
-
-```sh
-python3 tools/verify_036.py /path/to/YaruncleAddons-0.3.3.zip /path/to/YaruncleAddons-0.3.5.7z
-```
+SHA-256 архива `YaruncleAddons-Patch-0.3.6-to-0.3.7.zip` — `639703a8e25cd3d0fee326b8be4acf70d7896b2838313fffea8e44fae142c2ac`. В `tools/patch-036-037.txt` перечислены все 61 файл патча. Аудиофайлы станции входят в ZIP выпуска. Их контрольные суммы находятся в `tools/assets-037.sha256`.

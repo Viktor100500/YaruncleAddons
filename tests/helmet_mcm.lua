@@ -4,6 +4,7 @@ local function load(name)
  local f=assert(loadfile('gamedata/scripts/'..name..'.script'))
  setfenv(f,env);f();return env
 end
+trio_mcm_ui=load('trio_mcm_ui')
 trio_voice_mcm={get_option=function() return {id='voice'} end}
 trio_head=load('trio_head')
 for _,catalog in ipairs({false,{bare_only=true,suits={a={}}},{heads={{id='f00',front=1}},helmets={},suits={a={}}}}) do
@@ -14,7 +15,7 @@ for _,catalog in ipairs({false,{bare_only=true,suits={a={}}},{heads={{id='f00',f
  for _,id in ipairs({'voice','voice_key','keybind','health_key'}) do assert(found[id],id) end
  assert(found.voice_key.def==46 and found.keybind.def==207 and found.health_key.def==35)
  if catalog and not catalog.bare_only then assert(found.face.content[1][1]=='auto')
- else assert(not found.face and not found.face_desc) end
+ else assert(not found.face and not found.face_table) end
 end
 local values={}
 ui_mcm={get=function(key) return values[key] end}

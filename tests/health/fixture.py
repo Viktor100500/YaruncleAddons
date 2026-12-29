@@ -2,7 +2,10 @@
 import json
 import re
 from pathlib import Path
-from lupa.luajit21 import LuaRuntime
+try:
+    from lupa.luajit21 import LuaRuntime
+except ImportError:  # no LuaJIT in the macOS wheels
+    from lupa.lua51 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = (ROOT / "research/healing-menu/prototype/app2.js").read_text(encoding="utf-8")

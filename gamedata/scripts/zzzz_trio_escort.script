@@ -12,6 +12,148 @@ local function task_entry()
     return tm and tm.task_info and tm.task_info[TASK]
 end
 
+-- xrRazom drives the mirror's body but disables its animation manager.
+-- Mirror the scanner only while the host's actual item is attached. Never
+-- create inventory, issue AI orders or infer quest completion on a peer.
+local PROP, EVENT = "trio_measure_scanner", "trio:scanner"
+local active, mirrors, next_check = {}, {}, 0
+
+local function visible(npc)
+    local item=npc:object("anomaly_scaner")
+    return item and item:attachable_item_enabled()
+end
+
+local function detach(npc)
+    if npc and npc:get_attachment(PROP) then npc:remove_attachment(PROP) end
+end
+
+local function drop_mirror(id)
+    if not mirrors[id] then return end
+    mirrors[id]=nil
+    detach(level.object_by_id(id))
+end
+
+local function receive_prop(payload,sender)
+    if sender~="host" or not XrrIsConnected() or XrrPeerWorldOrphaned then return end
+    local id,section=tostring(payload):match("^(%d+)|([%w_]*)$")
+    id=tonumber(id)
+    if not id or id<=0 or id>=65535 then return end
+    if section=="" then return drop_mirror(id) end
+    mirrors[id]={section=section,expires=time_global()+2500}
+end
+
+local function show_prop(npc)
+    if visible(npc) then return detach(npc) end
+    if npc:get_attachment(PROP) then return end
+    local ini=system_ini()
+    local function field(key) return ini:r_string("anomaly_scaner",key) end
+    local function xyz(key)
+        local x,y,z=field(key):match("^%s*([^,]+),([^,]+),([^,]+)")
+        return tonumber(x),tonumber(y),tonumber(z)
+    end
+    local x,y,z=xyz("attach_position_offset")
+    local h,p,b=xyz("attach_angle_offset")
+    local prop=npc:add_attachment(PROP,field("visual"))
+    if prop then
+        prop:set_parent_bone(field("attach_bone_name"))
+        prop:set_position(x,y,z)
+        prop:set_rotation(math.deg(h),math.deg(p),math.deg(b))
+    end
+end
+
+local function update_props(now)
+    if now<next_check or not (next(active) or next(mirrors)) then return end
+    next_check=now+125
+    for id,entry in pairs(active) do
+        local npc=level.object_by_id(id)
+        local live=XrrHosting and npc and npc:alive() and npc:section()==entry.section
+            and state_mgr.get_state(npc)=="scaner_crouch"
+        if live and visible(npc) then
+            if not entry.refresh or now>=entry.refresh then
+                xrr_script_event.send(EVENT,nil,id.."|"..entry.section)
+                entry.refresh=now+1000
+            end
+        else
+            if entry.refresh and XrrHosting then xrr_script_event.send(EVENT,nil,id.."|") end
+            entry.refresh=nil
+            if not live then active[id]=nil end
+        end
+    end
+    for id,entry in pairs(mirrors) do
+        local npc=level.object_by_id(id)
+        if now>=entry.expires or not XrrIsConnected() or XrrPeerWorldOrphaned then
+            drop_mirror(id)
+        elseif npc then
+            if not npc:alive() or npc:section()~=entry.section or not xrr_is_host_owned(id)
+                or not IsStalker(npc) or XrrPlayers():IsPlayerDummy(id) then
+                drop_mirror(id)
+            elseif not pcall(show_prop,npc) then
+                drop_mirror(id)
+            end
+        end
+    end
+end
+
+-- GAMMA's beh_move keeps choosing a new cover vertex while the quest's
+-- 900-tick clock runs. Stay in the normal planner (combat/danger can still
+-- pre-empt it), but use the configured wait state at the measurement site.
+local function measurement_target(npc)
+    if XrrPeerWorldOrphaned or XrrOwnsWorld==false or (XrrSessionActive and not XrrOwnsWorld) then return false end
+    local st=db.storage[npc:id()]
+    if not st or st.active_scheme~="beh" or
+        (st.active_section~="beh@task_target_anomaly_1" and st.active_section~="beh@task_target_anomaly_2") then return false end
+    if level.name()~="k00_marsh" or not npc:alive() or npc:best_enemy() or xr_wounded.is_wounded(npc) then return false end
+    local task=task_entry()
+    if not task or task.forced_status then return false end
+    local squad=get_story_squad(SQUAD)
+    local group=get_object_squad(npc)
+    if not (group and squad and group.id==squad.id) then return false end
+    -- xrRazom can temporarily replace db.actor with the client's avatar
+    -- inside action_beh:execute. The quest belongs to the world owner.
+    local actor=level.object_by_id(AC_ID)
+    local name=actor and load_var(actor,"task_target_anomaly")
+    local zone=name and db.anomaly_by_name[name]
+    return zone and zone.object
+end
+
+local function scan_at_site(npc)
+    local target=measurement_target(npc)
+    -- Followers can switch early. After combat, let the normal route
+    -- bring a displaced scientist back within the original 15 m radius.
+    if not target or heli_alife.distance_2d_sqr(npc:position(),target:position())>15^2 then return false end
+    if XrrHosting and (XrrPeerCount or 0)>0 and not active[npc:id()] then
+        active[npc:id()]={section=npc:section()}
+    end
+    if state_mgr.get_state(npc)~="scaner_crouch" then
+        state_mgr.set_state(npc,"scaner_crouch",nil,nil,{look_object=target},{fast_set=false})
+    end
+    return true
+end
+
+-- The two quest sections inherit corpse_detection_enabled and
+-- gather_items_enabled from beh@general_no_companion. Both evaluators
+-- pre-empt beh in GAMMA, even while the scanner is already in hand.
+local function defer_loot(class)
+    local evaluate=class and class.evaluate
+    if not evaluate then return end
+    class.evaluate=function(self,...)
+        if self.object and measurement_target(self.object) then return false end
+        return evaluate(self,...)
+    end
+end
+
+local function install_scan()
+    local action=axr_beh and axr_beh.action_beh
+    local route=action and action.set_desired_target
+    if not route then return end
+    defer_loot(xr_corpse_detection and xr_corpse_detection.evaluator_corpse)
+    defer_loot(xr_gather_items and xr_gather_items.eva_gather_itm)
+    action.set_desired_target=function(self,...)
+        if self.st.wait_animation=="scaner_crouch" and scan_at_site(self.object) then return false end
+        return route(self,...)
+    end
+end
+
 local function measured()
     local t=task_entry()
     if not t or t.forced_status or not db.actor or level.name()~="k00_marsh" then return false end
@@ -42,11 +184,14 @@ local function host_turn_in(id,_,args,sender)
 end
 
 local function reset()
+    for id in pairs(mirrors) do drop_mirror(id) end
+    active,next_check={},0
     deadline,next_poll,sent,repeat_at=0,0,false,0
 end
 
 local function update()
     local now=time_global()
+    update_props(now)
     if not XrrHosting or now<next_poll then return end
     next_poll=now+500
     local ready=measured()
@@ -57,7 +202,9 @@ local function update()
 end
 
 function on_game_start()
+    install_scan()
     if not (xrr_use_intent and xrr_script_event and dialogs_marsh) then return end
+    xrr_script_event.register(EVENT,receive_prop)
     xrr_use_intent.register(TURN_IN,host_turn_in)
     xrr_script_event.register(READY,function(value,sender)
         if XrrIsConnected() and sender=="host" then
@@ -67,6 +214,7 @@ function on_game_start()
     RegisterScriptCallback("actor_on_update",update)
     RegisterScriptCallback("actor_on_first_update",reset)
     RegisterScriptCallback("actor_on_net_destroy",reset)
+    if xrr_register_cleanup then xrr_register_cleanup(reset) end
 
     local setup=xr_effects.setup_task_target_anomaly
     local clear=xr_effects.reset_task_target_anomaly

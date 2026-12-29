@@ -127,11 +127,10 @@ end
 function mode_geometry(width, height)
     local ratio = (height / width) / .75
     local w = 216*ratio
-    local inset = math.max(24*ratio, 512-480*ratio)
-    if width >= 2*height then inset = 248 end
+    local inset = 12*ratio
     local bottom = width/height < 1.5 and 600 or 504
     return {ratio=ratio, w=w, left=inset, right=1024-inset-w,
-        bottom=bottom, y=548, pad=4*ratio, header=24, row=29, gap=2, panel_gap=6}
+        wide=width >= 2*height, bottom=bottom, y=548, pad=4*ratio, header=24, row=29, gap=2, panel_gap=6}
 end
 
 local function build_mode(ids, pose, category)
@@ -184,7 +183,13 @@ local function build_mode(ids, pose, category)
             if first then groups[#groups+1]={id='category:'..cat,kind='category',
                 target=first.id,label=labels[cat],active=cat==category} end
         end
-        panel('st_trio_actions_position',groups,g.left,top-g.panel_gap)
+        -- The 21:9 map extends to y=282 at the left edge. Place the two
+        -- seated lists alongside each other below it, at the same baseline.
+        if g.wide then
+            panel('st_trio_actions_position',groups,g.left+g.w+g.panel_gap*g.ratio,g.bottom)
+        else
+            panel('st_trio_actions_position',groups,g.left,top-g.panel_gap)
+        end
     end
     local actions = {}
     for _,id in ipairs(ids) do actions[#actions+1]={id=id,kind='action',target=id,label='st_trio_actions_'..id} end

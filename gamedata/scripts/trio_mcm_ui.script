@@ -1,0 +1,232 @@
+-- YaruncleAddons settings page: the voice table and the face gallery.
+-- Both stand in for a drop-down list. The list row itself stays registered and
+-- hidden, so Apply, Reset, Default and pending changes work the stock way:
+-- a click only passes the new value to MCM.
+local PAGE="trio_pose"
+local WIDTH=544 -- keeps clear of the scroll bar
+local CHIPS_X=112 -- chips of the header and of the table share this edge
+-- Button textures keep the size they have in trio_mcm.xml: chip and chip_wide.
+local CHIP_W,CHIP_H,CHIP_STEP,ROW=105,19,109,21
+local WIDE_W,WIDE_H=220,22
+local HEAD_Y,HEAD,INDENT=6,28,10 -- block heading, centred on an MCM caption
+local TILE,GAP,COLUMNS=54,4,7
+local BONE,DIM,WARM,ACCENT={236,231,218},{112,114,106},{207,200,138},{207,208,58}
+-- Ordinary faces, military, then factions. A face missing here goes to the end.
+local FACES={"f01","f03","f07","max","hero","f00","f04",
+    "isg","camo","paint","army2","army3","army4","dolg",
+    "greh1","greh6","greh8","mono2","mono3","rngd1","rngd2"}
+
+local gui,xml
+local serial=0
+-- Controls of the page on screen: views[option]={paint=function(value)}.
+-- MCM destroys them whenever it builds a page, so they are forgotten first.
+local views={}
+
+local function colour(c,a) return GetARGB(a or 255,c[1],c[2],c[3]) end
+local function tr(id) return game.translate_string(id) end
+
+local function put(control,x,y,w,h)
+    control:SetWndPos(vector2():set(x,y))
+    control:SetWndSize(vector2():set(w,h))
+    return control
+end
+
+local function fill(parent,x,y,w,h,c,a)
+    local control=put(xml:InitStatic("fill",parent),x,y,w,h)
+    control:SetTextureColor(colour(c,a))
+    return control
+end
+
+local function label(key,parent,x,y,w,h,text,c)
+    local control=put(xml:InitTextWnd(key,parent),x,y,w,h)
+    control:SetText(text)
+    control:SetTextColor(colour(c or BONE))
+    return control
+end
+
+local function button(key,parent,x,y,w,h,opt,value,after)
+    local control=put(xml:Init3tButton(key,parent),x,y,w,h)
+    serial=serial+1
+    local id="trio_mcm_"..serial
+    local owner=gui
+    owner:Register(control,id)
+    owner:AddCallback(id,ui_events.BUTTON_CLICKED,function()
+        owner:CacheValue(PAGE,opt.id,value,opt)
+        if after then after(value) end
+    end,owner)
+    return control
+end
+
+local function view(opt)
+    local v=views[opt.id]
+    if not v then
+        v={marks={}}
+        views[opt.id]=v
+    end
+    return v
+end
+
+local function paint(opt,value)
+    local v=views[opt.id]
+    if not v then return end
+    v.value=value
+    for id,mark in pairs(v.marks) do mark(id==value) end
+    if v.changed then v.changed(value) end
+end
+
+local function chip(key,parent,x,y,opt,value,text,available)
+    local w,h,left,right=CHIP_W,CHIP_H,1,1
+    if key=="chip_wide" then w,h,left,right=WIDE_W,WIDE_H,6,3 end -- the wide texture has clear ends
+    button(key,parent,x,y,w,h,opt,value,opt.id=="voice" and trio_voice.preview or nil)
+    local mark=fill(parent,x+left,y+1,w-left-right,h-2,ACCENT,58)
+    local caption=label("center",parent,x,y,w,h,text)
+    view(opt).marks[value]=function(on)
+        mark:Show(on)
+        caption:SetTextColor(colour(on and ACCENT or available==false and DIM or BONE))
+    end
+end
+
+-- Block heading: a bar across the page.
+local function bar(parent,x,y)
+    fill(parent,x,y,WIDTH,HEAD,BONE,26)
+    fill(parent,x,y,3,HEAD,ACCENT,200)
+end
+
+local function plain(id,draw)
+    return {id=id,type="image",ui_hook_functor={function(_,handlers)
+        if gui then draw(handlers.pic) end
+    end}}
+end
+
+function gap_row(id)
+    return plain(id,function(pic) pic:SetWndSize(vector2():set(WIDTH,2)) end)
+end
+
+function title_row(id,text)
+    return plain(id,function(pic)
+        bar(pic,0,HEAD_Y)
+        label("left",pic,INDENT,HEAD_Y,WIDTH-INDENT,HEAD,tr(text),{170,170,170}) -- colour of MCM captions
+        pic:SetWndSize(vector2():set(WIDTH,30))
+    end)
+end
+
+-- MCM fills the hidden list first, so a restored default is already pending here.
+local function header(auto_text)
+    return function(box,handlers,opt)
+        if not gui then return end
+        handlers.ctrl:Show(false)
+        views[opt.id]=nil
+        bar(box,10,HEAD_Y)
+        -- Its hint follows the caption, so keep the caption off the button.
+        put(handlers.cap,10+INDENT,5,CHIPS_X-INDENT-5,30)
+        chip("chip_wide",box,CHIPS_X+7,9,opt,"auto",tr(auto_text))
+        paint(opt,gui:GetCurrentValue(PAGE,opt.id,opt) or "auto")
+    end
+end
+
+local function canvas(opt,draw)
+    return {id=opt.id.."_table",type="image",ui_hook_functor={function(_,handlers)
+        if not gui then return end
+        local v=view(opt)
+        draw(handlers.pic,v)
+        paint(opt,v.value or "auto")
+    end}}
+end
+
+local function attach(opt,auto_text)
+    opt.ui_hook_functor={header(auto_text)}
+    opt.on_selection_functor={function(path,key,value)
+        if path==PAGE and key==opt.id then paint(opt,value) end
+    end}
+end
+
+function voice_rows()
+    local opt=trio_voice_mcm.get_option()
+    attach(opt,"trio_voice_voice_auto")
+    return opt,canvas(opt,function(pic)
+        local groups=trio_voice_mcm.groups()
+        for row,group in ipairs(groups) do
+            local y=(row-1)*ROW
+            if row%2==1 then fill(pic,0,y,WIDTH,ROW,BONE,10) end
+            label("left",pic,8,y,CHIPS_X-10,ROW,group.name,WARM)
+            for n,voice in ipairs(group) do
+                chip("chip",pic,CHIPS_X+(n-1)*CHIP_STEP,y+1,opt,voice.id,voice.name,voice.available)
+            end
+        end
+        pic:SetWndSize(vector2():set(WIDTH,math.max(1,#groups*ROW)))
+    end)
+end
+
+local function faces(opt)
+    local known,out={},{}
+    for _,item in ipairs(opt.content) do known[item[1]]=true end
+    known.auto=nil
+    for _,id in ipairs(FACES) do
+        if known[id] then out[#out+1],known[id]=id,nil end
+    end
+    for _,item in ipairs(opt.content) do
+        if known[item[1]] then out[#out+1]=item[1] end
+    end
+    return out
+end
+
+function face_rows()
+    local opt=trio_head.get_option()
+    attach(opt,"trio_head_face_auto")
+    return opt,canvas(opt,function(pic,v)
+        local list=faces(opt)
+        local names={}
+        for _,item in ipairs(opt.content) do names[item[1]]=item[2] end
+        -- UI units are stretched to the screen; k keeps the portraits square.
+        local k=device().height/device().width/0.75
+        local tile_w=TILE*k
+        local rows=math.ceil(#list/COLUMNS)
+        local gallery=COLUMNS*(tile_w+GAP)-GAP
+        local height=math.max(rows*(TILE+GAP)-GAP,150)
+        local left=WIDTH-gallery
+        -- Portrait: the whole texture, front view and three quarters.
+        local room=left-14
+        local h=math.min(height-26,room/(2*k))
+        local w=2*h*k
+        local x,y=(room-w)/2,0
+        fill(pic,0,0,room,h+30,BONE,10)
+        local portrait=put(xml:InitStatic("img",pic),x,y,w,h)
+        local caption=label("center",pic,0,h+4,room,22,"")
+        for n,id in ipairs(list) do
+            local tx=left+((n-1)%COLUMNS)*(tile_w+GAP)
+            local ty=math.floor((n-1)/COLUMNS)*(TILE+GAP)
+            local mark=fill(pic,tx-2,ty-2,tile_w+4,TILE+4,ACCENT,255)
+            local face=put(xml:InitStatic("img",pic),tx,ty,tile_w,TILE)
+            face:InitTexture("ui\\trio_faces\\"..id)
+            face:SetTextureRect(Frect():set(28,8,228,208))
+            face:SetStretchTexture(true)
+            button("hit",pic,tx,ty,tile_w,TILE,opt,id)
+            v.marks[id]=function(on) mark:Show(on) end
+        end
+        v.changed=function(id)
+            if not names[id] then id="auto" end
+            portrait:InitTexture("ui\\trio_faces\\"..id)
+            portrait:SetStretchTexture(true)
+            caption:SetText(tr(names[id]))
+        end
+        pic:SetWndSize(vector2():set(WIDTH,math.max(height,h+30)))
+    end)
+end
+
+-- The page builder is the only place that knows the live window. Every page goes
+-- through it, so controls of the previous page are dropped before MCM frees them.
+local installed=false
+function install()
+    local class=ui_mcm and ui_mcm.UI_MCM
+    if installed or not class then return end
+    installed=true
+    local build=class.Reset_opt
+    class.Reset_opt=function(self,tree,path,flags)
+        gui,views=self,{}
+        if not xml then
+            xml=CScriptXmlInit()
+            xml:ParseFile("trio_mcm.xml")
+        end
+        return build(self,tree,path,flags)
+    end
+end

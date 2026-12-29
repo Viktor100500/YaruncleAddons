@@ -2,7 +2,16 @@
 local installed
 function only(w) return w and w._trio_equipped==true or false end
 function inventory(w) return w and w._trio_inventory==true or false end
+-- Item descriptions on hover can be switched off; the choice stays in the save.
+local quiet_fallback=false
+local function saved() return alife_storage_manager and alife_storage_manager.get_state() end
+function quiet()
+    local s=saved()
+    if s then return s.trio_no_item_info==true end
+    return quiet_fallback
+end
 local function sync(w)
+    if w._trio_quiet_check then w._trio_quiet_check:SetCheck(quiet()) end
     if w._trio_equipped_check then w._trio_equipped_check:SetCheck(only(w)) end
     if w._trio_inventory_check then w._trio_inventory_check:SetCheck(inventory(w)) end
 end
@@ -40,6 +49,23 @@ local function change(w,key,value)
     elseif w.dlg_repair and w.dlg_repair:IsShown() then w.dlg_repair:Reset()
     elseif w.dlg_upgrade and w.dlg_upgrade:IsShown() then w.dlg_upgrade:Reset() end
 end
+function set_quiet(w,value)
+    value=value==true
+    local s=saved()
+    if s then s.trio_no_item_info=value else quiet_fallback=value end
+    sync(w)
+    if w.item_info then w.item_info:Update() end
+end
+-- Every page of this window draws item descriptions through its one info box.
+local function mute(w)
+    local info=w.item_info
+    if not info then return end
+    local show=info.Update
+    info.Update=function(self,obj,...)
+        if quiet() then return show(self) end
+        return show(self,obj,...)
+    end
+end
 function set(w,value) return change(w,"_trio_equipped",value) end
 function set_inventory(w,value) return change(w,"_trio_inventory",value) end
 function attach(w,parent,x,y)
@@ -58,6 +84,14 @@ function attach(w,parent,x,y)
         w:AddCallback("trio_"..key.."_label",ui_events.BUTTON_CLICKED,function() setter(w,not getter(w)) end,w)
         w:AddCallback("trio_"..key,ui_events.BUTTON_CLICKED,function() setter(w,check:GetCheck()) end,w)
     end
+    local check=xml:InitCheck("quiet",parent)
+    local label=xml:Init3tButton("quiet_label",parent)
+    w._trio_quiet_check,w._trio_quiet_label=check,label
+    w:Register(check,"trio_quiet")
+    w:Register(label,"trio_quiet_label")
+    w:AddCallback("trio_quiet_label",ui_events.BUTTON_CLICKED,function() set_quiet(w,not quiet()) end,w)
+    w:AddCallback("trio_quiet",ui_events.BUTTON_CLICKED,function() set_quiet(w,check:GetCheck()) end,w)
+    mute(w)
     reset(w)
     -- Inventory entry has its own Update, outside UIWorkshop's class hook.
     if w.trio_standalone then
@@ -79,6 +113,9 @@ function update(w)
             control:Enable(enabled)
         end
     end
+    -- Descriptions can be switched off on every page, busy or not.
+    w._trio_quiet_check:Show(visible)
+    w._trio_quiet_label:Show(visible)
 end
 local function target_hook(cls,name,container,eligible)
     local old=cls[name]

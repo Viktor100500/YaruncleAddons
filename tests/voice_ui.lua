@@ -336,12 +336,16 @@ check("MCM: по умолчанию auto", M.get_voice() == "auto")
 mcm_vals["trio_voice/voice"] = "ghost_9"
 check("MCM: неизвестный id -> auto", M.get_voice() == "auto")
 mcm_vals["trio_voice/voice"] = "dolg_2"
+mcm_vals["trio_voice/voice"] = "killer_4"
+check("MCM: удалённый английский наёмник переходит на оставленный", M.get_voice() == "killer_7")
+mcm_vals["trio_voice/voice"] = "dolg_2"
 check("MCM: существующий id сохраняется", M.get_voice() == "dolg_2")
 local c = M.get_content()
 check("MCM: список = Авто + голоса", #c == 3 and c[1][1] == "auto" and c[2][1] == "stalker_1" and c[3][1] == "dolg_2")
-check("MCM: подпись группировка + номер", c[3][2] == "trio_voice_comm_dolg 2" or c[3][2]:match("2$") ~= nil)
+check("MCM: подпись группировка + номер", c[3][2] == "dolg: trio_mcm_voice 1")
 local saves_before = mcm_saves
 local helmet_option
+G.trio_mcm_ui = load_script("trio_mcm_ui")
 local opt = P.on_mcm_load()
 local voice, keybind, voice_key
 for _, o in ipairs(opt.gr) do
@@ -391,19 +395,11 @@ mcm_vals["trio_voice/voice"] = "stalker_1"; press(46); W.GUI:OnButtonClick(1)
 check("выбранный голос передаётся в play", plays[#plays] and plays[#plays][2] == "stalker_1")
 
 
-check("MCM: маска у того же номера, ручная подпись", M.voice_label({community="stalker",index=1,mask=true}):find("trio_voice_label_mask",1,true) ~= nil)
-check("MCM: русский оригинал явно отличим", M.voice_label({community="killer",index=1,requires_ru=true}):find("trio_voice_label_original_ru",1,true) ~= nil)
 -- Никакого условия по стойке: тот же C при присевшем акторе.
 reset(); actor.crouched=true; press(46)
 check("C сидя открывает то же кольцо", W.GUI and #W.GUI.options == 11)
 W.close_wheel(); actor.crouched=nil
 
-
-local voice_ctrl = element(); voice_ctrl.w=252; voice_ctrl.h=20; voice_ctrl.pos={x=292,y=8}
-M.fit_voice_list(nil,{ctrl=voice_ctrl})
-check("MCM: длинные имена помещаются в расширенный список, правый край сохранён",
-    math.abs(voice_ctrl.w-390.6)<0.01 and math.abs(voice_ctrl.pos.x+voice_ctrl.w-544)<0.01)
-check("MCM: уникальное имя не получает номер0", M.voice_label({community="killer",index=0,label_key="special"}) == "Aslan")
 
 print(string.format("%s: %d из %d", fails == 0 and "ИТОГО PASS" or "ИТОГО FAIL", total - fails, total))
 os.exit(fails == 0 and 0 or 1)

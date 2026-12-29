@@ -51,6 +51,16 @@ local function mask_status()
     end
 end
 
+-- is the panel on the HUD for the healing window to grow out of?
+function panel_shown()
+    local hud=enabled and get_hud()
+    if not hud then return false end
+    for _, suffix in ipairs({"","_43","_1610"}) do
+        if hud:GetCustomStatic("body_health_system"..suffix) then return true end
+    end
+    return false
+end
+
 function treatment(open)
     if hidden==open or (open and not enabled) then return end
     hidden=open

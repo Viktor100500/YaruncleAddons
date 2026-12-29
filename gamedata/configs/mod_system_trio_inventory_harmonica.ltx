@@ -1,0 +1,11 @@
+; Inventory only. Keep the original 382 hand motions and clear the lower
+; screen edge without changing the shared item HUD or pose menu.
+[trio_inventory_harmonica_hud]
+hands_position          = 0.03, -0.005, 0.07
+hands_position_16x9     = 0.03, 0.008, 0.07
+hands_orientation       = -3, -1, 6
+hands_orientation_16x9  = -3, -1, 6
+item_visual             = dynamics\devices\dev_harmonica\dev_harmonica.ogf
+anm_harmonica_draw      = hand_harm_draw, dev_harm_play
+anm_harmonica_show      = hand_harm_play, dev_harm_play
+anm_harmonica_holster   = hand_harm_draw, dev_harm_play

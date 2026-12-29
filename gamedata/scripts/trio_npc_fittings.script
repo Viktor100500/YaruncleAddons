@@ -1,0 +1,144 @@
+-- GAMMA 0.9.5.1, world models only. Do not edit the item's section,
+-- xrr_avatar, the actor HUD, or the NPC's animation/AI.
+local RIFLE, TORCH = "wpn_remington700", "device_torch"
+local MODEL = "dynamics\\weapons\\wpn_remington700\\wpn_remington700_world"
+local HEAD = "actors\\stalker_nebo\\stalker_nebo_dynamic_rookie_2"
+local LAMP = "dynamics\\devices\\dev_torch_light\\dev_torch_light"
+local ATTACH = "trio_nebo_rookie_torch"
+local stock_pos = {-0.013898, 0.02815, -0.008315}
+local stock_rot = {1.888384, -3.969282, 9.402644}
+local grip_pos = {-0.020, -0.010, -0.022}
+local grip_rot = {0.25, 27.5, 7}
+local guns, lamps = {}, {}
+local fit_guns, fit_lamps
+
+local function model(name)
+    return (tostring(name or ""):lower():gsub("/", "\\"):gsub("%.ogf$", ""))
+end
+
+local function matches(ini, sec, key, values)
+    if not ini:line_exist(sec, key) then return false end
+    local i = 0
+    for part in ini:r_string(sec, key):gmatch("[^,]+") do
+        i = i + 1
+        if not values[i] or not tonumber(part) or math.abs(tonumber(part) - values[i]) > 0.000001 then return false end
+    end
+    return i == 3
+end
+
+local function offset(item, grip)
+    local gun = item:cast_Weapon()
+    if not (gun and gun.Set_mOffset) then return false end
+    local p, r = grip and grip_pos or stock_pos, grip and grip_rot or stock_rot
+    gun:Set_mOffset(vector():set(p[1],p[2],p[3]), vector():set(r[1],r[2],r[3]))
+    return true
+end
+
+local function attach(item, section)
+    local enabled = item:attachable_item_enabled()
+    if enabled then item:enable_attachable_item(false) end
+    item:attachable_item_load_attach(section)
+    if enabled then item:enable_attachable_item(true) end
+end
+
+-- Only touch a freshly resolved object. A transfer callback supplies the
+-- actual item, even after the parent has already changed.
+local function release(list, id, dropped)
+    local prev = list[id]
+    if not prev or (dropped and dropped:id() ~= prev.id) then return end
+    list[id] = nil
+    local item = dropped or level.object_by_id(prev.id)
+    if not item or item:section() ~= prev.section or item:name() ~= prev.name then return end
+    if list == lamps then attach(item, TORCH) else offset(item, false) end
+end
+
+local function remember(item)
+    return {id=item:id(), name=item:name(), section=item:section()}
+end
+
+local function forget(npc)
+    release(guns, npc:id())
+    release(lamps, npc:id())
+end
+
+local function stalker(npc)
+    local class = npc:clsid()
+    if npc:id() == AC_ID or (class ~= clsid.script_stalker and class ~= clsid.stalker) then return false end
+    return npc:alive() and not (XrrSessionActive and XrrPlayers():IsPlayerDummy(npc:id()))
+end
+
+local function owns(npc, item)
+    local parent = item and item:parent()
+    return parent and parent:id() == npc:id()
+end
+
+-- The AI can ask for guard long before the crouch actually ends. Bind
+-- to the five clips played by the native animation manager, including
+-- cr_idle_3_2 (the same support grip as the rifle comes up to aim).
+local crouch = {
+    cr_idle_3_in=true, cr_idle_3_0=true, cr_idle_3_1=true,
+    cr_idle_3_2=true, cr_idle_3_out=true
+}
+
+local function on_clip(npc, clip)
+    local id = npc:id()
+    if not crouch[clip] then
+        if guns[id] then release(guns, id) end
+        return
+    end
+    if not stalker(npc) then return end
+    local item = npc:active_item()
+    if not item or item:section() ~= RIFLE or model(item:get_visual_name()) ~= MODEL then return end
+    if guns[id] and guns[id].id ~= item:id() then release(guns, id) end
+    if offset(item, true) then guns[id] = remember(item) end
+end
+
+local function inspect(npc)
+    local id = npc:id()
+    if guns[id] then
+        local gun = npc:active_item()
+        if not gun or gun:id() ~= guns[id].id or not owns(npc, gun)
+            or npc:animation_count() == 0 or npc:best_enemy() or not stalker(npc) then
+            release(guns, id)
+        end
+    end
+    if not fit_lamps then return end
+    local item = npc:object(TORCH)
+    if item and (model(npc:get_visual_name()) ~= HEAD or not stalker(npc) or not owns(npc,item)) then item = nil end
+    if lamps[id] and (not item or lamps[id].id ~= item:id()) then release(lamps, id) end
+    if item and not lamps[id] and item:attachable_item_enabled() and model(item:get_visual_name()) == LAMP then
+        attach(item, ATTACH)
+        lamps[id] = remember(item)
+    end
+end
+
+local function drop(npc, item)
+    if not item then return end
+    release(guns, npc:id(), item)
+    release(lamps, npc:id(), item)
+end
+
+function on_game_start()
+    local ini = system_ini()
+    fit_guns = ini:section_exist(RIFLE) and ini:line_exist(RIFLE, "animation_slot")
+        and tonumber(ini:r_string(RIFLE, "animation_slot")) == 3
+        and matches(ini, RIFLE, "position", stock_pos) and matches(ini, RIFLE, "orientation", stock_rot)
+    fit_lamps = ini:section_exist(TORCH) and ini:section_exist(ATTACH) and ini:line_exist(TORCH, "attach_bone_name")
+        and ini:r_string(TORCH, "attach_bone_name") == "bip01_head"
+        and matches(ini, TORCH, "attach_position_offset", {0.134,-0.007,0.09})
+        and matches(ini, TORCH, "attach_angle_offset", {3.062,0.008,-1.532})
+    if not (fit_guns or fit_lamps) then return end
+    local animation = state_mgr_animation and state_mgr_animation.animation
+    if fit_guns and animation and animation.add_anim then
+        local add = animation.add_anim
+        animation.add_anim = function(self, clip, ...)
+            on_clip(self.npc, clip)
+            return add(self, clip, ...)
+        end
+    end
+    RegisterScriptCallback("npc_on_update", inspect)
+    RegisterScriptCallback("npc_on_item_drop", drop)
+    RegisterScriptCallback("npc_on_death_callback", forget)
+    RegisterScriptCallback("npc_on_net_destroy", forget)
+    RegisterScriptCallback("actor_on_net_destroy", function() guns, lamps = {}, {} end)
+end

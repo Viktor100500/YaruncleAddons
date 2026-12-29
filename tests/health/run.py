@@ -35,7 +35,7 @@ function zone_at(z) local L={{4,44},{220,44},{4,130},{220,130},{4,244},{220,244}
 function click_item(list,sec) local g=trio_health.GUI
  for n,s in ipairs(g.store[list].keys) do if s==sec then T.double_click(item_at(list,n));return true end end error("not listed "..sec) end
 function accept() T.click(8+450+70,245+463+18) end
-function open() T.now=T.now+1000;assert(trio_health.open());T.run(320,16) end -- past the unfold
+function open() T.now=T.now+1000;assert(trio_health.open());T.run(450,16) end -- past the unfold
 function eaten() return table.concat(T.eaten,",") end
 function drafted() return table.concat(trio_health.GUI.draft,",") end
 """
@@ -230,7 +230,7 @@ def death_and_level_change_stop():
     for event in ("actor_on_before_death", "actor_on_net_destroy", "on_before_level_changing", "dead"):
         lua, T = app([("medkit", 3)])
         lua.execute("""
-        open();click_item(1,"medkit");T.tick();click_item(1,"medkit");accept();T.tick();assert(next(T.hud))
+        open();click_item(1,"medkit");T.tick();click_item(1,"medkit");accept();T.run(320,16);assert(next(T.hud))
         """)
         lua.execute("db.actor.dead=true;T.tick()" if event == "dead" else f"T.fire('{event}')")
         lua.execute("assert(#trio_health.jobs==0 and not next(T.hud));db.actor.dead=false;T.run(5000);assert(#T.eaten==1,#T.eaten)")
@@ -335,9 +335,11 @@ def queue_column_and_hud():
     open();local g=trio_health.GUI
     for i=1,8 do T.double_click(item_at(2,1));T.tick() end
     assert(#g.draft==8 and g.queue_scroll:GetCurrentScrollPos()>0)
-    g.queue_scroll:SetScrollPos(0);accept();T.run(250) -- past the fold
+    g.queue_scroll:SetScrollPos(0);accept();T.run(320,16) -- past the fold
     local hud=next(T.hud);assert(hud.more.text=="+5" and hud.progress.shown)
-    local closed=hud.row.y;open();T.tick();assert(hud.row.y<closed,"above the window")
+    local k=hud.k;local closed=hud.row.y
+    assert(closed/k.y(1)+36<800-193*800/1117-3,"clear of the HUD panel")
+    open();T.tick();assert(math.abs((hud.row.y/k.y(1)+36+6)-245)<0.01,"above the window")
     """)
 
 
@@ -369,24 +371,96 @@ function dump(w,out,path)
  return out
 end
 function tree() return table.concat(dump(trio_health.GUI),"\\n") end
-function fold() for w in pairs(T.hud) do if w.from then return w end end end
+function fold() for w in pairs(T.hud) do if w.folding then return w end end end
 function esc() trio_health.GUI:OnKeyboard(DIK_keys.DIK_ESCAPE,1) end
+"""
+
+
+# every visible control with its absolute rect and opacity, keyed by its place in the tree
+FRAME = """
+function frame(w,out,path,x,y,a)
+ out,path,x,y=out or {},path or "w",x or 0,y or 0
+ if not w.shown then return out end
+ x,y=x+w.x,y+w.y
+ local c=w.kind=="text" and w.textcolor or w.tex and w.color
+ if (w.tex or w.kind=="text" and w.text~="") and c and c[1]>0 then out[path]={x=x,y=y,w=w.w,h=w.h,a=c[1],name=w.tex or w.text,text=w.kind=="text"} end
+ for i,c in ipairs(w.children) do frame(c,out,path.."."..i,x,y) end
+ return out
+end
+function same(a,b,d) return math.abs(a-b)<=(d or 0.01) end
 """
 
 
 @test
 def unfold_ends_at_the_plain_layout():
-    lua, T = app([("medkit", 2), ("bandage", 2)], DUMP)
+    lua, T = app([("medkit", 2), ("bandage", 2)], DUMP + FRAME)
     lua.execute("""
-    trio_health_ui.OPEN_MS=0;open();local plain=tree();esc();T.run(500)
-    trio_health_ui.OPEN_MS=270;T.now=T.now+1000;assert(trio_health.open())
-    local g=trio_health.GUI;local start=g.bg.w
-    assert(start<g.win.w*0.21 and not g.go_off.shown and not g.tabs[1].off.shown)
-    T.tick(100);T.tick(20);assert(g.opening and g.bg.w>start and g.bg.w<g.win.w and tree()~=plain)
-    assert(g.bg.x==0 and math.abs(g.bg.y+g.bg.h-g.win.h)<1e-6,"anchored bottom left")
+    trio_health_ui.OPEN_MS=0;open();local plain=tree();local look=frame(trio_health.GUI);esc();T.run(500)
+    trio_health_ui.OPEN_MS=400;T.now=T.now+1000;assert(trio_health.open())
+    local g=trio_health.GUI
+    T.tick(100);T.tick(20);T.tick(20);assert(g.opening and g.bg.w<g.k.x(600) and tree()~=plain)
     local s=trio_health_atlas.sprites.window
-    assert(math.abs((g.bg.rect[3]-g.bg.rect[1])/s[3]-g.bg.w/g.win.w)<1e-6,"cropped, not stretched")
-    T.run(400,16);assert(not g.opening);assert(tree()==plain,"final geometry")
+    assert(math.abs((g.bg.rect[3]-g.bg.rect[1])/s[3]-g.bg.w/g.k.x(600))<1e-6,"cropped, not stretched")
+    T.run(500,16);assert(not g.opening);assert(tree()==plain,"final geometry")
+    for k,v in pairs(frame(g)) do assert(look[k] and look[k].a==v.a,"opacity "..v.name) end
+    """)
+
+
+@test
+def first_frame_is_the_hud_panel():
+    for w, h in ((1728, 1117), (1728, 1080), (1920, 1080), (1024, 768), (2560, 1080)):
+        lua, T = app([("medkit", 2)], DUMP + FRAME + f"T.screen={{width={w},height={h}}}")
+        lua.execute("""
+        T.now=T.now+1000;assert(trio_health.open());local g=trio_health.GUI
+        local sy=768/1117;local sx=sy*(1024/768)*T.screen.height/T.screen.width -- as modxml_trio_status does it
+        local x0,y0,x1,y1=1e9,1e9,0,0
+        for _,v in pairs(frame(g)) do
+         assert(v.x>=9*sx-0.1 and v.y>=768-193*sy-0.1 and v.y+v.h<=768-14*sy+0.1 and (v.text or v.x+v.w<=215*sx+0.1),"outside the panel: "..v.name)
+         x0,y0,x1,y1=math.min(x0,v.x),math.min(y0,v.y),math.max(x1,v.x+v.w),math.max(y1,v.y+v.h)
+        end
+        assert(same(x0,9*sx) and same(x1,215*sx) and same(y0,768-193*sy) and same(y1,768-14*sy))
+        local slot={{11,30},{129,30},{11,68},{129,68},{11,106},{129,106}}
+        for z,l in ipairs(g.labels) do
+         assert(same(g.win.x+g.treat.x+l.red.x,(9+slot[z][1])*sx) and same(g.win.y+g.treat.y+l.red.y,768-(193-slot[z][2])*sy) and same(l.red.w,66*sx),"limb bar "..z)
+        end
+        """)
+
+
+@test
+def nothing_pops_or_jumps():
+    """Between two frames no control may gain or lose more than a third of its opacity or cross the screen."""
+    for step in (8, 16, 33):
+        lua, T = app([("medkit", 4), ("bandage", 9), ("stimpack", 2), ("medkit_army", 2)], DUMP + FRAME)
+        lua.execute("STEP=%d" % step + """
+        local limit=STEP<=16 and 90 or 170
+        local function run(get,n)
+         local old=frame(get())
+         for _=1,n do
+          T.tick(STEP);local w=get();if not w then return end
+          local new=frame(w)
+          for k,v in pairs(new) do
+           local o=old[k]
+           -- bars grow from nothing in length, not in opacity
+           assert(o or v.a<=limit or v.w<30,"popped in: "..v.name.." "..k.." "..v.a.." at "..w.p)
+           if o then assert(math.abs(o.a-v.a)<=limit,"flash: "..v.name.." "..o.a.."->"..v.a.." at "..w.p)
+            assert(math.abs(o.x-v.x)<90 and math.abs(o.y-v.y)<130,"jump: "..v.name) end
+          end
+          for k,o in pairs(old) do assert(new[k] or o.a<=limit or o.w<30,"vanished: "..o.name.." "..k.." "..o.a.." at "..w.p) end
+          old=new
+         end
+        end
+        T.now=T.now+1000;assert(trio_health.open())
+        run(function() return trio_health.GUI end,60);assert(not trio_health.GUI.opening)
+        esc();run(fold,60);assert(not fold())
+        """)
+
+
+@test
+def long_frame_does_not_skip_the_unfold():
+    lua, T = app([("medkit", 2)], DUMP)
+    lua.execute("""
+    T.now=T.now+1000;assert(trio_health.open());local g=trio_health.GUI
+    T.tick(16);T.tick(900);assert(g.opening and g.p<=0.11)
     """)
 
 
@@ -396,12 +470,21 @@ def input_waits_for_the_unfold_but_escape_does_not():
     lua.execute("""
     T.now=T.now+1000;assert(trio_health.open());T.tick(16);T.tick(40)
     local g=trio_health.GUI
-    click_item(1,"medkit");T.click(tab_at(3));assert(#g.draft==0 and g.tab==1)
-    esc();assert(not trio_health.GUI and not _GUIs.TrioHealth and fold(),"close mid-open")
-    local f=fold();assert(f.from>0 and f.from<1 and f.bg.w<g.win.w)
-    T.tick(60);assert(f.bg.w<g.k.x(600));T.run(200);assert(not fold())
+    T.cursor={x=0,y=0};g:OnKeyboard(DIK_keys.MOUSE_1,1);T.move(tab_at(3));g:OnKeyboard(DIK_keys.MOUSE_1,1);assert(#g.draft==0 and g.tab==1)
+    local p=g.p;esc();assert(not trio_health.GUI and not _GUIs.TrioHealth and fold()==g,"close mid-open")
+    T.tick(16);assert(g.p<p and g.p>0);T.run(300,16);assert(not fold())
     T.now=T.now+1000;assert(trio_health.open());T.tick(40);T.now=T.now+300;T.fire("on_key_press",DIK_keys.DIK_H)
     assert(not trio_health.GUI,"H mid-open")
+    """)
+
+
+@test
+def reopening_turns_the_fold_around():
+    lua, T = app([("medkit", 2)], DUMP)
+    lua.execute("""
+    open();esc();T.run(96,16);local p=fold().p;assert(p>0.3 and p<0.9)
+    assert(trio_health.open());assert(not fold() and trio_health.GUI.opening and trio_health.GUI.p==p)
+    T.run(450,16);assert(not trio_health.GUI.opening)
     """)
 
 
@@ -429,22 +512,18 @@ def death_and_level_change_remove_the_fold():
 
 
 @test
-def unfinished_content_stays_inside_the_background():
-    lua, T = app([("medkit", 2), ("bandage", 2)], DUMP)
+def unfinished_content_stays_inside_the_panel():
+    lua, T = app([("medkit", 2), ("bandage", 2)], DUMP + FRAME)
     lua.execute("""
-    T.now=T.now+1000;assert(trio_health.open());T.tick(16)
+    T.now=T.now+1000;assert(trio_health.open())
     local g=trio_health.GUI
-    local fig=g.figs[g.variant].box
-    local function check(w,x,y)
-     if not w.shown or w==fig then return end
-     x,y=x+w.x,y+w.y
-     if w.tex or w.kind=="text" or w.kind=="scroll" then
-      local width=w.kind=="text" and 0 or w.w
-      assert(x+width<=g.win.x+g.bg.w+1 and y>=g.win.y+g.bg.y-1,"outside: "..tostring(w.tex or w.template))
-     end
-     if w.kind~="scroll" then for _,c in ipairs(w.children) do check(c,x,y) end end
+    for i=1,30 do
+     local x,y,w,h=1e9,1e9,0,0
+     for i=2,10 do local c=g.children[i-1];x,y,w,h=math.min(x,c.x),math.min(y,c.y),math.max(w,c.x+c.w),math.max(h,c.y+c.h) end
+     for _,v in pairs(frame(g)) do assert(v.x>=x-1 and v.y>=y-1 and (v.text or v.x+v.w<=w+1) and v.y+v.h<=h+1,"outside: "..v.name.." at "..g.p) end
+     if not g.opening then break end
+     T.tick(16)
     end
-    for i=1,20 do check(g.win,0,0);assert(fig.shown and g.treat.shown);T.tick(16) end
     assert(not g.opening)
     """)
 

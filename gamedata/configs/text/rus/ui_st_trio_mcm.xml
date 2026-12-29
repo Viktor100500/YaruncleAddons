@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="trio_voice_comm_woman"><text>Женский</text></string>
+    <string id="trio_mcm_voice"><text>Голос</text></string>
+    <string id="trio_mcm_english"><text>Английский</text></string>
+    <string id="ui_mcm_trio_mcm_health_key"><text>Клавиша лечения</text></string>
+    <string id="ui_mcm_trio_mcm_health_key_desc"><text>Открыть или закрыть лечение. По умолчанию H. F8 переключает HUD здоровья и питание экзоскелета. Зажмите Shift и нажмите клавишу лечения, наведя прицел на напарника для перевязки.</text></string>
+    <string id="trio_mcm_other"><text>Остальные настройки</text></string>
+</string_table>

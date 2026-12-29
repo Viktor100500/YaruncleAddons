@@ -62,4 +62,18 @@
   <texture id="ui_trio_health_white" x="558" y="782" width="4" height="4"/>
   <texture id="ui_trio_health_rowline" x="1" y="808" width="734" height="3"/>
  </file>
+ <file name="ui\trio_health\trio_health_fx">
+  <texture id="ui_trio_health_cap1" x="1" y="1" width="136" height="36"/>
+  <texture id="ui_trio_health_cap2" x="139" y="1" width="136" height="36"/>
+  <texture id="ui_trio_health_cap3" x="277" y="1" width="136" height="36"/>
+  <texture id="ui_trio_health_cap4" x="1" y="39" width="136" height="36"/>
+  <texture id="ui_trio_health_cap5" x="139" y="39" width="136" height="36"/>
+  <texture id="ui_trio_health_cap6" x="277" y="39" width="136" height="36"/>
+  <texture id="ui_trio_health_tracks" x="1" y="80" width="388" height="92"/>
+  <texture id="ui_trio_health_fx_top" x="1" y="180" width="4" height="48"/>
+  <texture id="ui_trio_health_fx_side" x="10" y="180" width="48" height="4"/>
+  <texture id="ui_trio_health_fx_sweep" x="70" y="180" width="4" height="96"/>
+  <texture id="ui_trio_health_fx_corner" x="80" y="180" width="40" height="40"/>
+  <texture id="ui_trio_health_fx_scan" x="500" y="1" width="4" height="505"/>
+ </file>
 </w>

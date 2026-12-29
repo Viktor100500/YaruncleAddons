@@ -1,6 +1,7 @@
 -- LuaJIT, from the checkout root. Real pose, motion and event handlers.
 local t, moving, cam, wounded, live = 10000, 0, 0, false, true
 local callbacks, packets, events, clips, audio, prop = {}, {}, {}, {}, {}
+local song_ms, blends = 12000, {}
 local function module(name)
     local env = setmetatable({}, {__index=_G})
     setfenv(assert(loadfile("gamedata/scripts/"..name..".script")), env)()
@@ -37,7 +38,8 @@ function actor:alive() return actor_live end
 function actor:get_attached_vehicle() end
 function actor:is_talking() return false end
 function actor:get_visual_name() return "actor" end
-function actor:play_cycle(clip)
+function actor:play_cycle(clip, mix)
+    blends[#clips+1]=mix
     if fail_clip == clip then error("injected clip failure") end
     clips[#clips+1]=clip
 end
@@ -93,7 +95,7 @@ sound_object = setmetatable({s3d=0,s2d=2}, {__call=function(_,key)
         s.source=who; s.mode=mode; play(s)
     end
     return {key=key, play=play, play_at_pos=positional, playing=function(s) return s.played end,
-        length=function() return 12000 end, stop=function(s) s.played=false end, set_position=noop}
+        length=function() return song_ms end, stop=function(s) s.played=false end, set_position=noop}
 end})
 module("trio_pose_motion")
 local motion = module("trio_actions_motion")
@@ -369,7 +371,7 @@ local function knee_checks()
     if arg and arg[1]=="--knee-loop" then
         reset(); enter_phase(3)
         local track=audio[#audio];local announced=#callback_events
-        fail_clip="guitar_1";advance(5367)
+        fail_clip="guitar_0";advance(5367)
         check(pose.ground_idle() and not prop and not track.played and #callback_events==announced,"loop clip refusal stops music and returns knee")
         fail_clip=false;advance(12000)
         check(pose.ground_idle(),"loop refusal cannot advance to a later phase")
@@ -401,7 +403,7 @@ local function knee_checks()
     local callback=callback_events[#callback_events]
     receive(events[#events],"host")
     advance(5367)
-    check(clips[#clips]=="guitar_1" and packets[#packets].clip=="guitar_1" and #audio==heard+2 and #callback_events==announced+2 and attachments==attached+1,"loop does not restart prop, track or callback")
+    check(clips[#clips]=="guitar_0" and packets[#packets].clip=="guitar_0" and #audio==heard+2 and #callback_events==announced+2 and attachments==attached+1,"loop does not restart prop, track or callback")
     advance(12000-5367+1)
     receive(events[#events],"host")
     check(clips[#clips]==names[4] and prop=="guitar_a" and not local_track.played and not remote.played and attachments==attached+1,"first holster retains same prop and stops both sounds")
@@ -410,6 +412,44 @@ local function knee_checks()
     advance(31/30*1000+1)
     check(pose.ground_idle() and clips[#clips]=="sit_1_idle_3" and #callback_events==announced+2,"normal completion restores exact previous knee variant")
     check(callback.track==local_track.key,"callback keeps chosen track")
+    -- Long track, ending partway through the 15th local picking motion.
+    -- Time advances in uneven steps, including all three former rests.
+    for _,cancel in ipairs({false,true}) do
+        reset("sit_1_idle_2")
+        song_ms=77706
+        local e,h,c=#events,#audio,#callback_events
+        enter_phase(3)
+        local start,n,first=t,#packets,#clips
+        local play=events[#events]
+        receive(play,"host");receive(play,"host")
+        check(packets[n].kind=="loop" and packets[n].d==song_ms/1000 and blends[first],
+              "single full-length peer loop and blended draw")
+        local until_ms=cancel and 21379 or song_ms-1
+        while t-start<until_ms do
+            advance(math.min(17+(t%41),until_ms-(t-start)))
+            check(clips[#clips]=="guitar_0" and blends[#clips] and #packets==n
+                and #events==e+1 and #audio==h+2 and #callback_events==c+2
+                and audio[h+1].played and audio[h+2].played and prop=="guitar_a",
+                "continuous picking without resending, redrawing or replaying sound")
+        end
+        if cancel then
+            pose.toggle()
+            check(packets[n+1].d==0 and not prop,"cancel shortens peer prop immediately")
+        else
+            check(#clips==first+14,"14 full cycles before the last partial one")
+            advance(1)
+            check(clips[#clips]==names[4] and blends[#clips] and packets[n+1].clip==names[4],
+                  "both begin putting away at the audio deadline")
+        end
+        receive(events[#events],"host");receive(play,"host")
+        check(#events==e+2 and not audio[h+1].played and not audio[h+2].played and #audio==h+2,
+              "one stop, duplicate start stays silent")
+        if not cancel then
+            advance(2034);advance(1034)
+            check(pose.ground_idle() and clips[#clips]=="sit_1_idle_2" and not prop,"long song returns to exact pose")
+        end
+        song_ms=12000
+    end
     for n=1,5 do
         reset(); enter_phase(n)
         local track=n==3 and audio[#audio] or nil
@@ -452,7 +492,7 @@ local function knee_checks()
     end
     reset(); enter_phase(3)
     local looping_track=audio[#audio];local announced=#callback_events
-    fail_clip="guitar_1";advance(5367)
+    fail_clip="guitar_0";advance(5367)
     check(pose.ground_idle() and not prop and not looping_track.played and #callback_events==announced,"loop clip refusal stops music and returns knee")
     fail_clip=false;advance(12000)
     check(pose.ground_idle(),"loop refusal cannot advance to a later phase")

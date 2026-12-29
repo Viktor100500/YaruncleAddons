@@ -157,6 +157,9 @@ local masks = {
 local ordinary = {}
 for base, mask in pairs(masks) do ordinary[mask] = base end
 
+-- The same person recorded through a helmet, or nil. The settings page pairs them.
+function mask_of(id) return masks[id] end
+
 local function helmet_on()
     if ui_mcm and ui_mcm.get then
         local ok, enabled = pcall(ui_mcm.get, "trio_pose/voice_helmet")
@@ -166,12 +169,13 @@ local function helmet_on()
     return actor and actor.item_in_slot and actor:item_in_slot(12)
 end
 
+-- A helmet recording picked by hand always plays. An ordinary voice changes with equipment.
 -- Only the sender resolves equipment. The receiver plays the exact wire key.
 local function playback_voice(id, category)
     local vid = resolve_voice(id)
     local base = ordinary[vid] or vid
     local mask = masks[base]
-    if mask and category ~= "story" and helmet_on()
+    if mask and category ~= "story" and (vid == mask or helmet_on())
         and voice_has(load_catalog().voices[mask], category) then return mask end
     return base
 end
@@ -227,6 +231,52 @@ local function sound_len_ms(snd)
     local ok, len = pcall(function() return snd:length() end)
     len = ok and tonumber(len) or nil
     return (len and len > 0) and len or nil
+end
+
+-- One short random line for the settings page. Heard only here: nothing is sent and
+-- the voice wheel stays free. It also works in the main menu, where there is no actor.
+local PREVIEW = { "hello", "fight", "post_combat", "conversation", "thanks",
+    "music_positive", "music_negative", "joke_positive", "joke_negative" }
+local PREVIEW_MS = 7000 -- anything longer is only a fallback
+local sample, sample_key
+
+function stop_preview()
+    stop_snd(sample)
+    sample = nil
+end
+
+function preview(id)
+    stop_preview()
+    local actor = db and db.actor or nil
+    -- Without an actor there is no faction, so "auto" has nobody to speak for yet.
+    if id == "auto" and not actor then return false end
+    local vid = resolve_voice(id)
+    local v = vid and load_catalog().voices[vid]
+    if not v then return false end
+    local pool = {}
+    for _, category in ipairs(PREVIEW) do
+        for _, key in ipairs(candidates(v, category)) do
+            local parts = v.parts[category][key]
+            if #parts == 1 and parts[1] ~= sample_key then pool[#pool + 1] = parts[1] end
+        end
+    end
+    local spare, spare_len, spare_key
+    for _ = 1, math.min(6, #pool) do
+        local n = math.random(#pool)
+        local key = table.remove(pool, n)
+        local snd = make_sound(key)
+        local len = snd and (sound_len_ms(snd) or PREVIEW_MS + 1)
+        if snd and (not spare or len < spare_len) then spare, spare_len, spare_key = snd, len, key end
+        if spare and spare_len <= PREVIEW_MS then break end
+    end
+    if not spare then return false end
+    local ok = pcall(function()
+        spare:play(actor, 0, sound_object.s2d)
+        spare.volume = 1.0
+    end)
+    if not ok then stop_snd(spare) return false end
+    sample, sample_key = spare, spare_key
+    return true, spare_key
 end
 
 -- Часть цепочки занимает [start, start+max]: конец = playing()==false после GRACE_MS

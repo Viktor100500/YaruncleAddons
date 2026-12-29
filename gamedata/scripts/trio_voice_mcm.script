@@ -24,25 +24,73 @@ local function voices()
     return {}
 end
 
--- Сохранённый вариант не меняем. Оборудование учитывается при воспроизведении.
-function voice_label(v)
-    local label = v.label_key and tr(v.label_key)
-    if not label or label == v.label_key then
-        local key = "trio_voice_comm_" .. tostring(v.community)
-        local name = tr(key)
-        if name == key then name = tostring(v.community) end
-        label = name .. " " .. tr("trio_voice_label_voice") .. " " .. tostring(v.index)
+-- Порядок группировок на странице. Незнакомая группировка встаёт в конец.
+local ORDER = { "stalker", "csky", "bandit", "dolg", "freedom", "killer", "military",
+    "ecolog", "monolith", "greh", "isg", "zombied", "build", "woman" }
+-- Из английских наёмников оставлен самый полный: реплики есть во всех категориях.
+local ENGLISH = "killer_7"
+
+local function has_lines(v)
+    for category, found in pairs(v.categories or {}) do
+        if found and category ~= "story" then return true end
     end
-    if v.mask then label = label .. " " .. tr("trio_voice_label_mask") end
-    if v.requires_ru then label = label .. " " .. tr("trio_voice_label_original_ru") end
-    return label
+    return false
+end
+
+-- Голоса по группировкам: сначала обычная запись, сразу за ней её запись в шлеме.
+-- { {community, name, {id, name, available}, ...}, ... }
+function groups()
+    local list, by, res, seen = voices(), {}, {}, {}
+    for _, v in ipairs(list) do by[v.id] = v end
+    local function add(id)
+        if seen[id] then return end
+        seen[id] = true
+        local key = "trio_voice_comm_" .. id
+        local group = { community = id, name = tr(key) }
+        if group.name == key then group.name = id end
+        local plain, paired = {}, {}
+        for _, v in ipairs(list) do
+            if v.community == id and not v.mask then plain[#plain + 1] = v end
+        end
+        -- Английский голос наёмника стоит после русских.
+        table.sort(plain, function(a, b)
+            local x, y = a.id == ENGLISH, b.id == ENGLISH
+            if x ~= y then return y end
+            return a.index < b.index
+        end)
+        local function put(v, name)
+            if v.mask then name = name .. " " .. tr("trio_voice_label_mask") end
+            group[#group + 1] = { id = v.id, name = name, available = has_lines(v) }
+        end
+        local number = 0
+        for _, v in ipairs(plain) do
+            number = number + 1
+            local name = v.id == ENGLISH and tr("trio_mcm_english") or tr("trio_mcm_voice") .. " " .. number
+            put(v, name)
+            local mask = trio_voice.mask_of and by[trio_voice.mask_of(v.id)]
+            if mask then
+                paired[mask.id] = true
+                put(mask, name)
+            end
+        end
+        for _, v in ipairs(list) do
+            if v.community == id and v.mask and not paired[v.id] then
+                number = number + 1
+                put(v, tr("trio_mcm_voice") .. " " .. number)
+            end
+        end
+        if #group > 0 then res[#res + 1] = group end
+    end
+    for _, id in ipairs(ORDER) do add(id) end
+    for _, v in ipairs(list) do add(v.community) end
+    return res
 end
 
 -- Список для MCM (вызывается при построении страницы, поэтому всегда свежий): {id, подпись} с no_str.
 function get_content()
     local res = { { AUTO, tr("trio_voice_voice_auto") } }
-    for _, v in ipairs(voices()) do
-        res[#res + 1] = { v.id, voice_label(v) }
+    for _, group in ipairs(groups()) do
+        for _, v in ipairs(group) do res[#res + 1] = { v.id, group.name .. ": " .. v.name } end
     end
     return res
 end
@@ -57,6 +105,8 @@ function normalize(id)
             return id
         end
     end
+    -- Удалённые английские голоса наёмника переходят на оставленный.
+    if id:match("^killer_%d$") then return ENGLISH end
     return AUTO
 end
 
@@ -76,18 +126,6 @@ function set_voice(value)
     ui_mcm.set(MCM_KEY, normalize(value))
 end
 
--- Long manual gas-mask/Russian labels use the free space after the short caption.
--- Stock MCM supplies this hook; keep the existing right edge and every other row.
-function fit_voice_list(_, handlers)
-    local ctrl = handlers and handlers.ctrl
-    if not ctrl then return end
-    local pos = ctrl:GetWndPos()
-    local old_width, height = ctrl:GetWidth(), ctrl:GetHeight()
-    local width = old_width * 1.55
-    ctrl:SetWndSize(vector2():set(width, height))
-    ctrl:SetWndPos(vector2():set(pos.x - (width - old_width), pos.y))
-end
-
 function get_option()
     return {
         id = "voice",
@@ -98,7 +136,6 @@ function get_option()
         no_str = true,
         content = { get_content },
         curr = { get_voice },
-        functor = { set_voice },
-        ui_hook_functor = { fit_voice_list }
+        functor = { set_voice }
     }
 end

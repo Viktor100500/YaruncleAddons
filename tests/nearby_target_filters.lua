@@ -95,4 +95,23 @@ eq.set_inventory(solo,false);eq.reset(solo)
 check(eq.inventory(solo) and not eq.inventory({}),'inventory reentry resets independently of workshop')
 solo.trio_active=true;solo:Update();check(controls.inventory.shown and controls.inventory_label.enabled,'standalone shows meaningful filters')
 solo.trio_tx={};solo:Update();check(not controls.inventory.enabled,'standalone disables filters while pending')
+-- Item descriptions: one tick on every page, kept in the save.
+local state={};alife_storage_manager={get_state=function() return state end}
+local shown={}
+local function info_box() return {Update=function(_,obj,sec) shown[#shown+1]=obj or sec or 'hidden' end} end
+local function quiet_host(standalone)
+ local q={trio_standalone=standalone,callbacks={},dialog={},Update=function() end,item_info=info_box()}
+ function q:Register() end;function q:AddCallback(key,_,fn) self.callbacks[key]=fn end
+ eq.attach(q,q.dialog);return q
+end
+local q=quiet_host(false);eq.update(q)
+check(controls.quiet.shown and controls.quiet_label.shown and not controls.quiet.checked,'description tick is off by default and shown at the bench')
+q.item_info:Update('gun');check(shown[#shown]=='gun','descriptions appear while the tick is off')
+q.trio_tx={};q.callbacks.trio_quiet_label()
+check(state.trio_no_item_info==true and controls.quiet.checked and shown[#shown]=='hidden','ticking hides the open description, even mid-operation')
+q.item_info:Update('gun');q.item_info:Update(nil,'part');check(shown[#shown]=='hidden' and shown[#shown-1]=='hidden','no description for items or parts')
+local other=quiet_host(true);other.trio_active=true;other:Update()
+check(controls.quiet.shown and controls.quiet.checked,'the choice carries to the inventory service window')
+controls.quiet.checked=false;other.callbacks.trio_quiet();other.item_info:Update('gun')
+check(state.trio_no_item_info==false and shown[#shown]=='gun','unticking brings descriptions back')
 print('PASS '..checks..' target-filter groups')

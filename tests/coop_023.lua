@@ -71,6 +71,22 @@ local function machine(host)
     function w:emit(k,...) for _,f in ipairs(self.callbacks[k] or {}) do f(...) end end
     w.time_global=function() return now end
     w.XrrSessionActive=true;w.XrrPeerCount=1;w.XrrHosting=host
+    local function loot(_,item)return true,item end
+    w.xr_corpse_detection={evaluator_corpse={evaluate=loot}}
+    w.xr_gather_items={eva_gather_itm={evaluate=loot}}
+    w.XrrOwnsWorld=host
+    w.AC_ID=w.me:id()
+    w.db.anomaly_by_name={field={object=entity(555,0,"anomaly")}}
+    w.heli_alife={distance_2d_sqr=function(a,b)return a:distance_to_sqr(b)end}
+    w.xr_wounded={is_wounded=function(npc)return npc.wounded end}
+    w.axr_beh={action_beh={set_desired_target=function(_,arg)return true,arg end}}
+    w.state_mgr={get_state=function(npc)return npc.state end,
+        set_state=function(npc,state,cb,timeout,target,extra)
+            assert(not cb and not timeout and state=="scaner_crouch" and extra.fast_set==false)
+            assert(target.look_object==w.db.anomaly_by_name.field.object)
+            npc.state=state
+            npc.starts=(npc.starts or 0)+1
+        end}
     w.XrrIsHosted=function() return host end
     w.XrrIsHost=w.XrrIsHosted
     w.XrrIsConnected=function() return not host end
@@ -250,6 +266,89 @@ do
     local scientist=entity(99,2,"stalker");scientist.squad=900
     a.objects[99]=scientist
     a.xr_effects.setup_task_target_anomaly()
+    function scientist:best_enemy()return self.enemy end
+    local st={active_scheme="beh",active_section="beh@task_target_anomaly_1"}
+    a.db.storage[99]=st
+    local action={object=scientist,st={wait_animation="scaner_crouch"}}
+    local function route(w)
+        local result,token=w.axr_beh.action_beh.set_desired_target(action,42)
+        if result then assert(token==42,"lost upstream return value") end
+        return result
+    end
+    scientist.x=16
+    ok(route(a),"follower still approaching the field")
+    scientist.x=15
+    a.db.actor=b.me
+    ok(not route(a) and scientist.starts==1,"host's real field even while following a client")
+    a.db.actor=a.me
+    st.active_section="beh@task_target_anomaly_2"
+    for i=1,20 do
+        now=now+8001
+        ok(not route(a) and scientist.starts==1,"no cover or repeated draw during the timer")
+    end
+    ok(a.me.vars.task_target_anomaly=="field" and not a.completed,"only the quest owns the timer")
+    local function loots(w)
+        local corpse,token=w.xr_corpse_detection.evaluator_corpse.evaluate(action,"mutant")
+        local gather,other=w.xr_gather_items.eva_gather_itm.evaluate(action,"item")
+        assert(corpse==gather and (not corpse or (token=="mutant" and other=="item")))
+        return corpse
+    end
+    ok(not loots(a),"no field dressing or gathering in the timed phase")
+    scientist.x=19
+    ok(route(a) and not loots(a),"return to site after a disruption")
+    scientist.x=15
+    local replica=entity(99,15,"stalker")
+    b.objects[99]=replica
+    b.IsStalker=function(npc)return npc==replica end
+    b.xrr_is_host_owned=function(id)return id==99 end
+    b.players.IsPlayerDummy=function()return false end
+    b.system_ini=function()return {r_string=function(_,sec,key)
+        assert(sec=="anomaly_scaner")
+        return ({visual="scanner.ogf",attach_bone_name="bip01_l_hand",
+            attach_angle_offset="-1.571,-1.308,-1.458",attach_position_offset="0.105,-0.004,0.003"})[key]
+    end}end
+    local prop="trio_measure_scanner"
+    scientist.anomaly_scaner={attachable_item_enabled=function()return true end}
+    b.events["trio:scanner"]("99|stalker","202");b:emit("actor_on_update")
+    ok(not replica[prop],"ignore non-host scanner messages")
+    local function sync(ms)
+        now=now+ms;a:emit("actor_on_update");drain();b:emit("actor_on_update")
+    end
+    sync(150)
+    ok(replica[prop] and replica[prop].path=="scanner.ogf" and replica[prop].bone=="bip01_l_hand","host shows scanner")
+    replica.anomaly_scaner=scientist.anomaly_scaner;sync(150)
+    ok(not replica[prop],"no duplicate when the native prop is visible")
+    replica.anomaly_scaner=nil;sync(150)
+    ok(replica[prop] and not b.completed,"visual only")
+    scientist.anomaly_scaner=nil;sync(150)
+    ok(not replica[prop],"detach on host hide")
+    scientist.anomaly_scaner={attachable_item_enabled=function()return true end}
+    sync(150);ok(replica[prop],"attach on resume")
+    now=now+2600;b:emit("actor_on_update")
+    ok(not replica[prop],"expiry after missed stop")
+    scientist.anomaly_scaner=nil;sync(150)
+    b.objects[99]=nil
+    scientist.enemy=true;scientist.state="combat"
+    ok(route(a),"enemy pre-empts scan")
+    scientist.enemy=nil;scientist.wounded=true
+    ok(route(a),"wounds pre-empt scan")
+    scientist.wounded=nil
+    ok(not route(a) and scientist.starts==2,"resume after danger")
+    a.XrrPeerWorldOrphaned=true
+    ok(route(a),"no AI on an orphaned world")
+    a.XrrPeerWorldOrphaned=false
+    b.db.storage[99]=st;b.me.vars.task_target_anomaly="field"
+    ok(route(b) and loots(b),"client never drives the scientist")
+    b.me.vars.task_target_anomaly=nil
+    scientist.squad=901
+    ok(route(a) and loots(a),"other squad")
+    scientist.squad=900;action.st.wait_animation="guard"
+    ok(route(a),"other wait action")
+    action.st.wait_animation="scaner_crouch";st.active_section="beh@task_target_anomaly_3"
+    ok(route(a) and loots(a),"return to escort")
+    st.active_section="beh@task_target_anomaly_2";a.tm.task_info[TASK].forced_status="fail"
+    ok(route(a),"failed task")
+    a.tm.task_info[TASK].forced_status=nil;scientist.x=2
     ok(a.me.vars.trio_mar_measurement=="pending","remember pending measurement")
     ok(not b.dialogs_marsh.ecolog_companion_task_1_complete(),"client cannot bypass absent target")
     b.dialogs_marsh.ecolog_companion_task_1_complete_task(b.me,scientist)
@@ -265,7 +364,9 @@ do
     ok(not a.dialogs_marsh.ecolog_companion_task_1_complete(),"different squad cannot prove measurements")
     a.xr_effects.setup_task_target_anomaly()
     a.xr_effects.reset_task_target_anomaly(a.me,scientist)
-    a:emit("actor_on_update");drain()
+    ok(route(a) and loots(a),"cleared target releases scan even before the section switches")
+    ok(not b.dialogs_marsh.ecolog_companion_task_1_complete(),"wait for host readiness after reset")
+    sync(500) -- existing host readiness poll
     ok(b.dialogs_marsh.ecolog_companion_task_1_complete(),"measured and back at base")
     b.me.x=33
     b.dialogs_marsh.ecolog_companion_task_1_complete_task(b.me,scientist);drain()

@@ -5,7 +5,7 @@
         <text>Voice</text>
     </string>
     <string id="ui_mcm_trio_voice_voice_desc">
-        <text>Auto selects a voice by faction. Enable the separate originals pack for Russian mercenaries.</text>
+        <text>Your character's voice. Auto selects one by faction. In helmet always sounds muffled.</text>
     </string>
     <string id="trio_voice_voice_auto">
         <text>Auto (by faction)</text>
@@ -85,14 +85,8 @@
     <string id="trio_voice_cat_conversation">
         <text>Conversation</text>
     </string>
-    <string id="trio_voice_label_voice">
-        <text>voice</text>
-    </string>
     <string id="trio_voice_label_mask">
-        <text>(gas mask)</text>
-    </string>
-    <string id="trio_voice_label_original_ru">
-        <text>(Russian original)</text>
+        <text>in helmet</text>
     </string>
     <string id="trio_voice_msg_missing_files">
         <text>Voice recordings are not installed</text>
@@ -140,6 +134,6 @@
         <text>Military</text>
     </string>
     <string id="trio_voice_ru_install"><text>Enable Yaruncle-Russian-Originals in this MO2 profile and restart the game.</text></string>
-    <string id="ui_mcm_trio_pose_voice_helmet"><text>Use helmet audio</text></string>
-    <string id="ui_mcm_trio_pose_voice_helmet_desc"><text>With a helmet, use a muffled recording if available. Without a helmet or with this setting off, use the normal voice.</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet"><text>Muffle voice in helmet</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet_desc"><text>With a helmet on, an ordinary voice sounds muffled. Without a helmet or with this setting off, it plays as is.</text></string>
 </string_table>

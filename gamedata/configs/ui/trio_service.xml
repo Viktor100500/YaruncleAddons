@@ -159,17 +159,17 @@
     <heading x="286" y="315" width="469" height="24">
       <text complex_mode="1" r="175" g="180" b="174" font="letterica18" align="c" vert_align="c">st_trio_service_part_heading</text>
     </heading>
-    <button x="293" y="346" width="389" height="29">
+    <button x="293" y="346" width="382" height="29">
       <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c" />
       <texture>ui_button_ordinary</texture>
     </button>
-    <text x="337" y="350" width="341" height="22">
+    <text x="337" y="350" width="334" height="22">
       <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="l" vert_align="c" />
     </text>
     <measure x="0" y="0" width="10" height="22">
       <text font="letterica16" />
     </measure>
-    <take x="685" y="347" width="63" height="27">
+    <take x="678" y="347" width="62" height="27">
       <text complex_mode="1" r="175" g="180" b="174" font="letterica16" align="c" vert_align="c">st_trio_service_take</text>
       <texture>ui_button_ordinary</texture>
     </take>

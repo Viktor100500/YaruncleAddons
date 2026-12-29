@@ -218,13 +218,17 @@ current='idle_0_idle_2';ids={'smoke'};m.update()
 check('standing has two panels and four variants',#m.HUD.panels==2 and #m.HUD.buttons==5 and find('smoke').kind=='action')
 choose('pose:drunk_idle_0');check('standing selection updates active',find('pose:drunk_idle_0').active)
 ids={};m.update();check('standing without actions still visible',#m.HUD.panels==2 and #m.HUD.buttons==4)
-for _,res in ipairs{{1280,800},{1920,1080}} do
+for _,res in ipairs{{1280,800},{1728,1080},{1920,1080},{3440,1440},{5120,1440}} do
  wh.width,wh.height=res[1],res[2]
  for _,lang in ipairs{'rus','eng'} do
  language=lang;m.on_destroy()
  for _,poseid in ipairs{'sit_2_idle_1','sleep_idle_2','idle_0_idle_4'} do
   current=poseid;ids=catalog.get(poseid).actions;m.update();local hud=m.HUD
+  local g=hud.geometry
+  check('compact symmetric edge margins',math.abs(g.left-12*g.ratio)<.01 and math.abs(1024-g.w-g.right-g.left)<.01)
+  check('fixed size, baseline and hint',g.w==216*g.ratio and g.bottom==504 and hud.hint.y==548 and math.abs(hud.hint.x+hud.hint.w/2-512)<.01)
   for i,p in ipairs(hud.panels) do
+   if wh.width>=2*wh.height and p.x<512 then check('below wide minimap',p.y>=282) end
    check('mode panel in screen',p.x>=0 and p.y>=0 and p.x+p.w<=1024 and p.y+p.h<=722)
    check('actor center clear',p.x+p.w<400 or p.x>624)
    for j,q in ipairs(hud.panels) do
@@ -234,10 +238,18 @@ for _,res in ipairs{{1280,800},{1920,1080}} do
   event('on_before_key_press',100);check('simple press starts outside targets',m.hovered()==nil)
   for _,b in ipairs(hud.buttons) do
    point(b.x+b.w/2,b.y+b.h/2)
-   check('every new button hit at '..wh.width,m.hovered()==b.id)
+   check('every new button hit at '..wh.width,m.hovered()==b.id and b.wnd.x==b.x and b.wnd.y==b.y and b.wnd.w==b.w and b.wnd.h==b.h)
+   point(b.x-.5,b.y+b.h/2)
+   check('outside button misses at '..wh.width,m.hovered()==nil)
    check('Deck target at least 30 physical pixels',b.h*wh.height/768>=30 and b.w*wh.width/1024>=200)
   end
   point(0,0);event('on_before_key_release',100)
+  if #ids>0 then
+   local n=#played
+   choose(ids[#ids])
+   check('release at outer panel dispatches once',#played==n+1 and played[n+1]==ids[#ids])
+   running=nil;sitting=true;m.update()
+  end
  end
 end
 end

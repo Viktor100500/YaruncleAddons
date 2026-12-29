@@ -5,7 +5,7 @@
         <text>Голос</text>
     </string>
     <string id="ui_mcm_trio_voice_voice_desc">
-        <text>Авто выбирает голос по группировке. Для русского наёмника включите отдельный пакет оригиналов.</text>
+        <text>Чьим голосом говорит персонаж. «Авто» подбирает голос по группировке. Вариант «в шлеме» всегда звучит приглушённо.</text>
     </string>
     <string id="trio_voice_voice_auto">
         <text>Авто (по группировке)</text>
@@ -85,14 +85,8 @@
     <string id="trio_voice_cat_conversation">
         <text>Разговоры</text>
     </string>
-    <string id="trio_voice_label_voice">
-        <text>голос</text>
-    </string>
     <string id="trio_voice_label_mask">
-        <text>(в противогазе)</text>
-    </string>
-    <string id="trio_voice_label_original_ru">
-        <text>(русский оригинал)</text>
+        <text>в шлеме</text>
     </string>
     <string id="trio_voice_msg_missing_files">
         <text>Записи голоса не установлены</text>
@@ -140,6 +134,6 @@
         <text>Военный</text>
     </string>
     <string id="trio_voice_ru_install"><text>Включите Yaruncle-Russian-Originals в этом профиле MO2 и перезапустите игру.</text></string>
-    <string id="ui_mcm_trio_pose_voice_helmet"><text>Учитывать шлем</text></string>
-    <string id="ui_mcm_trio_pose_voice_helmet_desc"><text>В шлеме звучит приглушённая запись, если она есть. Без шлема или при отключённой настройке звучит обычный голос.</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet"><text>Приглушать голос в шлеме</text></string>
+    <string id="ui_mcm_trio_pose_voice_helmet_desc"><text>Если на персонаже шлем, обычный голос звучит приглушённо. Без шлема или при выключенной настройке звучит как есть.</text></string>
 </string_table>

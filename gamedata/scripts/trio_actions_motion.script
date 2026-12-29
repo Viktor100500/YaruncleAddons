@@ -4,13 +4,18 @@
 local attachment_name = "trio_actions_prop"
 local active
 local last_stamp = 0
+local function next_stamp()
+    last_stamp = math.max(time_global(), last_stamp + 1)
+    return tostring(last_stamp)
+end
 
 -- Declared while scripts load, before consumers register their on_game_start.
 axr_main.callback_add("trio_guitar_start")
 local ids = {"vodka", "sausage", "bread", "energy", "guitar", "smoke", "pda"}
 local chair_ids = {"vodka", "sausage", "bread", "energy", "guitar", "beer", "mineral"}
-local stage_fields = {"clip", "duration", "clip_ms", "item", "sound", "loop", "delay", "continuation", "cycles", "blend"}
+local stage_fields = {"clip", "duration", "clip_ms", "item", "sound", "loop", "delay", "continuation", "blend"}
 local alternate={}
+local tracks={guitar=28,harmonica=5}
 local function select_phase(spec, index)
     for _, key in ipairs(stage_fields) do spec[key] = spec.phases[index][key] end
     spec.phase_index = index
@@ -123,11 +128,13 @@ end
 local function guitar_phases(spec)
     local item=spec.item
     local body=music(spec,"guitar_0",161)
-    -- Each variation meets the main picking pose at both ends.
-    body.cycles={{"guitar_0",161},{"guitar_1",231},{"guitar_0",161},
-                 {"guitar_2",231},{"guitar_0",161},{"guitar_3",61}}
+    -- Only guitar_0 keeps picking. In _1 the hand rests on the guitar,
+    -- in _2 it drops to the knee, and _3 holds still. The song may end
+    -- mid-stroke, so blend straight into the return without rounding it up.
+    local put_away=phase("guitar_0_sit_1_0",61,item)
+    body.blend,put_away.blend=true,true
     return {phase("sit_1_guitar_0_0",31),phase("sit_1_guitar_0_1",71,item),body,
-            phase("guitar_0_sit_1_0",61,item),phase("guitar_0_sit_1_1",31)}
+            put_away,phase("guitar_0_sit_1_1",31)}
 end
 
 local function harmonica_phases(spec)
@@ -211,7 +218,7 @@ function choose(id, sound_key, variant, bank)
     for k, v in pairs(action) do result[k] = v end
     if id == "guitar" or id=="harmonica" then
         local prefix="music\\"..id.."_"
-        local count=id=="guitar" and 28 or 5
+        local count=tracks[id]
         if sound_key ~= nil then
             local valid = false
             for i = 1, count do
@@ -239,6 +246,15 @@ function choose(id, sound_key, variant, bank)
         select_phase(result,1)
     end
     return result
+end
+
+-- The inventory has its own first-person HUD and FDDA queue. Share the
+-- audio catalogue and monotonic event IDs without starting a second prop.
+function inventory_harmonica()
+    local body,why=choose("harmonica","music\\harmonica_"..math.random(tracks.harmonica))
+    if not body then return nil,why end
+    body.stamp=next_stamp()
+    return body
 end
 
 -- Audio-only events identify the chair family so observers use the same
@@ -345,12 +361,10 @@ function start(actor, spec)
         end
     end)
     if not ok then stop(actor); return false, tostring(err) end
-    last_stamp = math.max(time_global(), last_stamp + 1)
-    spec.stamp = tostring(last_stamp)
+    spec.stamp = next_stamp()
     if spec.id=="harmonica" or (spec.id=="smoke" and spec.variant=="standing") then
         alternate[spec.id]=not alternate[spec.id]
     end
-    spec.cycle_index=1
     return true
 end
 

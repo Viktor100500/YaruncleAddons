@@ -4,6 +4,7 @@
     <string id="trio_nearby_loading"><text>Loading nearby storage...</text></string>
 <string id="trio_nearby_timeout"><text>Host response timed out. Refresh the source.</text></string>
     <string id="trio_nearby_inventory"><text>In inventory</text></string>
+    <string id="trio_nearby_quiet"><text>No item cards</text></string>
     <string id="trio_nearby_rename"><text>Rename</text></string>
     <string id="trio_nearby_pickup"><text>Pick up</text></string>
     <string id="trio_nearby_save"><text>Save</text></string>

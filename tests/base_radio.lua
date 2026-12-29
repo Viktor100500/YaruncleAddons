@@ -23,11 +23,21 @@ for line in io.lines(radio.."configs/plugins/xr_sound.ltx") do
 end
 assert(#sections[theme] == 49 and #sections[other] == 33)
 local now, calls = 10000, 0
-local function machine(host, skew)
+local function machine(host, skew, missing, offline)
     local m = setmetatable({out={}, callbacks={}, sounds={}, opts=true, gain="0.65",
         XrrHosting=host, XrrSessionActive=true, db={actor={}}, axr_main={config=true},
         level={name=function() return "k00_marsh" end}, logs={}, skew=skew}, {__index=_G})
     m._G = m
+    m.missing=missing
+    if offline then m.XrrSessionActive=false end
+    m.sound_theme={theme={},load_sound=function()
+        for _,k in ipairs({"mil_freebase_mlr","jup_night_sound_mlr","mil_freebase_mlr_propaganda","ds_killer_base_st","escape_sr_rupor_mlr_alarm"}) do
+            m.sound_theme.theme[k]={section=k,class_id="object_sound",sound={"old"}}
+        end
+    end,object_sound={play=function(t)
+        t.snd_obj=m.sound_object(t.sound[1])
+        return true
+    end}}
     m.time_global = function() return now+skew end
     m.device = function() return {time_global=m.time_global} end
     m.printf = function(...) table.insert(m.logs,string.format(...)) end
@@ -83,7 +93,7 @@ local function machine(host, skew)
     end} end
     run(radio.."scripts/ph_sound.script",m.ph_sound)
     m.xrr_script_event=setmetatable({},{__index=m})
-    run(events,m.xrr_script_event)
+    if not offline then run(events,m.xrr_script_event) else m.xrr_script_event=nil; m.xrr_register_cleanup=nil end
     local env=setmetatable({},{__index=m})
     run(patch,env)
     env.on_game_start()
@@ -134,16 +144,16 @@ assert(b.played_sound==joined and #p.sounds==1)
 p.gain,p.pos="0",23
 now=now+100
 b:update()
-assert(joined.volume==0 and joined.pos==23 and first.volume==0.65)
+assert(joined.volume==0 and joined.pos==23 and first.volume==0.65*1.5*1.15)
 p.gain="0.3"
 now=now+100
 b:update()
-assert(joined.volume==0.3 and b.played_sound==joined)
+assert(joined.volume==0.3*1.5*1.15 and b.played_sound==joined)
 h.opts=false
 now=now+15100
 a:update()
 b:update()
-assert(first.volume==0 and joined.volume==0.3)
+assert(first.volume==0 and joined.volume==0.3*1.5*1.15)
 ask(h,p,40,40)
 b:update()
 assert(b.played_sound==joined and #h.sounds==1)
@@ -206,12 +216,13 @@ c:update()
 assert(not c.played_sound)
 print("duplicate, stale, foreign, mute, reapproach, reconnect, two sources, stop, level: ok")
 
--- One-item playlist repeats with a new generation. Missing files stay local.
+-- Custom playlist rotates even on a previously single-track receiver. Missing files stay local.
 local single="pri_monolith_radio"
-local hm,pm=machine(true,0),machine(false,0)
-local x,y=hm:bind("single",single),pm:bind("single",single)
+local hm=machine(true,0)
+local x=hm:bind("single",single)
 x:update()
-pm.missing=x.played_sound.path
+local pm=machine(false,0,x.played_sound.path)
+local y=pm:bind("single",single)
 y:update()
 deliver(hm,pm)
 y:update()
@@ -226,24 +237,24 @@ now=x.played_sound.start+30000
 x:update()
 deliver(hm,clean)
 z:update()
-assert(z.played_sound.path==before.path and before.stopped and #clean.sounds==2)
+assert(z.played_sound.path~=before.path and before.stopped and #clean.sounds==2)
 x:hit_callback()
 x:update()
 assert(not x.played_sound)
-print("missing asset, same-name replay, destruction: ok")
+print("missing asset, new track, destruction: ok")
 
 local solo=machine(false,0)
 solo.XrrSessionActive=false
 local sp=solo:bind("bunker",other)
 sp:update()
 local native=sp.played_sound
-assert(calls==1 and #solo.out==0)
+assert(calls==0 and #solo.out==0)
 solo.XrrSessionActive,solo.XrrHosting=true,true
 sp:update()
 assert(native==sp.played_sound and #solo.sounds==1)
 local ambient=solo:bind("other","non_radio")
 ambient:update()
-assert(calls==2 and ambient.played_sound.path=="native")
+assert(calls==1 and ambient.played_sound.path=="native")
 solo.cleanup()
 assert(native.stopped and ambient.played_sound:playing())
 print("offline, live host adoption, non-radio passthrough: ok")
@@ -306,3 +317,37 @@ hs.cleanup()
 ps.cleanup()
 for _,v in ipairs(devices) do assert(not v[1].played_sound and not v[2].played_sound) end
 print("seven spawn bindings, two sources sharing one playlist, independent removal: ok")
+
+local offline=machine(false,0,nil,true)
+local src=offline:bind("offline")
+local prev
+for round=1,4 do
+    local found={}
+    for ix=1,23 do
+        src:update()
+        local s=src.played_sound
+        assert(s and s.path:match("^ya_radio\\tracks\\mix%d%d$") and not found[s.path] and prev~=s.path)
+        assert(s.min_distance==1.02 and s.max_distance==105)
+        found[s.path]=true
+        prev=s.path
+        now=s.start+s:length()
+    end
+end
+assert(#offline.out==0)
+offline.sound_theme.load_sound()
+for key,t in pairs(offline.sound_theme.theme) do
+    if key=="escape_sr_rupor_mlr_alarm" then assert(t.sound[1]=="old")
+    else
+        assert(#t.sound==23 and t.sound[23]=="ya_radio\\tracks\\mix23")
+        local old=t.sound
+        t.sound={old[17]}
+        assert(offline.sound_theme.object_sound.play(t))
+        assert(t.snd_obj.path==old[17] and t.snd_obj.max_distance==(key=="ds_killer_base_st" and 135 or 270))
+    end
+end
+for k,far in pairs({esc_sidorovich_radio=117.33,bar_visitors_radio=22,red_forester_radio=30,zat_a2_ph_rupor=50,yan_bunker_radio=35,gar_smart_terrain_3_5_radio=200,val_smart_terrain_7_3_radio=100}) do
+    local obj=offline:bind(k,k)
+    obj:update()
+    assert(obj.played_sound.max_distance==far*1.5)
+end
+print("offline without xrRazom, shuffle 4x23, range, MLR replay, alarm unchanged: ok")

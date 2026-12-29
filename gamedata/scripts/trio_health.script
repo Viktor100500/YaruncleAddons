@@ -5,7 +5,7 @@ GUI=nil -- native Register_UI / CloseAll_UI instance; sole window reference
 jobs={} -- sections waiting to be used; jobs[1] is the running one while `running` is set
 running=nil
 local HUD=nil
-local FOLD=nil -- closing picture; the window itself is already gone
+local FOLD=nil -- the closed window on its way back into the HUD panel
 local last_press,locked_until=0,0
 function key()
  local v=ui_mcm and ui_mcm.get("trio_pose/health_key")
@@ -58,6 +58,7 @@ local function hide_fold()
  if not FOLD then return end
  pcall(function() get_hud():RemoveDialogToRender(FOLD) end)
  FOLD=nil
+ if trio_status and not GUI then trio_status.treatment(false) end
 end
 -- accept: the player closed the window, so the drafted queue is appended to the running one
 function close(expected,accept)
@@ -67,25 +68,24 @@ function close(expected,accept)
  local old=GUI;GUI=nil
  if accept then for _,sec in ipairs(old.draft or {}) do jobs[#jobs+1]=sec end end
  old:HideDialog();old:Show(false)
- if trio_status then trio_status.treatment(false) end
  if Unregister_UI then Unregister_UI(UI_NAME) end
  -- only the player's own close is animated, forced ones just vanish
- if accept then
-  hide_fold()
-  pcall(function()
-   local fold=trio_health_ui.TrioHealthFold(old)
-   get_hud():AddDialogToRender(fold)
-   FOLD=fold
-  end)
- end
+ if accept and pcall(function()
+  old:Fold()
+  get_hud():AddDialogToRender(old)
+  old:Enable(true)
+ end) then FOLD=old
+ elseif trio_status then trio_status.treatment(false) end
  return true
 end
 function open()
  if GUI then return true end
  local reason=refusal(false)
  if reason then return false,reason end
+ -- a window that is still folding turns around where it is
+ local from=FOLD and FOLD.p
+ GUI=trio_health_ui.TrioHealthWindow(from)
  hide_fold()
- GUI=trio_health_ui.TrioHealthWindow()
  GUI:ShowDialog(true)
  if trio_status then trio_status.treatment(true) end
  Register_UI(UI_NAME,"trio_health","GUI")
@@ -178,7 +178,7 @@ local function run_queue()
   return
  end
  -- the queue runs only while our window is closed
- if #jobs==0 or GUI or time_global()<locked_until then return end
+ if #jobs==0 or GUI or FOLD or time_global()<locked_until then return end
  if refusal(false) then return end
  start()
 end
@@ -189,7 +189,7 @@ local function sync_run()
   HUD=trio_health_ui.TrioHealthRun()
   get_hud():AddDialogToRender(HUD)
  end
- HUD:Sync(jobs,running and (time_global()-running.at)/running.time,GUI~=nil)
+ HUD:Sync(jobs,running and (time_global()-running.at)/running.time,(GUI or FOLD or {}).top)
 end
 
 -- MT-TEST forwards the opening key to the new dialog in the same frame.
@@ -208,7 +208,7 @@ local function update()
  local a=db and db.actor
  if not a or not a:alive() then close();hide_fold();clear_queue();return end
  if GUI and refusal(true) then close() end
- if FOLD and FOLD:Step() then hide_fold() end
+ if FOLD and FOLD:Folded() then hide_fold() end
  run_queue()
  sync_run()
 end

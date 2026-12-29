@@ -15,6 +15,7 @@ function Widget:SetWndPos(v) self.x,self.y=v.x,v.y end
 function Widget:SetWndSize(v) assert(v.x>=0 and v.y>=0,"negative size");self.w,self.h=v.x,v.y end
 function Widget:SetWndRect(r) self.x,self.y,self.w,self.h=r.x1,r.y1,r.x2-r.x1,r.y2-r.y1 end
 function Widget:Show(v) assert(type(v)=="boolean","Show needs a boolean");self.shown=v end
+function Widget:Enable(v) assert(type(v)=="boolean");self.enabled=v end
 function Widget:IsShown() return self.shown end
 function Widget:InitTexture(n) assert(type(n)=="string");self.tex=n;self.rect=nil end
 function Widget:SetTextureRect(r) self.rect={r.x1,r.y1,r.x2,r.y2} end

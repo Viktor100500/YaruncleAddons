@@ -1,31 +1,88 @@
--- Anomaly Radio Extended uses ph_sound, independently of Zone FM.
--- Only handle its world playlists. No PDA, RF, furniture or sr_idle hooks.
+-- Local Radio Zone pack over YA 0.3.6. Network messages carry IDs and clocks only.
 local EVENT = "trio:base_radio"
+-- Original ARE Ogg v3 near radius, far radius and source gain.
+-- The Monolith antenna is a scenario effect, not a music receiver.
 local THEMES = {
-    mar_smart_terrain_base_radio=true, esc_sidorovich_radio=true,
-    bar_visitors_radio=true, red_forester_radio=true, zat_a2_ph_rupor=true,
-    val_smart_terrain_7_3_radio=true, yan_bunker_radio=true,
-    gar_smart_terrain_3_5_radio=true, pri_monolith_radio=true, pri_monolith_antenna=true
+    mar_smart_terrain_base_radio={0.68,70,1.5}, esc_sidorovich_radio={0.8,117.33,1},
+    bar_visitors_radio={5,22,1.7}, red_forester_radio={0.2,30,1},
+    zat_a2_ph_rupor={0.34,50,1}, val_smart_terrain_7_3_radio={0.68,100,1},
+    yan_bunker_radio={0.24,35,1}, gar_smart_terrain_3_5_radio={1.36,200,1.5},
+    pri_monolith_radio={10,1466.67,1.5}
 }
-local sources, catalogues = {}, {}
-local playlist, installed
+local MLR = {
+    mil_freebase_mlr={1.23,180,1}, mil_freebase_mlr_propaganda={1.23,180,1},
+    jup_night_sound_mlr={1.23,180,1}, ds_killer_base_st={0.61,90,1.2}
+}
+local sources, installed, network = {}, false, false
 local serial = 0
-local function catalogue(theme)
-    if catalogues[theme] then return catalogues[theme] end
-    playlist = playlist or ini_file([[plugins\xr_sound.ltx]])
-    local list = { paths = {} }
-    for _, path in ipairs(utils_data.collect_section(playlist, theme)) do
-        -- Never construct an asset path from a received value.
-        local name = path:lower():match("^anomaly_radio_addon\\[%w_]+\\([%w_]+)$")
-        if name then
-            list.extended = true
-            if not list.paths[name] and getFS():exist("$game_sounds$", path..".ogg") then
-                list[#list+1], list.paths[name] = name, path
+local list = {paths={}}
+local ordered = {}
+local function catalogue()
+    for i=1,23 do
+        local name=string.format("mix%02d",i)
+        local path="ya_radio\\tracks\\"..name
+        ordered[i]=path
+        if getFS():exist("$game_sounds$",path..".ogg") then
+            list[#list+1],list.paths[name]=name,path
+        else
+            printf("![trio_radio] missing audio: %s",path)
+        end
+    end
+end
+
+local function online()
+    return network and XrrSessionActive and true or false
+end
+
+local function gain(profile, volume)
+    if axr_main and axr_main.config and ui_options.get("sound/radio/zone") ~= true then return 0 end
+    return (tonumber(volume) or 1) * profile[3] * 1.15
+end
+
+local warned=false
+local function spatial(snd,profile)
+    -- Set once, after play_at_pos. Scale both radii to stretch the 3D curve.
+    local ok = pcall(function()
+        snd.min_distance=profile[1]*1.5
+        snd.max_distance=profile[2]*1.5
+    end)
+    if not ok and not warned then
+        warned=true
+        printf("![trio_radio] emitter range not writable, using Ogg v3 defaults")
+    end
+end
+
+-- Yanov and Army Warehouses use object_sound rather than ph_sound.
+-- Keep theme sections, IDs, native stop/callback and xrRazom restrictor relay.
+-- In particular never replace the peer's temporary one-element replay list.
+local function configure_mlr()
+    if not sound_theme or not sound_theme.object_sound then return end
+    local function apply_lists()
+        if #list~=23 then return end
+        for section in pairs(MLR) do
+            local theme=sound_theme.theme[section]
+            if theme and theme.class_id=="object_sound" then
+                theme.sound,theme.shuffle=ordered,"rnd"
             end
         end
     end
-    catalogues[theme] = list
-    return list
+    local load=sound_theme.load_sound
+    sound_theme.load_sound=function(...)
+        load(...)
+        apply_lists()
+    end
+    apply_lists()
+    local cls=sound_theme.object_sound
+    local play=cls.play
+    cls.play=function(theme,...)
+        local ok=play(theme,...)
+        local profile=MLR[theme.section]
+        if ok and profile and theme.snd_obj and #list==23 then
+            spatial(theme.snd_obj,profile)
+            theme.snd_obj.volume=gain(profile,1)
+        end
+        return ok
+    end
 end
 
 local function stop(action)
@@ -54,7 +111,7 @@ local function release(action, notify)
     action.st.sound_set, action.st.pause_time = true, 0
     if sources[r.key] ~= r then return end
     sources[r.key] = nil
-    if notify and r.host and XrrHosting then
+    if notify and r.online and online() and r.host and XrrHosting then
         serial = serial + 1
         r.seq, r.start, r.clip = serial, time_global(), "-"
         publish(r)
@@ -67,7 +124,7 @@ local function clear()
 end
 
 local function receive(data, sender)
-    if not XrrSessionActive or type(data) ~= "string" or #data > 320 then return end
+    if not online() or type(data) ~= "string" or #data > 320 then return end
     local now = time_global()
     if XrrHosting then
         if type(sender) ~= "string" or not sender:match("^%d+$") then return end
@@ -118,44 +175,36 @@ local function open(action, now)
     local key = table.concat({level.name(),action.object:name(),action.st.theme}, "/")
     local previous = sources[key]
     if previous then release(previous.action, false) end
-    local r = { key=key, action=action, list=catalogue(action.st.theme), host=XrrHosting,
-                seq=0, refresh=now, replies={} }
-    sources[key], action.trio_radio = r, r
-    -- A host may open co-op during an offline song. Adopt only a verified
-    -- native handle. xr_sound caches the index, but exposes no audio cursor.
-    local snd = action.played_sound
-    local cache = snd and xr_sound.sound_object_by_theme
-    local entry = cache and cache[action.st.theme]
-    local paths = entry and xr_sound.ph_snd_themes and xr_sound.ph_snd_themes[action.st.theme]
-    local path = paths and paths[entry.last_id]
-    if r.host and type(path) == "string" and rawequal(snd, entry[entry.last_id]) and snd:playing() then
-        for i, name in ipairs(r.list) do
-            if r.list.paths[name] == path then
-                serial = serial + 1
-                r.index, r.clip, r.seq, r.applied = i, name, serial, serial
-                r.start, r.duration = now, 0
-                publish(r)
-                return r
-            end
-        end
-    end
+    local connected=online()
+    local r = {key=key, action=action, list=list, online=connected,
+               host=not connected or XrrHosting, seq=0, refresh=now, replies={}}
+    sources[key],action.trio_radio=r,r
     stop(action)
     return r
 end
 
 local function choose(r, now)
-    local n = #r.list
-    if n == 0 then return end
-    local st = r.action.st
-    local skip = n > 1 and r.index
-    local index = math.random(1, skip and n - 1 or n)
-    if skip and index >= skip then index = index + 1 end
-    -- Use the station's normal silent interval as advance notice for peers.
-    local delay = r.index and math.random(st.pause_min, st.pause_max) or 350
+    local n=#r.list
+    if n==0 then return end
+    -- Shuffle once per full rotation. Avoid a repeat across the boundary.
+    local bag=r.bag
+    if not bag or #bag==0 then
+        bag={}
+        for i=1,n do
+            local j=math.random(i)
+            bag[i]=i
+            bag[i],bag[j]=bag[j],bag[i]
+        end
+        if n>1 and bag[n]==r.index then bag[n],bag[1]=bag[1],bag[n] end
+        r.bag=bag
+    end
+    local index=table.remove(bag)
+    local st=r.action.st
+    local delay = r.index and math.random(st.pause_min, st.pause_max) or (r.online and 350 or 0)
     serial = serial + 1
     r.seq, r.index, r.clip = serial, index, r.list[index]
     r.start, r.local_start = now + delay, now + delay
-    publish(r)
+    if r.online then publish(r) end
 end
 
 local function apply(r, now)
@@ -173,6 +222,7 @@ local function apply(r, now)
     local delay = math.max(0, r.local_start - now)
     local snd = sound_object(path)
     snd:play_at_pos(action.object, action.object:position(), delay / 1000, sound_object.s3d)
+    spatial(snd,THEMES[action.st.theme])
     action.played_sound = snd
     action.first_sound, action.st.sound_set = false, false
     r.duration = snd:length() or 0
@@ -207,30 +257,39 @@ local function update(action)
     if r.adjust and now < r.adjust then return end
     r.adjust = now + 50
     -- Keep the clock running even with world radio muted on the host.
-    local enabled = not (axr_main and axr_main.config) or ui_options.get("sound/radio/zone") == true
-    local volume = enabled and xr_logic.pick_section_from_condlist(db.actor, action.object, action.st.volume)
-    snd.volume = enabled and (tonumber(volume) or 1) or 0
+    local volume = xr_logic.pick_section_from_condlist(db.actor,action.object,action.st.volume)
+    snd.volume = gain(THEMES[action.st.theme],volume)
     if snd:playing() then snd:set_position(action.object:position()) end
 end
 
 function on_game_start()
-    if installed or not _G.xrr_register_cleanup or not xrr_script_event then return end
+    if installed then return end
     local cls = ph_sound and ph_sound.snd_source
     if not cls or not cls.update then return end
     installed = true
-    xrr_script_event.register(EVENT, receive)
+    catalogue()
+    configure_mlr()
+    network = _G.xrr_register_cleanup and xrr_script_event and true or false
+    if network then
+        xrr_script_event.register(EVENT, receive)
+        xrr_register_cleanup(clear)
+    end
     RegisterScriptCallback("actor_on_net_destroy", clear)
     RegisterScriptCallback("on_before_level_changing", clear)
-    xrr_register_cleanup(clear)
 
     local original = cls.update
     cls.update = function(action, delta)
         local r = action.trio_radio
-        if r and (not XrrSessionActive or r.host ~= XrrHosting) then release(action, false) end
-        if not XrrSessionActive or not THEMES[action.st.theme] or not action.st.random
-            or not catalogue(action.st.theme).extended then
-            release(action, true)
-            return original(action, delta)
+        if not THEMES[action.st.theme] then
+            release(action,true)
+            return original(action,delta)
+        end
+        local connected=online()
+        if r and not r.online and connected and XrrHosting and r.clip then
+            r.online=true
+            publish(r)
+        elseif r and (r.online~=connected or (connected and r.host~=XrrHosting)) then
+            release(action,false)
         end
         return update(action)
     end

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <string id="trio_voice_comm_woman"><text>Female</text></string>
+    <string id="trio_mcm_voice"><text>Voice</text></string>
+    <string id="trio_mcm_english"><text>English</text></string>
+    <string id="ui_mcm_trio_mcm_health_key"><text>Treatment key</text></string>
+    <string id="ui_mcm_trio_mcm_health_key_desc"><text>Open or close treatment. Default H. F8 toggles the health HUD and exoskeleton power. Hold Shift and press the treatment key while aiming at a nearby teammate to bandage them.</text></string>
+    <string id="trio_mcm_other"><text>Other settings</text></string>
+</string_table>
